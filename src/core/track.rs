@@ -2,7 +2,7 @@ use crate::core::{
     AnimatorHandle, Easing, SceneWorld, SignalFrame, SignalHandle, Tween,
     components::{Animation, Inspection, TreeNode},
     objects::HandlerContext,
-    types::{CodeRanges, Color, Quad, Quaternion, Vector2, Vector3},
+    types::{CodeRanges, Color, Paint, Quad, Quaternion, Vector2, Vector3},
 };
 
 /// Getter function used by a track to read its current value from the ECS world.
@@ -224,6 +224,7 @@ impl Track {
         };
         let suffix = match self.keyframes.first().map(|frame| &frame.value) {
             Some(TrackValue::Color(_)) => ["r", "g", "b", "a"][channel as usize],
+            Some(TrackValue::Paint(_)) => ["r", "g", "b", "a", "gradient"][channel as usize],
             Some(TrackValue::Quad(_)) => ["a", "b", "c", "d"][channel as usize],
             _ => ["x", "y", "z", "w"][channel as usize],
         };
@@ -233,6 +234,7 @@ impl Track {
 
     pub(crate) fn display_value(&self, value: &TrackValue) -> String {
         match self.target.channel() {
+            Some(TrackValue::PAINT_GRADIENT_CHANNEL) => value.to_string(),
             Some(channel) => format!("{:.2}", value.channel(channel)),
             None => value.to_string(),
         }
@@ -297,7 +299,7 @@ impl Track {
                     Some(easing) => easing.evaluate((time - left.time) / (end_time - left.time)),
                     None => return Some(left.value.clone()),
                 };
-                let value = match left.interpolation {
+                let mut value = match left.interpolation {
                     TrackInterpolation::Value => left.value.lerp(end_value, t),
                     TrackInterpolation::QuaternionAxisAngle { axis, angle } => {
                         let TrackValue::Quaternion(start) = &left.value else {
@@ -310,6 +312,12 @@ impl Track {
                         ))
                     }
                 };
+
+                if let (TrackValue::Paint(value), TrackValue::Paint(start)) =
+                    (&mut value, &left.value)
+                {
+                    value.gradient = start.gradient.clone();
+                }
 
                 Some(value)
             }
@@ -543,16 +551,21 @@ pub enum TrackValue {
     Vector3(Vector3),
     Quaternion(Quaternion),
     Color(Color),
+    Paint(Paint),
     String(String),
     CodeRanges(CodeRanges),
 }
 
 impl TrackValue {
+    // Paint keeps independent color tracks and a discrete gradient track.
+    pub(crate) const PAINT_GRADIENT_CHANNEL: u8 = 4;
+
     pub(crate) fn channels(&self) -> u8 {
         match self {
             Self::Vector2(_) => 2,
             Self::Vector3(_) => 3,
             Self::Quad(_) | Self::Color(_) => 4,
+            Self::Paint(_) => Self::PAINT_GRADIENT_CHANNEL + 1,
             _ => 1,
         }
     }
@@ -563,6 +576,7 @@ impl TrackValue {
             Self::Vector3(value) => [value.x, value.y, value.z][index as usize],
             Self::Quad(value) => [value.a, value.b, value.c, value.d][index as usize],
             Self::Color(value) => value.rgba()[index as usize],
+            Self::Paint(value) => value.color.rgba()[index as usize],
             _ => panic!("Only composite track values have channels."),
         }
     }
@@ -612,6 +626,20 @@ impl TrackValue {
 
                 Self::Color(Color::from(channels))
             }
+            (Self::Paint(current), Self::Paint(next)) => {
+                let mut result = current.clone();
+
+                if index == Self::PAINT_GRADIENT_CHANNEL {
+                    result.gradient = next.gradient.clone();
+                } else {
+                    let mut rgba = result.color.rgba();
+
+                    rgba[index as usize] = next.color.rgba()[index as usize];
+                    result.color = rgba.into();
+                }
+
+                Self::Paint(result)
+            }
             _ => panic!("Track values must have the same composite type."),
         }
     }
@@ -622,8 +650,16 @@ impl TrackValue {
         }
 
         (0..self.channels()).fold(0, |mask, index| {
-            mask | (u8::from(self.channel(index) != to.channel(index)) << index)
+            mask | (u8::from(!self.same_channel(to, index)) << index)
         })
+    }
+
+    pub(crate) fn same_channel(&self, to: &Self, index: u8) -> bool {
+        if let (Self::Paint(a), Self::Paint(b), Self::PAINT_GRADIENT_CHANNEL) = (self, to, index) {
+            a.gradient == b.gradient
+        } else {
+            self.channel(index) == to.channel(index)
+        }
     }
 
     pub(crate) fn add_difference(&self, from: &Self, to: &Self) -> Self {
@@ -653,6 +689,18 @@ impl TrackValue {
                 })
                 .into(),
             ),
+            (Self::Paint(current), Self::Paint(from), Self::Paint(to)) => {
+                let Self::Color(color) = Self::Color(current.color)
+                    .add_difference(&Self::Color(from.color), &Self::Color(to.color))
+                else {
+                    unreachable!()
+                };
+
+                Self::Paint(Paint {
+                    color,
+                    gradient: current.gradient.clone(),
+                })
+            }
             (Self::Quad(current), Self::Quad(from), Self::Quad(to)) => Self::Quad(Quad::new(
                 current.a + to.a - from.a,
                 current.b + to.b - from.b,
@@ -706,6 +754,16 @@ impl TrackValue {
                     aa + (ba - aa) * t,
                 ))
             }
+            (Self::Paint(a), Self::Paint(b)) => {
+                let Self::Color(color) = Self::Color(a.color).lerp(&Self::Color(b.color), t) else {
+                    unreachable!()
+                };
+
+                Self::Paint(Paint {
+                    color,
+                    gradient: if t < 1.0 { &a.gradient } else { &b.gradient }.clone(),
+                })
+            }
             (Self::CodeRanges(a), Self::CodeRanges(b)) => Self::CodeRanges(a.lerp(b, t)),
             (Self::String(a), Self::String(b)) => {
                 if t < 1.0 {
@@ -740,6 +798,10 @@ impl std::fmt::Display for TrackValue {
 
                 write!(f, "[{r:.2}, {g:.2}, {b:.2}, {a:.2}]")
             }
+            Self::Paint(value) => match &value.gradient {
+                Some(gradient) => write!(f, "{gradient}"),
+                None => write!(f, "{}", Self::Color(value.color)),
+            },
             Self::String(value) => f.write_str(value),
             Self::CodeRanges(value) => write!(f, "{value}"),
         }
@@ -794,6 +856,7 @@ impl_track_value_type!(f32, F32);
 impl_track_value_type!(Quad, Quad);
 impl_track_value_type!(Vector2, Vector2);
 impl_track_value_type!(Color, Color);
+impl_track_value_type!(Paint, Paint);
 impl_track_value_type!(Vector3, Vector3);
 impl_track_value_type!(Quaternion, Quaternion);
 impl_track_value_type!(String, String);

@@ -2201,3 +2201,122 @@ fn invalid_latex_is_a_runtime_error() {
         );
     }
 }
+
+#[test]
+fn lua_gradients_render_in_draw_callbacks_and_native_styles() {
+    use crate::core::components::Draw2D;
+
+    let scene = load(
+        r#"
+return function()
+    local white, black = k.color("white"), k.color("black")
+    local world = k.world_2d()
+    local radial = k.gradient_radial {
+        center = k.vec2(32, 32), radius = 28,
+        stops = {{0, white}, {0.5, white}, {1, k.color("transparent")}},
+    }
+    local sweep = k.gradient_sweep {
+        center = {32, 32}, start_angle = math.pi / 2, colors = {white, black},
+    }
+    local linear = k.gradient_linear {
+        from = {0, 0}, to = k.vec2(16, 0), colors = {black, white}, tile = "mirror",
+    }
+    local drawing = k.object_2d("Gradient drawing", {
+        on_bounds = function() return k.rect(0, 0, 64, 64) end,
+        on_draw = function(self, ctx)
+            ctx:circle(32, 32, 30, radial)
+            ctx:rect(0, 0, 64, 4, linear)
+            ctx:rect(0, 4, 64, 4, {from = {0, 0}, to = {64, 0}, colors = {black, white}})
+        end,
+    })
+    world:add(drawing {id = "draw"})
+    world:add(k.circle {
+        id = "native", radius = 30,
+        fill = k.gradient_radial {
+            center = {0, 0}, radius = 28,
+            stops = {{0, white}, {0.5, white}, {1, k.color("transparent")}},
+        },
+        stroke = k.gradient_linear {from = {-30, 0}, to = {30, 0}, colors = {black, white}},
+        stroke_width = 4,
+    })
+    local angular = k.object_2d("Sweep drawing", {
+        on_bounds = function() return k.rect(0, 0, 64, 64) end,
+        on_draw = function(self, ctx) ctx:circle(32, 32, 30, sweep) end,
+    })
+    world:add(angular {id = "sweep"})
+
+    assert(not pcall(k.gradient_radial, {center = {0, 0}, radius = 0, colors = {white, black}}))
+    assert(not pcall(k.gradient_radial, {center = {0, 0}, radius = 1, colors = {white, black}, tile = "Mirror"}))
+    assert(not pcall(k.gradient_sweep, {center = {0, 0}, stops = {{0.8, white}, {0.3, black}}}))
+    assert(not pcall(k.gradient_linear, {from = {0, 0}, to = {1, 0}, colors = {white}, stops = {{0, white}, {1, black}}}))
+end
+"#,
+    );
+    let world = scene.scene().world();
+    let draw = |id, offset| {
+        let entity = scene.entity(id).unwrap();
+        let drawing = world.get::<&Draw2D>(entity).unwrap();
+        let mut surface = skia_safe::surfaces::raster_n32_premul((64, 64)).unwrap();
+        let canvas = surface.canvas();
+
+        canvas.clear(skia_safe::colors::TRANSPARENT);
+        canvas.translate(offset);
+        (drawing.on_draw)(&world, entity, canvas, 1.0);
+
+        surface
+    };
+    let mut custom = draw("draw", (0.0, 0.0));
+    let mut native = draw("native", (32.0, 32.0));
+    let mut sweep = draw("sweep", (0.0, 0.0));
+    let custom = custom.peek_pixels().unwrap();
+    let native = native.peek_pixels().unwrap();
+    let sweep = sweep.peek_pixels().unwrap();
+
+    for x in [32, 43, 53, 59] {
+        assert_eq!(custom.get_color((x, 32)), native.get_color((x, 32)));
+    }
+    assert_eq!(native.get_color((43, 32)), skia_safe::Color::WHITE);
+    assert!(native.get_color((53, 32)).a() < 180);
+    assert!(native.get_color((61, 32)).r() > native.get_color((2, 32)).r());
+    assert!(custom.get_color((15, 1)).r() > custom.get_color((31, 1)).r());
+    assert!(custom.get_color((48, 5)).r() > custom.get_color((16, 5)).r());
+    assert!(sweep.get_color((11, 32)).r() > sweep.get_color((53, 32)).r());
+}
+
+#[test]
+fn lua_paint_switches_at_keyframes_and_preserves_color_channels_when_seeking() {
+    use crate::core::{components::Style, types::Color};
+
+    let scene = load(
+        r#"
+return function()
+    local red, black = k.color("red"), k.color("black")
+    local paint = k.gradient_radial {center = {0, 0}, radius = 8, colors = {red, black}}
+    local ball = k.world_2d():add(k.circle {id = "ball", fill = black})
+    ball:to {fill = {r = 1}}:play(1, "linear")
+    ball.fill:to(paint):play(1, "back_out")
+    ball:to {fill = k.color("blue")}:play(1, "linear")
+    ball:by {fill = k.color(0, 0.5, 0, 0)}:play(1, "linear")
+end
+"#,
+    );
+    let entity = scene.entity("ball").unwrap();
+
+    for (time, expected) in [
+        (0.5, Some(Color::new(0.5, 0.0, 0.0, 1.0))),
+        (1.8, Some(Color::RED)),
+        (2.0, None),
+        (2.5, None),
+        (3.0, Some(Color::BLUE)),
+        (3.5, Some(Color::new(0.0, 0.25, 1.0, 1.0))),
+        (0.0, Some(Color::BLACK)),
+    ] {
+        scene.update(time).unwrap();
+
+        let world = scene.scene().world();
+        let style = world.get::<&Style>(entity).unwrap();
+        let solid = style.fill.gradient.is_none().then_some(style.fill.color);
+
+        assert_eq!(solid, expected, "Paint at {time} seconds.");
+    }
+}

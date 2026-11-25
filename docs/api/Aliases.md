@@ -31,7 +31,13 @@ Source: [shared declarations](https://github.com/cubolateral/kinematic/blob/main
 
 <section class="api-member">
 
-### <code class="api-signature"><span class="api-name">Kinematic.Paint</span><span class="api-punctuation">: </span><span class="api-type-name">Value</span> <span class="api-punctuation">|</span> <span class="api-punctuation">{</span><span class="api-parameter">from</span><span class="api-punctuation">:</span> <span class="api-type-name">number</span><span class="api-punctuation">[</span><span class="api-punctuation">]</span><span class="api-punctuation">,</span> <span class="api-parameter">to</span><span class="api-punctuation">:</span> <span class="api-type-name">number</span><span class="api-punctuation">[</span><span class="api-punctuation">]</span><span class="api-punctuation">,</span> <span class="api-parameter">colors</span><span class="api-punctuation">:</span> <span class="api-type-name">Value</span><span class="api-punctuation">[</span><span class="api-punctuation">]</span><span class="api-punctuation">}</span></code> {#property-kinematic-paint}
+### <code class="api-signature"><span class="api-name">Kinematic.Paint</span><span class="api-punctuation">: </span><a class="api-type-name" href="Color.html">Color</a> <span class="api-punctuation">|</span> <a class="api-type-name" href="Gradient.html">Gradient</a></code> {#property-kinematic-paint}
+
+</section>
+
+<section class="api-member">
+
+### <code class="api-signature"><span class="api-name">Kinematic.LegacyLinearPaint</span><span class="api-punctuation">: </span><span class="api-punctuation">{</span><span class="api-parameter">from</span><span class="api-punctuation">:</span> <span class="api-type-name">number</span><span class="api-punctuation">[</span><span class="api-punctuation">]</span><span class="api-punctuation">,</span> <span class="api-parameter">to</span><span class="api-punctuation">:</span> <span class="api-type-name">number</span><span class="api-punctuation">[</span><span class="api-punctuation">]</span><span class="api-punctuation">,</span> <span class="api-parameter">colors</span><span class="api-punctuation">:</span> <a class="api-type-name" href="Color.html">Color</a><span class="api-punctuation">[</span><span class="api-punctuation">]</span><span class="api-punctuation">}</span></code> {#property-kinematic-legacylinearpaint}
 
 </section>
 

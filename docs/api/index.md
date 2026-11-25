@@ -44,6 +44,9 @@ Methods are registered for specific types. Requirements for `Object` operations 
 - [EllipseOptions](EllipseOptions.md).
 - [Font](Font.md).
 - [Frame](Frame.md).
+- [Gradient](Gradient.md).
+- [GradientOptions](GradientOptions.md).
+- [GradientStop](GradientStop.md).
 - [Group2D](Group2D.md).
 - [Group2DOptions](Group2DOptions.md).
 - [Group3D](Group3D.md).
@@ -61,6 +64,7 @@ Methods are registered for specific types. Requirements for `Object` operations 
 - [Line2DOptions](Line2DOptions.md).
 - [Line3D](Line3D.md).
 - [Line3DOptions](Line3DOptions.md).
+- [LinearGradientOptions](LinearGradientOptions.md).
 - [Matrix](Matrix.md).
 - [Mesh](Mesh.md).
 - [Object](Object.md).
@@ -69,6 +73,7 @@ Methods are registered for specific types. Requirements for `Object` operations 
 - [Object3DDefinition](Object3DDefinition.md).
 - [Object3DOptions](Object3DOptions.md).
 - [ObjectOptions](ObjectOptions.md).
+- [PaintProperty](PaintProperty.md).
 - [Panel](Panel.md).
 - [PanelOptions](PanelOptions.md).
 - [Path](Path.md).
@@ -94,6 +99,7 @@ Methods are registered for specific types. Requirements for `Object` operations 
 - [QuadProperty](QuadProperty.md).
 - [Quaternion](Quaternion.md).
 - [QuaternionProperty](QuaternionProperty.md).
+- [RadialGradientOptions](RadialGradientOptions.md).
 - [Random](Random.md).
 - [Rect](Rect.md).
 - [RegularPolygon2D](RegularPolygon2D.md).
@@ -120,6 +126,7 @@ Methods are registered for specific types. Requirements for `Object` operations 
 - [SphereOptions](SphereOptions.md).
 - [SpotLight3D](SpotLight3D.md).
 - [SpotLight3DOptions](SpotLight3DOptions.md).
+- [SweepGradientOptions](SweepGradientOptions.md).
 - [Text2D](Text2D.md).
 - [Text2DOptions](Text2DOptions.md).
 - [Text3D](Text3D.md).

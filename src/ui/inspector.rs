@@ -6,6 +6,7 @@ use crate::{
         components::{Inspection, Name},
         normalized_quaternion,
         objects::{CanvasSettings, ProjectionSource, shader_untracked_uniforms},
+        types::Paint,
     },
     editor::Editor,
 };
@@ -365,7 +366,11 @@ fn edit_value_input(
 
             changed
         }
-        TrackValue::Color(v) => {
+        TrackValue::Color(v)
+        | TrackValue::Paint(Paint {
+            color: v,
+            gradient: None,
+        }) => {
             let mut values = v.rgba();
 
             if controls::color(ui, name, &mut values) {
@@ -375,6 +380,14 @@ fn edit_value_input(
             } else {
                 false
             }
+        }
+        TrackValue::Paint(Paint {
+            gradient: Some(gradient),
+            ..
+        }) => {
+            widgets::text(ui, gradient.to_string());
+
+            false
         }
         TrackValue::CodeRanges(v) => {
             widgets::text(ui, format!("{name}: {v}"));

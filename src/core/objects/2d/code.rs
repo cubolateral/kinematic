@@ -324,12 +324,28 @@ fn draw_code(world: &hecs::World, entity: hecs::Entity, canvas: &skia_safe::Canv
     let style = world.get::<&Style>(entity).unwrap();
     let transform = world.get::<&Transform2D>(entity).unwrap();
     let fade = world.get::<&TextFade>(entity).unwrap();
-    let from = layout(&shape, &shape.code, style.fill);
-    let mut part_style = (*style).clone();
+    let fill = if style.fill.gradient.is_some() {
+        Color::WHITE
+    } else {
+        style.fill.color
+    };
+    let from = layout(&shape, &shape.code, fill);
     let mut parts = emphasized_parts(&from, &shape);
+    let mut part_style = (*style).clone();
+    let mut draw_part = |path: &skia_safe::Path, mut color: Color, mut opacity: f32| {
+        if style.fill.gradient.is_some() || style.stroke.gradient.is_some() {
+            opacity *= color.a;
+            color.a = 1.0;
+        }
+
+        part_style.fill.color = color;
+        part_style.stroke.color.a = style.stroke.color.a * color.a;
+
+        draw_complete_styled_path(path, &part_style, transform.scale, opacity, canvas);
+    };
 
     if let Some(text) = fade.incoming_text(&shape.code) {
-        let to = layout(&shape, text, style.fill);
+        let to = layout(&shape, text, fill);
         let mut incoming = emphasized_parts(&to, &shape);
         let edit = world.get::<&CodeEditState>(entity).unwrap();
         let mut token_edit = false;
@@ -365,16 +381,7 @@ fn draw_code(world: &hecs::World, entity: hecs::Entity, canvas: &skia_safe::Canv
 
         if fade.morph || token_edit {
             for part in morph_parts(&parts, &incoming, fade.progress, fade.group) {
-                part_style.fill = part.color(style.fill);
-                part_style.stroke.a = style.stroke.a * part_style.fill.a;
-
-                draw_complete_styled_path(
-                    &part.path(),
-                    &part_style,
-                    transform.scale,
-                    opacity * part.opacity,
-                    canvas,
-                );
+                draw_part(&part.path(), part.color(fill), opacity * part.opacity);
             }
 
             return;
@@ -382,26 +389,14 @@ fn draw_code(world: &hecs::World, entity: hecs::Entity, canvas: &skia_safe::Canv
 
         for (parts, alpha) in [(&parts, 1.0 - fade.progress), (&incoming, fade.progress)] {
             for part in parts {
-                part_style.fill = part.color.unwrap();
-                part_style.stroke.a = style.stroke.a * part_style.fill.a;
-
-                draw_complete_styled_path(
-                    &part.path,
-                    &part_style,
-                    transform.scale,
-                    opacity * alpha,
-                    canvas,
-                );
+                draw_part(&part.path, part.color.unwrap(), opacity * alpha);
             }
         }
     } else {
         draw_highlights(&from, &shape, opacity, canvas);
 
         for part in parts {
-            part_style.fill = part.color.unwrap();
-            part_style.stroke.a = style.stroke.a * part_style.fill.a;
-
-            draw_complete_styled_path(&part.path, &part_style, transform.scale, opacity, canvas);
+            draw_part(&part.path, part.color.unwrap(), opacity);
         }
     }
 }

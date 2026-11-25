@@ -39,13 +39,42 @@ See [Draw2D](../api/Draw2D.md) for the exact gradient and clipping signatures.
 ## Paths and paint
 
 Paths support moves, lines, quadratic and cubic curves, arcs, and closing a contour.
-Paint can be a color, linear or radial gradient, image pattern, or text. Use `save` and
-`restore` to scope transforms and clipping. A failed callback does not apply partial
-drawing commands.
+Paint can be a solid color or a gradient. Use `save` and `restore` to scope transforms
+and clipping. A failed callback discards its drawing commands.
 
 Bounds are local and also drive selection, anchors, and layout. Include the full area
 used by strokes, curves, and effects. For a changing shape, compute bounds from the same
 evaluated properties as the drawing.
+
+## Reuse a gradient
+
+Create a gradient in local coordinates and use it as object paint or inside `on_draw`.
+The gradient center and radius are independent of the shape.
+
+```lua
+local glow = k.gradient_radial {
+    center = k.vec2(-20, -20),
+    radius = 100,
+    stops = {
+        {0, k.color("#E0F2FE")},
+        {0.3, k.color("#38BDF8")},
+        {1, k.color("#0C4A6E")},
+    },
+}
+
+-- In a scene.
+world:add(k.circle {radius = 80, fill = glow})
+
+-- In on_draw.
+ctx:circle(0, 0, 80, glow)
+```
+
+Use `k.gradient_linear` for a transition from `from` to `to`, or `k.gradient_sweep`
+for a full clockwise turn from `start_angle` in radians around `center`. Each takes
+either `colors` for even spacing or `stops` to position individual colors, including
+their alpha. `tile` defaults to `"clamp"`. It also accepts `"repeat"` and `"mirror"`.
+Object fill and stroke animations involving a gradient switch at the ending keyframe.
+See the [constructor reference](../api/k.md#k-gradient_radial-options).
 
 ## Text and LaTeX
 

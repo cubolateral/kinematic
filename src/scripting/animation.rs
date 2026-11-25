@@ -1,5 +1,5 @@
 use super::runtime::{ObjectHandle, PropertyHandle, duration, engine, parse_easing};
-use crate::core::{Task, TrackValue};
+use crate::core::{Task, TrackValue, types::Color};
 use mlua::{Lua, Result, Table, UserData, UserDataMethods, Value};
 
 #[derive(Clone, Copy, PartialEq)]
@@ -33,7 +33,7 @@ pub(super) fn channel(value: &TrackValue, name: &str) -> Result<u8> {
         TrackValue::Vector2(_) => &["x", "y"],
         TrackValue::Vector3(_) => &["x", "y", "z"],
 
-        TrackValue::Color(_) => &["r", "g", "b", "a"],
+        TrackValue::Color(_) | TrackValue::Paint(_) => &["r", "g", "b", "a"],
         TrackValue::Quad(_) => &["a", "b", "c", "d"],
         _ => &[],
     };
@@ -214,7 +214,7 @@ impl AnimationDefinition {
         let mut result = Self::new(object);
 
         for (property, value) in properties(&result.object, table, false)? {
-            let mask = binding_mask(&property)?;
+            let mut mask = binding_mask(&property)?;
             let (start, mut finish) = if operation == Operation::From {
                 let (start, finish) = pair(value)?;
 
@@ -230,6 +230,18 @@ impl AnimationDefinition {
             };
 
             if operation == Operation::By
+                && let TrackValue::Paint(paint) = &finish
+            {
+                if paint.gradient.is_some() && property.channel.is_none() {
+                    return Err(mlua::Error::runtime(
+                        "By requires a solid color or numeric channel.",
+                    ));
+                }
+
+                mask &= (1 << TrackValue::PAINT_GRADIENT_CHANNEL) - 1;
+            }
+
+            if operation == Operation::By
                 && !matches!(
                     finish,
                     TrackValue::F32(_)
@@ -238,6 +250,7 @@ impl AnimationDefinition {
                         | TrackValue::Vector2(_)
                         | TrackValue::Vector3(_)
                         | TrackValue::Color(_)
+                        | TrackValue::Paint(_)
                         | TrackValue::Quad(_)
                 )
             {
@@ -252,6 +265,7 @@ impl AnimationDefinition {
                     TrackValue::Vector2(_) => TrackValue::Vector2(glam::Vec2::ZERO),
                     TrackValue::Vector3(_) => TrackValue::Vector3(glam::Vec3::ZERO),
                     TrackValue::Color(_) => TrackValue::Color([0.0; 4].into()),
+                    TrackValue::Paint(_) => TrackValue::Paint(Color::TRANSPARENT.into()),
                     TrackValue::Quad(_) => {
                         TrackValue::Quad(crate::core::types::Quad::new(0.0, 0.0, 0.0, 0.0))
                     }
@@ -599,6 +613,14 @@ fn add(from: &TrackValue, delta: &TrackValue) -> Result<TrackValue> {
         ),
         (TrackValue::Vector2(a), TrackValue::Vector2(b)) => TrackValue::Vector2(*a + *b),
         (TrackValue::Vector3(a), TrackValue::Vector3(b)) => TrackValue::Vector3(*a + *b),
+        (TrackValue::Paint(a), TrackValue::Paint(b)) => {
+            let mut paint = a.clone();
+
+            paint.color =
+                std::array::from_fn::<_, 4, _>(|i| a.color.rgba()[i] + b.color.rgba()[i]).into();
+
+            TrackValue::Paint(paint)
+        }
         (TrackValue::Color(a), TrackValue::Color(b)) => {
             TrackValue::Color(std::array::from_fn::<_, 4, _>(|i| a.rgba()[i] + b.rgba()[i]).into())
         }

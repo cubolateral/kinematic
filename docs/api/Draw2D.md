@@ -102,11 +102,11 @@ Intersects the current clip with a drawing path.
 
 <section class="api-method">
 
-## <code class="api-signature"><a class="api-type-name" href="Draw2D.html">Draw2D</a><span class="api-punctuation">:</span><span class="api-function">fill</span><span class="api-punctuation">(</span><span class="api-parameter">path</span><span class="api-punctuation">: </span><a class="api-type-name" href="Path.html">Path</a><span class="api-punctuation">, </span><span class="api-parameter">paint</span><span class="api-punctuation">: </span><span class="api-type-name">Paint</span><span class="api-punctuation">)</span></code> {#draw2d-fill-path-paint}
+## <code class="api-signature"><a class="api-type-name" href="Draw2D.html">Draw2D</a><span class="api-punctuation">:</span><span class="api-function">fill</span><span class="api-punctuation">(</span><span class="api-parameter">path</span><span class="api-punctuation">: </span><a class="api-type-name" href="Path.html">Path</a><span class="api-punctuation">, </span><span class="api-parameter">paint</span><span class="api-punctuation">: </span><span class="api-type-name">Paint</span> <span class="api-punctuation">|</span> <span class="api-type-name">LegacyLinearPaint</span><span class="api-punctuation">)</span></code> {#draw2d-fill-path-paint}
 
 <div class="api-description">
 
-Fills a path with a color or linear gradient paint.
+Fills a path with a color or gradient paint.
 
 </div>
 
@@ -114,11 +114,11 @@ Fills a path with a color or linear gradient paint.
 
 <section class="api-method">
 
-## <code class="api-signature"><a class="api-type-name" href="Draw2D.html">Draw2D</a><span class="api-punctuation">:</span><span class="api-function">stroke</span><span class="api-punctuation">(</span><span class="api-parameter">path</span><span class="api-punctuation">: </span><a class="api-type-name" href="Path.html">Path</a><span class="api-punctuation">, </span><span class="api-parameter">paint</span><span class="api-punctuation">: </span><span class="api-type-name">Paint</span><span class="api-punctuation">, </span><span class="api-parameter">width</span><span class="api-punctuation">: </span><span class="api-type-name">number</span><span class="api-punctuation">)</span></code> {#draw2d-stroke-path-paint-width}
+## <code class="api-signature"><a class="api-type-name" href="Draw2D.html">Draw2D</a><span class="api-punctuation">:</span><span class="api-function">stroke</span><span class="api-punctuation">(</span><span class="api-parameter">path</span><span class="api-punctuation">: </span><a class="api-type-name" href="Path.html">Path</a><span class="api-punctuation">, </span><span class="api-parameter">paint</span><span class="api-punctuation">: </span><span class="api-type-name">Paint</span> <span class="api-punctuation">|</span> <span class="api-type-name">LegacyLinearPaint</span><span class="api-punctuation">, </span><span class="api-parameter">width</span><span class="api-punctuation">: </span><span class="api-type-name">number</span><span class="api-punctuation">)</span></code> {#draw2d-stroke-path-paint-width}
 
 <div class="api-description">
 
-Outlines a path with a color or linear gradient and a nonnegative width.
+Outlines a path with a color or gradient and a nonnegative width.
 
 </div>
 
@@ -126,7 +126,7 @@ Outlines a path with a color or linear gradient and a nonnegative width.
 
 <section class="api-method">
 
-## <code class="api-signature"><a class="api-type-name" href="Draw2D.html">Draw2D</a><span class="api-punctuation">:</span><span class="api-function">rect</span><span class="api-punctuation">(</span><span class="api-parameter">x</span><span class="api-punctuation">: </span><span class="api-type-name">number</span><span class="api-punctuation">, </span><span class="api-parameter">y</span><span class="api-punctuation">: </span><span class="api-type-name">number</span><span class="api-punctuation">, </span><span class="api-parameter">width</span><span class="api-punctuation">: </span><span class="api-type-name">number</span><span class="api-punctuation">, </span><span class="api-parameter">height</span><span class="api-punctuation">: </span><span class="api-type-name">number</span><span class="api-punctuation">, </span><span class="api-parameter">paint</span><span class="api-punctuation">: </span><span class="api-type-name">Paint</span><span class="api-punctuation">)</span></code> {#draw2d-rect-x-y-width-height-paint}
+## <code class="api-signature"><a class="api-type-name" href="Draw2D.html">Draw2D</a><span class="api-punctuation">:</span><span class="api-function">rect</span><span class="api-punctuation">(</span><span class="api-parameter">x</span><span class="api-punctuation">: </span><span class="api-type-name">number</span><span class="api-punctuation">, </span><span class="api-parameter">y</span><span class="api-punctuation">: </span><span class="api-type-name">number</span><span class="api-punctuation">, </span><span class="api-parameter">width</span><span class="api-punctuation">: </span><span class="api-type-name">number</span><span class="api-punctuation">, </span><span class="api-parameter">height</span><span class="api-punctuation">: </span><span class="api-type-name">number</span><span class="api-punctuation">, </span><span class="api-parameter">paint</span><span class="api-punctuation">: </span><span class="api-type-name">Paint</span> <span class="api-punctuation">|</span> <span class="api-type-name">LegacyLinearPaint</span><span class="api-punctuation">)</span></code> {#draw2d-rect-x-y-width-height-paint}
 
 <div class="api-description">
 
@@ -138,7 +138,7 @@ Fills a rectangle in local coordinates with a color or gradient.
 
 <section class="api-method">
 
-## <code class="api-signature"><a class="api-type-name" href="Draw2D.html">Draw2D</a><span class="api-punctuation">:</span><span class="api-function">circle</span><span class="api-punctuation">(</span><span class="api-parameter">x</span><span class="api-punctuation">: </span><span class="api-type-name">number</span><span class="api-punctuation">, </span><span class="api-parameter">y</span><span class="api-punctuation">: </span><span class="api-type-name">number</span><span class="api-punctuation">, </span><span class="api-parameter">radius</span><span class="api-punctuation">: </span><span class="api-type-name">number</span><span class="api-punctuation">, </span><span class="api-parameter">paint</span><span class="api-punctuation">: </span><span class="api-type-name">Paint</span><span class="api-punctuation">)</span></code> {#draw2d-circle-x-y-radius-paint}
+## <code class="api-signature"><a class="api-type-name" href="Draw2D.html">Draw2D</a><span class="api-punctuation">:</span><span class="api-function">circle</span><span class="api-punctuation">(</span><span class="api-parameter">x</span><span class="api-punctuation">: </span><span class="api-type-name">number</span><span class="api-punctuation">, </span><span class="api-parameter">y</span><span class="api-punctuation">: </span><span class="api-type-name">number</span><span class="api-punctuation">, </span><span class="api-parameter">radius</span><span class="api-punctuation">: </span><span class="api-type-name">number</span><span class="api-punctuation">, </span><span class="api-parameter">paint</span><span class="api-punctuation">: </span><span class="api-type-name">Paint</span> <span class="api-punctuation">|</span> <span class="api-type-name">LegacyLinearPaint</span><span class="api-punctuation">)</span></code> {#draw2d-circle-x-y-radius-paint}
 
 <div class="api-description">
 
@@ -162,7 +162,7 @@ Draws an image into the supplied local rectangle.
 
 <section class="api-method">
 
-## <code class="api-signature"><a class="api-type-name" href="Draw2D.html">Draw2D</a><span class="api-punctuation">:</span><span class="api-function">text</span><span class="api-punctuation">(</span><span class="api-parameter">text</span><span class="api-punctuation">: </span><span class="api-type-name">string</span><span class="api-punctuation">, </span><span class="api-parameter">x</span><span class="api-punctuation">: </span><span class="api-type-name">number</span><span class="api-punctuation">, </span><span class="api-parameter">y</span><span class="api-punctuation">: </span><span class="api-type-name">number</span><span class="api-punctuation">, </span><span class="api-parameter">size</span><span class="api-punctuation">: </span><span class="api-type-name">number</span><span class="api-punctuation">, </span><span class="api-parameter">paint</span><span class="api-punctuation">: </span><span class="api-type-name">Paint</span><span class="api-punctuation">, </span><span class="api-parameter">font</span><span class="api-punctuation">?</span><span class="api-punctuation">: </span><a class="api-type-name" href="Font.html">Font</a><span class="api-punctuation">)</span></code> {#draw2d-text-text-x-y-size-paint-font}
+## <code class="api-signature"><a class="api-type-name" href="Draw2D.html">Draw2D</a><span class="api-punctuation">:</span><span class="api-function">text</span><span class="api-punctuation">(</span><span class="api-parameter">text</span><span class="api-punctuation">: </span><span class="api-type-name">string</span><span class="api-punctuation">, </span><span class="api-parameter">x</span><span class="api-punctuation">: </span><span class="api-type-name">number</span><span class="api-punctuation">, </span><span class="api-parameter">y</span><span class="api-punctuation">: </span><span class="api-type-name">number</span><span class="api-punctuation">, </span><span class="api-parameter">size</span><span class="api-punctuation">: </span><span class="api-type-name">number</span><span class="api-punctuation">, </span><span class="api-parameter">paint</span><span class="api-punctuation">: </span><span class="api-type-name">Paint</span> <span class="api-punctuation">|</span> <span class="api-type-name">LegacyLinearPaint</span><span class="api-punctuation">, </span><span class="api-parameter">font</span><span class="api-punctuation">?</span><span class="api-punctuation">: </span><a class="api-type-name" href="Font.html">Font</a><span class="api-punctuation">)</span></code> {#draw2d-text-text-x-y-size-paint-font}
 
 <div class="api-description">
 
@@ -175,7 +175,7 @@ When omitted, a cached default system drawing font is used.
 
 <section class="api-method">
 
-## <code class="api-signature"><a class="api-type-name" href="Draw2D.html">Draw2D</a><span class="api-punctuation">:</span><span class="api-function">latex</span><span class="api-punctuation">(</span><span class="api-parameter">text</span><span class="api-punctuation">: </span><span class="api-type-name">string</span><span class="api-punctuation">, </span><span class="api-parameter">x</span><span class="api-punctuation">: </span><span class="api-type-name">number</span><span class="api-punctuation">, </span><span class="api-parameter">y</span><span class="api-punctuation">: </span><span class="api-type-name">number</span><span class="api-punctuation">, </span><span class="api-parameter">size</span><span class="api-punctuation">: </span><span class="api-type-name">number</span><span class="api-punctuation">, </span><span class="api-parameter">paint</span><span class="api-punctuation">: </span><span class="api-type-name">Paint</span><span class="api-punctuation">)</span></code> {#draw2d-latex-text-x-y-size-paint}
+## <code class="api-signature"><a class="api-type-name" href="Draw2D.html">Draw2D</a><span class="api-punctuation">:</span><span class="api-function">latex</span><span class="api-punctuation">(</span><span class="api-parameter">text</span><span class="api-punctuation">: </span><span class="api-type-name">string</span><span class="api-punctuation">, </span><span class="api-parameter">x</span><span class="api-punctuation">: </span><span class="api-type-name">number</span><span class="api-punctuation">, </span><span class="api-parameter">y</span><span class="api-punctuation">: </span><span class="api-type-name">number</span><span class="api-punctuation">, </span><span class="api-parameter">size</span><span class="api-punctuation">: </span><span class="api-type-name">number</span><span class="api-punctuation">, </span><span class="api-parameter">paint</span><span class="api-punctuation">: </span><span class="api-type-name">Paint</span> <span class="api-punctuation">|</span> <span class="api-type-name">LegacyLinearPaint</span><span class="api-punctuation">)</span></code> {#draw2d-latex-text-x-y-size-paint}
 
 <div class="api-description">
 

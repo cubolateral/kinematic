@@ -212,7 +212,7 @@ fn projection_2d_builder_sizes_the_rect_from_canvas_resolution() {
     );
     assert_eq!(
         world.get::<&Style>(projection.entity()).unwrap().fill,
-        Color::TRANSPARENT
+        Color::TRANSPARENT.into()
     );
     assert_eq!(
         world.get::<&PanelShape>(projection.entity()).unwrap().round,

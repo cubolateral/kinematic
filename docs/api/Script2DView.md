@@ -141,11 +141,11 @@ Whether this entity and its subtree are affected by the canvas camera.
 
 <section class="api-member">
 
-### <code class="api-signature"><span class="api-name">fill</span><span class="api-punctuation">: </span><a class="api-type-name" href="Color.html">Color</a><span class="api-punctuation"> = </span><span class="api-punctuation">{</span><span class="api-literal">1</span><span class="api-punctuation">,</span> <span class="api-literal">1</span><span class="api-punctuation">,</span> <span class="api-literal">1</span><span class="api-punctuation">,</span> <span class="api-literal">1</span><span class="api-punctuation">}</span></code> {#property-fill}
+### <code class="api-signature"><span class="api-name">fill</span><span class="api-punctuation">: </span><span class="api-type-name">Paint</span><span class="api-punctuation"> = </span><span class="api-punctuation">{</span><span class="api-literal">1</span><span class="api-punctuation">,</span> <span class="api-literal">1</span><span class="api-punctuation">,</span> <span class="api-literal">1</span><span class="api-punctuation">,</span> <span class="api-literal">1</span><span class="api-punctuation">}</span></code> {#property-fill}
 
 <div class="api-description">
 
-Color used to fill the style.
+Paint used to fill the style.
 
 </div>
 
@@ -153,11 +153,11 @@ Color used to fill the style.
 
 <section class="api-member">
 
-### <code class="api-signature"><span class="api-name">stroke</span><span class="api-punctuation">: </span><a class="api-type-name" href="Color.html">Color</a><span class="api-punctuation"> = </span><span class="api-punctuation">{</span><span class="api-literal">1</span><span class="api-punctuation">,</span> <span class="api-literal">1</span><span class="api-punctuation">,</span> <span class="api-literal">1</span><span class="api-punctuation">,</span> <span class="api-literal">1</span><span class="api-punctuation">}</span></code> {#property-stroke}
+### <code class="api-signature"><span class="api-name">stroke</span><span class="api-punctuation">: </span><span class="api-type-name">Paint</span><span class="api-punctuation"> = </span><span class="api-punctuation">{</span><span class="api-literal">1</span><span class="api-punctuation">,</span> <span class="api-literal">1</span><span class="api-punctuation">,</span> <span class="api-literal">1</span><span class="api-punctuation">,</span> <span class="api-literal">1</span><span class="api-punctuation">}</span></code> {#property-stroke}
 
 <div class="api-description">
 
-Color used to outline the style.
+Paint used to outline the style.
 
 </div>
 

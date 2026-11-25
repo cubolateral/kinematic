@@ -176,6 +176,9 @@ pub(crate) fn to_lua(lua: &Lua, value: TrackValue) -> Result<Value> {
         TrackValue::String(v) => v.into_lua(lua),
         TrackValue::CodeRanges(v) => super::code::ranges_to_lua(lua, &v),
         TrackValue::Enum(v) => v.into_lua(lua),
+        TrackValue::Paint(v) if v.gradient.is_none() => {
+            ValueHandle(TrackValue::Color(v.color)).into_lua(lua)
+        }
         other => ValueHandle(other).into_lua(lua),
     }
 }
@@ -310,6 +313,10 @@ pub(crate) fn from_lua(
                 return Err(mlua::Error::runtime("Expected a Kinematic value."));
             };
             let actual = value.borrow::<ValueHandle>()?.0.clone();
+            let actual = match (expected, actual) {
+                (TrackValue::Paint(_), TrackValue::Color(color)) => TrackValue::Paint(color.into()),
+                (_, actual) => actual,
+            };
 
             if std::mem::discriminant(&actual) != std::mem::discriminant(expected) {
                 return Err(mlua::Error::runtime("Incompatible property value type."));

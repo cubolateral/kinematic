@@ -86,22 +86,16 @@ pub fn draw_latex_2d(
         return;
     }
 
-    canvas.save();
-    canvas.scale((size, size));
-
+    let matrix = skia_safe::Matrix::scale((size, size));
     let mut part_style = style.clone();
 
-    part_style.stroke_width /= size;
-
     for part in &geometry.parts {
-        part_style.fill = part.color.unwrap_or(style.fill);
+        part_style.fill = part.color.map_or_else(|| style.fill.clone(), Into::into);
 
-        let path = weighted_path(&part.path, shape.thickness / size);
+        let path = weighted_path(&part.path, shape.thickness / size).with_transform(&matrix);
 
         draw_complete_styled_path(&path, &part_style, scale, opacity, canvas);
     }
-
-    canvas.restore();
 }
 
 fn draw_latex_object(
@@ -128,26 +122,27 @@ fn draw_latex_object(
             let from = morph_geometry(&shape.text, shape.thickness / size);
             let to = morph_geometry(text, shape.thickness / size);
 
-            canvas.save();
-            canvas.scale((size, size));
-
+            let matrix = skia_safe::Matrix::scale((size, size));
             let mut part_style = (*style).clone();
 
-            part_style.stroke_width /= size;
-
             for part in morph_parts(&from, &to, fade.progress, fade.group) {
-                part_style.fill = part.color(style.fill);
+                part_style.fill = if style.fill.gradient.is_some()
+                    && part.color.is_none()
+                    && part.target_color.is_none()
+                {
+                    style.fill.clone()
+                } else {
+                    part.color(style.fill.color).into()
+                };
 
                 draw_complete_styled_path(
-                    &part.path(),
+                    &part.path().with_transform(&matrix),
                     &part_style,
                     transform.scale,
                     opacity * part.opacity,
                     canvas,
                 );
             }
-
-            canvas.restore();
 
             return;
         }

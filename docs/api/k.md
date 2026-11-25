@@ -275,6 +275,8 @@ An optional stable id preserves object identity across reloads. Supports get, se
 
 <code class="api-signature"><span class="api-keyword">fun</span><span class="api-punctuation">(</span><span class="api-parameter">initial</span><span class="api-punctuation">:</span> <a class="api-type-name" href="Color.html">Color</a><span class="api-punctuation">,</span> <span class="api-parameter">id</span><span class="api-punctuation">?</span><span class="api-punctuation">:</span> <span class="api-type-name">string</span><span class="api-punctuation">)</span><span class="api-punctuation">:</span> <a class="api-type-name" href="ColorProperty.html">ColorProperty</a></code>
 
+<code class="api-signature"><span class="api-keyword">fun</span><span class="api-punctuation">(</span><span class="api-parameter">initial</span><span class="api-punctuation">:</span> <a class="api-type-name" href="Gradient.html">Gradient</a><span class="api-punctuation">,</span> <span class="api-parameter">id</span><span class="api-punctuation">?</span><span class="api-punctuation">:</span> <span class="api-type-name">string</span><span class="api-punctuation">)</span><span class="api-punctuation">:</span> <a class="api-type-name" href="PaintProperty.html">PaintProperty</a></code>
+
 <code class="api-signature"><span class="api-keyword">fun</span><span class="api-punctuation">(</span><span class="api-parameter">initial</span><span class="api-punctuation">:</span> <a class="api-type-name" href="Quaternion.html">Quaternion</a><span class="api-punctuation">,</span> <span class="api-parameter">id</span><span class="api-punctuation">?</span><span class="api-punctuation">:</span> <span class="api-type-name">string</span><span class="api-punctuation">)</span><span class="api-punctuation">:</span> <a class="api-type-name" href="QuaternionProperty.html">QuaternionProperty</a></code>
 
 <code class="api-signature"><span class="api-keyword">fun</span><span class="api-punctuation">(</span><span class="api-parameter">initial</span><span class="api-punctuation">:</span> <a class="api-type-name" href="Quad.html">Quad</a><span class="api-punctuation">,</span> <span class="api-parameter">id</span><span class="api-punctuation">?</span><span class="api-punctuation">:</span> <span class="api-type-name">string</span><span class="api-punctuation">)</span><span class="api-punctuation">:</span> <a class="api-type-name" href="QuadProperty.html">QuadProperty</a></code>
@@ -491,6 +493,42 @@ When both are supplied, the file path takes precedence.
 
 Creates a 3D mesh shader with a required fragment source and an optional vertex source.
 Sources may be inline or project-relative files; file paths take precedence.
+
+</div>
+
+</section>
+
+<section class="api-method">
+
+## <code class="api-signature"><a class="api-type-name" href="k.html">k</a><span class="api-punctuation">.</span><span class="api-function">gradient_linear</span><span class="api-punctuation">(</span><span class="api-parameter">options</span><span class="api-punctuation">: </span><a class="api-type-name" href="LinearGradientOptions.html">LinearGradientOptions</a><span class="api-punctuation">)</span><span class="api-punctuation">: </span><a class="api-type-name" href="Gradient.html">Gradient</a></code> {#k-gradient_linear-options}
+
+<div class="api-description">
+
+Creates a gradient along an axis in local coordinates.
+
+</div>
+
+</section>
+
+<section class="api-method">
+
+## <code class="api-signature"><a class="api-type-name" href="k.html">k</a><span class="api-punctuation">.</span><span class="api-function">gradient_radial</span><span class="api-punctuation">(</span><span class="api-parameter">options</span><span class="api-punctuation">: </span><a class="api-type-name" href="RadialGradientOptions.html">RadialGradientOptions</a><span class="api-punctuation">)</span><span class="api-punctuation">: </span><a class="api-type-name" href="Gradient.html">Gradient</a></code> {#k-gradient_radial-options}
+
+<div class="api-description">
+
+Creates a gradient from a center outward in local coordinates.
+
+</div>
+
+</section>
+
+<section class="api-method">
+
+## <code class="api-signature"><a class="api-type-name" href="k.html">k</a><span class="api-punctuation">.</span><span class="api-function">gradient_sweep</span><span class="api-punctuation">(</span><span class="api-parameter">options</span><span class="api-punctuation">: </span><a class="api-type-name" href="SweepGradientOptions.html">SweepGradientOptions</a><span class="api-punctuation">)</span><span class="api-punctuation">: </span><a class="api-type-name" href="Gradient.html">Gradient</a></code> {#k-gradient_sweep-options}
+
+<div class="api-description">
+
+Creates a gradient through one full clockwise turn in local coordinates.
 
 </div>
 

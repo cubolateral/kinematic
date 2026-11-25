@@ -67,6 +67,7 @@ impl TrackValue {
             Self::Vector3(v) => v.is_finite(),
             Self::Quaternion(v) => v.is_finite() && v.length_squared() > f32::EPSILON,
             Self::Color(v) => v.rgba().iter().all(|v| v.is_finite()),
+            Self::Paint(v) => v.color.rgba().iter().all(|v| v.is_finite()),
             Self::Quad(v) => [v.a, v.b, v.c, v.d].iter().all(|v| v.is_finite()),
             _ => true,
         };

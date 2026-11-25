@@ -2151,12 +2151,12 @@ mod tests {
         assert_eq!(transform.position, vec2(default.transform.position.x, 24.0));
         assert_eq!(transform.scale, vec2(2.0, default.transform.scale.y));
         assert_eq!(
-            style.fill,
+            style.fill.color,
             Color::new(
                 0.25,
-                default.style.fill.g,
-                default.style.fill.b,
-                default.style.fill.a,
+                default.style.fill.color.g,
+                default.style.fill.color.b,
+                default.style.fill.color.a,
             )
         );
     }
@@ -2473,7 +2473,7 @@ mod tests {
         let circle = query.iter().next().unwrap();
 
         assert_eq!(circle.0.position.x, 64.0);
-        assert_eq!(circle.1.fill, Color::new(0.75, 0.0, 0.25, 1.0));
+        assert_eq!(circle.1.fill.color, Color::new(0.75, 0.0, 0.25, 1.0));
     }
 
     #[test]
@@ -2573,7 +2573,7 @@ mod tests {
         scene.update(1.5);
 
         assert_eq!(circle.get_position(), vec2(7.5, 10.0));
-        assert_eq!(circle.get_fill(), Color::new(0.25, 0.5, 0.0, 1.0));
+        assert_eq!(circle.get_fill().color, Color::new(0.25, 0.5, 0.0, 1.0));
     }
 
     #[test]
@@ -2732,7 +2732,7 @@ mod tests {
             let (transform, style) = query.iter().next().unwrap();
 
             assert_eq!(transform.position.x, 100.0);
-            assert_eq!(style.fill, Color::BLUE);
+            assert_eq!(style.fill.color, Color::BLUE);
         }
 
         scene.update(4.0);
@@ -2742,7 +2742,7 @@ mod tests {
         let (transform, style) = query.iter().next().unwrap();
 
         assert_eq!(transform.position.x, 0.0);
-        assert_eq!(style.fill, Color::RED);
+        assert_eq!(style.fill.color, Color::RED);
     }
 
     #[test]
@@ -2762,7 +2762,7 @@ mod tests {
         scene.update(4.0);
 
         assert_eq!(circle.get_position().x, 10.0);
-        assert_eq!(circle.get_fill(), Color::RED);
+        assert_eq!(circle.get_fill().color, Color::RED);
     }
 
     #[test]
@@ -2793,7 +2793,7 @@ mod tests {
 
         assert_eq!(target.get_position(), Vector2::ZERO);
         assert_eq!(target.get_radius(), 48.0);
-        assert_eq!(target.get_fill(), Color::new(0.5, 0.0, 0.5, 1.0));
+        assert_eq!(target.get_fill().color, Color::new(0.5, 0.0, 0.5, 1.0));
         assert_eq!(target.get_opacity(), 0.7);
 
         scene.update(1.0);

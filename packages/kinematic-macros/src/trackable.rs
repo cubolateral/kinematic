@@ -294,16 +294,18 @@ pub fn derive_trackable(input: proc_macro::TokenStream) -> proc_macro::TokenStre
             struct_name,
             type_fragment(field_ident)
         );
-        let (setter_generic, setter_value_type, setter_value) =
-            if matches!(type_name(field_ty).as_deref(), Some("Quad" | "String")) {
-                (
-                    quote!(<Value: Into<#field_ty>>),
-                    quote!(Value),
-                    quote!(value.into()),
-                )
-            } else {
-                (quote!(), quote!(#field_ty), quote!(value))
-            };
+        let (setter_generic, setter_value_type, setter_value) = if matches!(
+            type_name(field_ty).as_deref(),
+            Some("Paint" | "Quad" | "String")
+        ) {
+            (
+                quote!(<Value: Into<#field_ty>>),
+                quote!(Value),
+                quote!(value.into()),
+            )
+        } else {
+            (quote!(), quote!(#field_ty), quote!(value))
+        };
         let assignment = tracked_fields
             .iter()
             .position(|(tracked, _)| std::ptr::eq(*tracked, field))
@@ -351,13 +353,14 @@ pub fn derive_trackable(input: proc_macro::TokenStream) -> proc_macro::TokenStre
             Some("Vector2") => &["x", "y"],
             Some("Vector3") => &["x", "y", "z"],
             Some("Quad") => &["a", "b", "c", "d"],
-            Some("Color") => &["r", "g", "b", "a"],
+            Some("Color" | "Paint") => &["r", "g", "b", "a"],
             _ => &[],
         };
 
         for component_field in component_fields {
             let method_name = format_ident!("{}_{}", field_ident, component_field);
             let component_field = format_ident!("{}", component_field);
+            let component_field = paint_component(field_ty, component_field);
             let setter_trait = format_ident!(
                 "__Kinematic{}{}BuilderSetter",
                 struct_name,
@@ -472,7 +475,7 @@ pub fn derive_trackable(input: proc_macro::TokenStream) -> proc_macro::TokenStre
         });
 
         match type_name(field_ty).as_deref() {
-            Some(name @ ("Vector2" | "Vector3" | "Quad" | "Color")) => {
+            Some(name @ ("Vector2" | "Vector3" | "Quad" | "Color" | "Paint")) => {
                 let components: &[&str] = match name {
                     "Vector2" | "Vector3" => &["x", "y", "z"],
                     "Quad" => &["a", "b", "c", "d"],
@@ -487,7 +490,7 @@ pub fn derive_trackable(input: proc_macro::TokenStream) -> proc_macro::TokenStre
                     let component_method_name = format_ident!("{}_{}", get_method_name, component);
                     let component_set_method_name =
                         format_ident!("{}_{}", set_method_name, component);
-                    let component_field = format_ident!("{}", component);
+                    let component_field = paint_component(field_ty, format_ident!("{}", component));
 
                     direct_fns.push(quote! {
                         pub fn #component_method_name(&self) -> f32 {
@@ -505,20 +508,22 @@ pub fn derive_trackable(input: proc_macro::TokenStream) -> proc_macro::TokenStre
             _ => {}
         }
 
-        let (value_generic, value_type, from_generic, from_type, to_type) =
-            if matches!(type_name(field_ty).as_deref(), Some("Quad" | "String")) {
-                (
-                    quote!(<Value: Into<#field_ty>>),
-                    quote!(Value),
-                    quote!(<FromValue: Into<#field_ty>, ToValue: Into<#field_ty>>),
-                    quote!(FromValue),
-                    quote!(ToValue),
-                )
-            } else {
-                let input = quote!(<#field_ty as #track_value_type_trait>::Input);
+        let (value_generic, value_type, from_generic, from_type, to_type) = if matches!(
+            type_name(field_ty).as_deref(),
+            Some("Paint" | "Quad" | "String")
+        ) {
+            (
+                quote!(<Value: Into<#field_ty>>),
+                quote!(Value),
+                quote!(<FromValue: Into<#field_ty>, ToValue: Into<#field_ty>>),
+                quote!(FromValue),
+                quote!(ToValue),
+            )
+        } else {
+            let input = quote!(<#field_ty as #track_value_type_trait>::Input);
 
-                (quote!(), input.clone(), quote!(), input.clone(), input)
-            };
+            (quote!(), input.clone(), quote!(), input.clone(), input)
+        };
 
         tween_fns.push(quote! {
             pub fn #field_ident #value_generic (
@@ -646,7 +651,7 @@ pub fn derive_trackable(input: proc_macro::TokenStream) -> proc_macro::TokenStre
                     let channel = channel as u8;
                     let method_name = format_ident!("{}_{}", field_ident, suffix);
                     let from_method_name = format_ident!("{}_from", method_name);
-                    let component_field = format_ident!("{}", suffix);
+                    let component_field = paint_component(field_ty, format_ident!("{}", suffix));
 
                     tween_fns.push(quote! {
                         pub fn #method_name(
@@ -733,12 +738,12 @@ pub fn derive_trackable(input: proc_macro::TokenStream) -> proc_macro::TokenStre
                     });
                 }
             }
-            Some("Color") => {
+            Some("Color" | "Paint") => {
                 for (channel, suffix) in ["r", "g", "b", "a"].into_iter().enumerate() {
                     let channel = channel as u8;
                     let method_name = format_ident!("{}_{}", field_ident, suffix);
                     let from_method_name = format_ident!("{}_from", method_name);
-                    let component_field = format_ident!("{}", suffix);
+                    let component_field = paint_component(field_ty, format_ident!("{}", suffix));
 
                     tween_fns.push(quote! {
                         pub fn #method_name(
@@ -1029,5 +1034,13 @@ mod tests {
         let args = track_args(&field).unwrap().unwrap();
 
         assert!(limits_tokens(&field, &args).is_err());
+    }
+}
+
+fn paint_component(field_type: &syn::Type, field: syn::Ident) -> proc_macro2::TokenStream {
+    if type_name(field_type).as_deref() == Some("Paint") {
+        quote!(color.#field)
+    } else {
+        quote!(#field)
     }
 }

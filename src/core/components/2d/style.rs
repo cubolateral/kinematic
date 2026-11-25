@@ -1,6 +1,6 @@
 use kinematic_macros::Trackable;
 
-use crate::core::types::{Color, Vector2};
+use crate::core::types::{Paint, Vector2};
 
 const PATH_REBASE_THRESHOLD: f32 = 32_768.0;
 
@@ -8,12 +8,12 @@ const PATH_REBASE_THRESHOLD: f32 = 32_768.0;
 #[derive(Clone, Trackable, Debug)]
 #[trackable(name = "Style")]
 pub struct Style {
-    /// Color used to fill the style.
+    /// Paint used to fill the style.
     #[track]
-    pub fill: Color,
-    /// Color used to outline the style.
+    pub fill: Paint,
+    /// Paint used to outline the style.
     #[track]
-    pub stroke: Color,
+    pub stroke: Paint,
     /// Width used to outline the style.
     #[track(min = 0.0)]
     pub stroke_width: f32,
@@ -22,8 +22,8 @@ pub struct Style {
 impl Default for Style {
     fn default() -> Self {
         Self {
-            fill: Color::default(),
-            stroke: Color::default(),
+            fill: Paint::default(),
+            stroke: Paint::default(),
             stroke_width: 0.0,
         }
     }
@@ -94,23 +94,13 @@ pub(crate) fn draw_complete_styled_path(
         })
         .flatten();
     let path = rebased.as_ref().map_or(path, |(path, _)| path);
-    let [fill_r, fill_g, fill_b, fill_a] = style.fill.rgba();
-    let mut paint = skia_safe::Paint::new(
-        skia_safe::Color4f::new(fill_r, fill_g, fill_b, fill_a * opacity),
-        None,
-    );
-
-    paint.set_anti_alias(true);
+    let paint_matrix = rebased.as_ref().map(|_| &matrix);
+    let paint = style.fill.to_skia(opacity, paint_matrix);
 
     canvas.draw_path(path, &paint);
 
     if style.stroke_width > 0.0 {
-        let [stroke_r, stroke_g, stroke_b, stroke_a] = style.stroke.rgba();
-
-        paint.set_color4f(
-            skia_safe::Color4f::new(stroke_r, stroke_g, stroke_b, stroke_a * opacity),
-            None,
-        );
+        let mut paint = style.stroke.to_skia(opacity, paint_matrix);
         paint.set_style(skia_safe::PaintStyle::Stroke);
 
         let mut stroke_width = stroke_width_for_scale(style.stroke_width, scale);

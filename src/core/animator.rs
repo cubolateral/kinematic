@@ -109,7 +109,7 @@ impl ScheduledTween {
             if self.from.channels() == 1 {
                 left == right
             } else {
-                left.channel(channel) == right.channel(channel)
+                left.same_channel(right, channel)
             }
         };
         let next = later.iter().find(|tween| {
@@ -386,7 +386,14 @@ impl Schedule {
         }
     }
 
-    fn tween(tween: ScheduledTween) -> Self {
+    fn tween(mut tween: ScheduledTween) -> Self {
+        if let (TrackValue::Paint(from), TrackValue::Paint(to)) = (&tween.from, &mut tween.to)
+            && to.gradient.is_some()
+            && tween.mask & (1 << TrackValue::PAINT_GRADIENT_CHANNEL) != 0
+        {
+            to.color = from.color;
+        }
+
         validate_duration(tween.duration);
 
         Self {

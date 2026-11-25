@@ -412,6 +412,7 @@ function Object:uniform(name) end
 ---@overload fun(initial:Kinematic.Vec2, id?:string):Kinematic.Vec2Property
 ---@overload fun(initial:Kinematic.Vec3, id?:string):Kinematic.Vec3Property
 ---@overload fun(initial:Kinematic.Color, id?:string):Kinematic.ColorProperty
+---@overload fun(initial:Kinematic.Gradient, id?:string):Kinematic.PaintProperty
 ---@overload fun(initial:Kinematic.Quaternion, id?:string):Kinematic.QuaternionProperty
 ---@overload fun(initial:Kinematic.Quad, id?:string):Kinematic.QuadProperty
 ---@generic T
@@ -425,7 +426,7 @@ function k.track(initial, id) end
 
 --- Custom property schema; the required default value determines its type.
 ---@class Kinematic.PropertyDefinition
----@field default boolean|number|string|Kinematic.Value Required initial value; determines the property type.
+---@field default boolean|number|string|Kinematic.Value|Kinematic.Gradient Required initial value; determines the property type.
 ---@field min? number Optional lower bound for a numeric property.
 ---@field max? number Optional upper bound for a numeric property.
 ---@field choices? string[] Allowed snake_case values for a string property.
@@ -676,7 +677,70 @@ function k.mesh_shader(options) end
 ---@field pixels_per_unit? number Image/projection pixels per local 3D unit; positive and finite, default 256.
 ---@field segments? integer Fixed sphere subdivision count, 3–256; default 32.
 ---@field shader_padding? number Extra image capture or mesh bounds padding; finite and nonnegative, default 0.
----@alias Kinematic.Paint Kinematic.Value|{from:number[],to:number[],colors:Kinematic.Value[]}
+
+--- Reusable painting for 2D drawing and object styles.
+---@alias Kinematic.Paint Kinematic.Color|Kinematic.Gradient
+
+--- Inline linear paint accepted by Draw2D for existing scripts.
+---@alias Kinematic.LegacyLinearPaint {from:number[],to:number[],colors:Kinematic.Color[]}
+
+--- Immutable gradient created by one of the three gradient constructors.
+---@class Kinematic.Gradient
+local Gradient = {}
+
+--- Animatable fill or stroke. Tweens involving a gradient switch at the ending keyframe.
+---@class Kinematic.PaintProperty: Kinematic.Property<Kinematic.Paint>
+---@field r Kinematic.Property<number> Red channel of the solid color.
+---@field g Kinematic.Property<number> Green channel of the solid color.
+---@field b Kinematic.Property<number> Blue channel of the solid color.
+---@field a Kinematic.Property<number> Alpha channel of the solid color.
+local PaintProperty = {}
+
+--- Gradient stop written as {position, color}.
+---@class Kinematic.GradientStop
+---@field [1] number Position from 0 to 1.
+---@field [2] Kinematic.Color Color at this position, including alpha.
+local GradientStop = {}
+
+--- Specify either colors or stops, with at least two entries.
+---@class Kinematic.GradientOptions
+---@field colors? Kinematic.Color[] Equally spaced colors.
+---@field stops? Kinematic.GradientStop[] Stops with strictly increasing positions.
+---@field tile? "clamp"|"repeat"|"mirror" Behavior outside the interval. Defaults to clamp.
+local GradientOptions = {}
+
+--- Linear gradient geometry in local coordinates.
+---@class Kinematic.LinearGradientOptions: Kinematic.GradientOptions
+---@field from Kinematic.Vec2|number[] Point corresponding to position 0.
+---@field to Kinematic.Vec2|number[] Point corresponding to position 1.
+local LinearGradientOptions = {}
+
+--- Radial gradient geometry in local coordinates.
+---@class Kinematic.RadialGradientOptions: Kinematic.GradientOptions
+---@field center Kinematic.Vec2|number[] Point corresponding to position 0.
+---@field radius number Positive, finite distance corresponding to position 1.
+local RadialGradientOptions = {}
+
+--- Sweep gradient geometry in local coordinates.
+---@class Kinematic.SweepGradientOptions: Kinematic.GradientOptions
+---@field center Kinematic.Vec2|number[] Center of the sweep.
+---@field start_angle? number Starting angle in radians, clockwise from the positive X axis. Defaults to 0.
+local SweepGradientOptions = {}
+
+--- Creates a gradient along an axis in local coordinates.
+---@param options Kinematic.LinearGradientOptions
+---@return Kinematic.Gradient
+function k.gradient_linear(options) end
+
+--- Creates a gradient from a center outward in local coordinates.
+---@param options Kinematic.RadialGradientOptions
+---@return Kinematic.Gradient
+function k.gradient_radial(options) end
+
+--- Creates a gradient through one full clockwise turn in local coordinates.
+---@param options Kinematic.SweepGradientOptions
+---@return Kinematic.Gradient
+function k.gradient_sweep(options) end
 
 --- Local 2D drawing context available only during scripted draw callbacks.
 ---@class Kinematic.Draw2D
@@ -711,14 +775,14 @@ function Draw2D:rotate(radians) end
 ---@param path Kinematic.Path
 function Draw2D:clip(path) end
 
---- Fills a path with a color or linear gradient paint.
+--- Fills a path with a color or gradient paint.
 ---@param path Kinematic.Path
----@param paint Kinematic.Paint
+---@param paint Kinematic.Paint|Kinematic.LegacyLinearPaint
 function Draw2D:fill(path, paint) end
 
---- Outlines a path with a color or linear gradient and a nonnegative width.
+--- Outlines a path with a color or gradient and a nonnegative width.
 ---@param path Kinematic.Path
----@param paint Kinematic.Paint
+---@param paint Kinematic.Paint|Kinematic.LegacyLinearPaint
 ---@param width number
 function Draw2D:stroke(path, paint, width) end
 
@@ -727,14 +791,14 @@ function Draw2D:stroke(path, paint, width) end
 ---@param y number
 ---@param width number
 ---@param height number
----@param paint Kinematic.Paint
+---@param paint Kinematic.Paint|Kinematic.LegacyLinearPaint
 function Draw2D:rect(x, y, width, height, paint) end
 
 --- Fills a circle in local coordinates with a color or gradient.
 ---@param x number
 ---@param y number
 ---@param radius number
----@param paint Kinematic.Paint
+---@param paint Kinematic.Paint|Kinematic.LegacyLinearPaint
 function Draw2D:circle(x, y, radius, paint) end
 
 --- Draws an image into the supplied local rectangle.
@@ -751,7 +815,7 @@ function Draw2D:image(image, x, y, width, height) end
 ---@param x number
 ---@param y number
 ---@param size number
----@param paint Kinematic.Paint
+---@param paint Kinematic.Paint|Kinematic.LegacyLinearPaint
 ---@param font? Kinematic.Font
 function Draw2D:text(text, x, y, size, paint, font) end
 
@@ -762,7 +826,7 @@ function Draw2D:text(text, x, y, size, paint, font) end
 ---@param x number
 ---@param y number
 ---@param size number
----@param paint Kinematic.Paint
+---@param paint Kinematic.Paint|Kinematic.LegacyLinearPaint
 function Draw2D:latex(text, x, y, size, paint) end
 
 --- Local 3D drawing context available only during scripted draw callbacks.

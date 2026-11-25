@@ -31,7 +31,7 @@ impl Default for Image2D {
         Self {
             shape: PanelShape::default(),
             style: Style {
-                fill: Color::TRANSPARENT,
+                fill: Color::TRANSPARENT.into(),
                 ..Default::default()
             },
             transform: Transform2D::default(),

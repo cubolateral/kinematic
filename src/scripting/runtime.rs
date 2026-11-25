@@ -1728,6 +1728,12 @@ impl PropertyHandle {
 
                     *v = rgba.into();
                 }
+                TrackValue::Paint(v) => {
+                    let mut rgba = v.color.rgba();
+
+                    rgba[channel as usize] = number;
+                    v.color = rgba.into();
+                }
                 TrackValue::Quad(v) => {
                     let mut channels = [v.a, v.b, v.c, v.d];
 

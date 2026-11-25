@@ -19,7 +19,7 @@ Source: [shared declarations](https://github.com/cubolateral/kinematic/blob/main
 
 <section class="api-member">
 
-### <code class="api-signature"><span class="api-name">default</span><span class="api-punctuation">: </span><span class="api-type-name">boolean</span> <span class="api-punctuation">|</span> <span class="api-type-name">number</span> <span class="api-punctuation">|</span> <span class="api-type-name">string</span> <span class="api-punctuation">|</span> <span class="api-type-name">Value</span></code> {#property-default}
+### <code class="api-signature"><span class="api-name">default</span><span class="api-punctuation">: </span><span class="api-type-name">boolean</span> <span class="api-punctuation">|</span> <span class="api-type-name">number</span> <span class="api-punctuation">|</span> <span class="api-type-name">string</span> <span class="api-punctuation">|</span> <span class="api-type-name">Value</span> <span class="api-punctuation">|</span> <a class="api-type-name" href="Gradient.html">Gradient</a></code> {#property-default}
 
 <div class="api-description">
 

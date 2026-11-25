@@ -340,6 +340,8 @@ fn property_documentation(
         TrackValue::Enum(value) => format!("{value:?}"),
         TrackValue::F32(value) => value.to_string(),
         TrackValue::Quaternion(value) => format!("{:?}", value.to_array()),
+        TrackValue::Paint(paint) if paint.gradient.is_none() => format!("{:?}", paint.color.rgba()),
+        TrackValue::Paint(paint) => paint.gradient.unwrap().to_string(),
         value if value.channels() > 1 => format!(
             "[{}]",
             (0..value.channels())
@@ -388,6 +390,7 @@ fn value_type(value: &TrackValue) -> &'static str {
         TrackValue::Vector2(_) => "Kinematic.Vec2",
         TrackValue::Vector3(_) => "Kinematic.Vec3",
         TrackValue::Color(_) => "Kinematic.Color",
+        TrackValue::Paint(_) => "Kinematic.Paint",
         TrackValue::Quaternion(_) => "Kinematic.Quaternion",
         TrackValue::Quad(_) => "Kinematic.Quad",
     }
@@ -419,7 +422,9 @@ fn builder_type(
     let channels = match field.get(world, entity) {
         TrackValue::Vector2(_) => Some("{x?:number,y?:number}"),
         TrackValue::Vector3(_) => Some("{x?:number,y?:number,z?:number}"),
-        TrackValue::Color(_) => Some("{r?:number,g?:number,b?:number,a?:number}"),
+        TrackValue::Color(_) | TrackValue::Paint(_) => {
+            Some("{r?:number,g?:number,b?:number,a?:number}")
+        }
         TrackValue::Quad(_) => Some("{a?:number,b?:number,c?:number,d?:number}"),
         _ => None,
     };

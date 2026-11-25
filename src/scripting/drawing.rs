@@ -9,6 +9,7 @@ use crate::core::{
         global_matrix3d,
         latex_geometry::{FormulaGeometry, try_geometry},
     },
+    types::{Color, Gradient, GradientGeometry, Paint, Vector2},
 };
 use mlua::{Lua, Result, Table, UserData, UserDataMethods, Value};
 use std::{
@@ -132,6 +133,15 @@ pub(super) fn release_unused() {
 }
 
 pub(super) fn register(lua: &Lua, api: &Table) -> Result<()> {
+    for name in ["gradient_linear", "gradient_radial", "gradient_sweep"] {
+        api.set(
+            name,
+            lua.create_function(move |_, options: Table| {
+                Ok(ValueHandle(TrackValue::Paint(gradient(name, &options)?)))
+            })?,
+        )?;
+    }
+
     api.set(
         "path",
         lua.create_function(|_, ()| Ok(PathHandle(skia_safe::PathBuilder::new())))?,
@@ -319,70 +329,154 @@ impl Context2D {
         Ok(())
     }
 }
-fn paint(value: Value, stroke: Option<f32>) -> Result<skia_safe::Paint> {
-    let mut paint = skia_safe::Paint::default();
-
-    paint.set_anti_alias(true);
-
-    match value {
-        Value::UserData(value) => {
-            let value = value.borrow::<ValueHandle>()?;
-            let TrackValue::Color(color) = value.0 else {
-                return Err(mlua::Error::runtime("Paint needs a color or gradient."));
-            };
-            let [r, g, b, a] = color.rgba();
-
-            paint.set_color4f(skia_safe::Color4f::new(r, g, b, a), None);
-        }
-        Value::Table(gradient) => {
-            let start = gradient.get::<Vec<f32>>("from")?;
-            let end = gradient.get::<Vec<f32>>("to")?;
-
-            if start.len() != 2 || end.len() != 2 {
+fn gradient_point(options: &Table, key: &str) -> Result<Vector2> {
+    let point = match options.get::<Value>(key)? {
+        Value::UserData(value) => match value.borrow::<ValueHandle>()?.0 {
+            TrackValue::Vector2(point) => point,
+            _ => {
                 return Err(mlua::Error::runtime(
-                    "Gradient endpoints need two coordinates.",
+                    "Expected a vec2 for the gradient point.",
+                ));
+            }
+        },
+        Value::Table(table) => {
+            let coordinates = table.sequence_values::<f32>().collect::<Result<Vec<_>>>()?;
+            let [x, y] = coordinates.as_slice() else {
+                return Err(mlua::Error::runtime(
+                    "Gradient points need two coordinates.",
+                ));
+            };
+
+            Vector2::new(*x, *y)
+        }
+        _ => return Err(mlua::Error::runtime("Expected a gradient point.")),
+    };
+
+    finite(&point.to_array())?;
+
+    Ok(point)
+}
+
+fn gradient_color(value: &ValueHandle) -> Result<Color> {
+    match value.0 {
+        TrackValue::Color(color) => {
+            finite(&color.rgba())?;
+
+            Ok(color)
+        }
+        _ => Err(mlua::Error::runtime("Gradient stops need colors.")),
+    }
+}
+
+fn gradient(name: &str, options: &Table) -> Result<Paint> {
+    let geometry = match name {
+        "gradient_linear" => GradientGeometry::Linear {
+            from: gradient_point(options, "from")?,
+            to: gradient_point(options, "to")?,
+        },
+        "gradient_radial" => {
+            let center = gradient_point(options, "center")?;
+            let radius = options.get::<f32>("radius")?;
+
+            if !radius.is_finite() || radius <= 0.0 {
+                return Err(mlua::Error::runtime(
+                    "Gradient radius must be finite and positive.",
                 ));
             }
 
-            finite(&start)?;
+            GradientGeometry::Radial { center, radius }
+        }
+        "gradient_sweep" => {
+            let center = gradient_point(options, "center")?;
+            let start_angle = options.get::<Option<f32>>("start_angle")?.unwrap_or(0.0);
 
-            finite(&end)?;
+            finite(&[start_angle])?;
 
-            let colors = gradient
-                .get::<Vec<mlua::UserDataRef<ValueHandle>>>("colors")?
-                .iter()
-                .map(|value| {
-                    let TrackValue::Color(color) = value.0 else {
-                        return Err(mlua::Error::runtime("Gradient needs colors."));
-                    };
-                    let [r, g, b, a] = color.rgba();
+            GradientGeometry::Sweep {
+                center,
+                start_angle: start_angle.rem_euclid(std::f32::consts::TAU),
+            }
+        }
+        _ => unreachable!(),
+    };
+    let tile = match options.get::<Option<String>>("tile")?.as_deref() {
+        None | Some("clamp") => skia_safe::TileMode::Clamp,
+        Some("repeat") => skia_safe::TileMode::Repeat,
+        Some("mirror") => skia_safe::TileMode::Mirror,
+        _ => {
+            return Err(mlua::Error::runtime(
+                "Gradient tile must be clamp, repeat, or mirror.",
+            ));
+        }
+    };
+    let (colors, positions) = match (
+        options.get::<Option<Table>>("colors")?,
+        options.get::<Option<Table>>("stops")?,
+    ) {
+        (Some(colors), None) => (
+            colors
+                .sequence_values::<mlua::UserDataRef<ValueHandle>>()
+                .map(|color| color.and_then(|color| gradient_color(&color)))
+                .collect::<Result<Vec<_>>>()?,
+            None,
+        ),
+        (None, Some(stops)) => {
+            let mut colors = Vec::new();
+            let mut positions = Vec::new();
 
-                    Ok(skia_safe::Color4f::new(r, g, b, a))
-                })
-                .collect::<Result<Vec<_>>>()?;
+            for stop in stops.sequence_values::<Table>() {
+                let stop = stop?;
+                let position = stop.get::<f32>(1)?;
 
-            if colors.len() < 2 {
-                return Err(mlua::Error::runtime("Gradient needs at least two colors."));
+                if !(0.0..=1.0).contains(&position)
+                    || positions
+                        .last()
+                        .is_some_and(|previous| position <= *previous)
+                {
+                    return Err(mlua::Error::runtime(
+                        "Gradient stop positions must increase strictly from 0 to 1.",
+                    ));
+                }
+
+                let color = stop.get::<mlua::UserDataRef<ValueHandle>>(2)?;
+
+                colors.push(gradient_color(&color)?);
+                positions.push(position);
             }
 
-            let shader = skia_safe::gradient::shaders::linear_gradient(
-                ((start[0], start[1]), (end[0], end[1])),
-                &skia_safe::gradient::Gradient::new(
-                    skia_safe::gradient::Colors::new_evenly_spaced(
-                        &colors,
-                        skia_safe::TileMode::Clamp,
-                        None,
-                    ),
-                    skia_safe::gradient::Interpolation::default(),
-                ),
-                None,
-            )
-            .ok_or_else(|| mlua::Error::runtime("Invalid gradient."))?;
-
-            paint.set_shader(shader);
+            (colors, Some(positions))
         }
-        _ => return Err(mlua::Error::runtime("Paint needs a color or gradient.")),
+        _ => {
+            return Err(mlua::Error::runtime(
+                "Specify either gradient colors or gradient stops.",
+            ));
+        }
+    };
+
+    if colors.len() < 2 {
+        return Err(mlua::Error::runtime("Gradient needs at least two colors."));
     }
+
+    let gradient = Gradient::new(geometry, &colors, positions.as_deref(), tile)
+        .ok_or_else(|| mlua::Error::runtime("Invalid gradient."))?;
+
+    Ok(Paint {
+        gradient: Some(Arc::new(gradient)),
+        ..Paint::default()
+    })
+}
+
+fn paint(value: Value, stroke: Option<f32>) -> Result<skia_safe::Paint> {
+    let paint = match value {
+        Value::UserData(value) => match &value.borrow::<ValueHandle>()?.0 {
+            TrackValue::Color(color) => (*color).into(),
+            TrackValue::Paint(paint) => paint.clone(),
+            _ => return Err(mlua::Error::runtime("Paint needs a color or gradient.")),
+        },
+        Value::Table(options) => gradient("gradient_linear", &options)?,
+        _ => return Err(mlua::Error::runtime("Paint needs a color or gradient.")),
+    };
+    let mut paint = paint.to_skia(1.0, None);
 
     if let Some(width) = stroke {
         finite(&[width])?;

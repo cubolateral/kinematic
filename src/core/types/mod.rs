@@ -1,11 +1,13 @@
 mod code_ranges;
 mod color;
+mod paint;
 mod quad;
 mod rect;
 mod vector2;
 
 pub use code_ranges::*;
 pub use color::*;
+pub use paint::*;
 pub use quad::*;
 pub use rect::*;
 pub use vector2::*;
