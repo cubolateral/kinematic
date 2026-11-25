@@ -2,7 +2,7 @@ use crate::core::{
     AnimatorHandle, Easing, SceneWorld, SignalFrame, SignalHandle, Tween,
     components::{Animation, Inspection, TreeNode},
     objects::HandlerContext,
-    types::{CodeRanges, Color, Paint, Quad, Quaternion, Vector2, Vector3},
+    types::{CodeRanges, Color, LatexSelection, Paint, Quad, Quaternion, Vector2, Vector3},
 };
 
 /// Getter function used by a track to read its current value from the ECS world.
@@ -554,6 +554,7 @@ pub enum TrackValue {
     Paint(Paint),
     String(String),
     CodeRanges(CodeRanges),
+    LatexSelection(LatexSelection),
 }
 
 impl TrackValue {
@@ -765,6 +766,9 @@ impl TrackValue {
                 })
             }
             (Self::CodeRanges(a), Self::CodeRanges(b)) => Self::CodeRanges(a.lerp(b, t)),
+            (Self::LatexSelection(a), Self::LatexSelection(b)) => {
+                Self::LatexSelection(a.lerp(b, t))
+            }
             (Self::String(a), Self::String(b)) => {
                 if t < 1.0 {
                     Self::String(a.clone())
@@ -804,6 +808,7 @@ impl std::fmt::Display for TrackValue {
             },
             Self::String(value) => f.write_str(value),
             Self::CodeRanges(value) => write!(f, "{value}"),
+            Self::LatexSelection(value) => write!(f, "{value}"),
         }
     }
 }
@@ -861,6 +866,7 @@ impl_track_value_type!(Vector3, Vector3);
 impl_track_value_type!(Quaternion, Quaternion);
 impl_track_value_type!(String, String);
 impl_track_value_type!(CodeRanges, CodeRanges);
+impl_track_value_type!(LatexSelection, LatexSelection);
 
 /// Typed interface for updating a single tracked component field.
 #[derive(Clone)]

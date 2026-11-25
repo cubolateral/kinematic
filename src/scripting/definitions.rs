@@ -339,6 +339,9 @@ fn property_documentation(
         TrackValue::String(value) => format!("{value:?}"),
         TrackValue::Enum(value) => format!("{value:?}"),
         TrackValue::F32(value) => value.to_string(),
+        TrackValue::LatexSelection(value) => {
+            format!("{:?}", value.marks().into_iter().collect::<Vec<_>>())
+        }
         TrackValue::Quaternion(value) => format!("{:?}", value.to_array()),
         TrackValue::Paint(paint) if paint.gradient.is_none() => format!("{:?}", paint.color.rgba()),
         TrackValue::Paint(paint) => paint.gradient.unwrap().to_string(),
@@ -387,6 +390,7 @@ fn value_type(value: &TrackValue) -> &'static str {
         TrackValue::F32(_) => "number",
         TrackValue::String(_) | TrackValue::Enum(_) => "string",
         TrackValue::CodeRanges(_) => "Kinematic.CodeRange[]",
+        TrackValue::LatexSelection(_) => "Kinematic.LatexSelection",
         TrackValue::Vector2(_) => "Kinematic.Vec2",
         TrackValue::Vector3(_) => "Kinematic.Vec3",
         TrackValue::Color(_) => "Kinematic.Color",

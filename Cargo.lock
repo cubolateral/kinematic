@@ -598,6 +598,7 @@ dependencies = [
  "ratex-font",
  "ratex-katex-fonts",
  "ratex-layout",
+ "ratex-lexer",
  "ratex-parser",
  "ratex-types",
  "ron",

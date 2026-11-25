@@ -394,6 +394,11 @@ fn edit_value_input(
 
             false
         }
+        TrackValue::LatexSelection(v) => {
+            properties::read_only(ui, name, &v.to_string());
+
+            false
+        }
         TrackValue::String(v) => controls::text_area(ui, name, v),
     }
 }

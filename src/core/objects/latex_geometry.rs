@@ -1,16 +1,27 @@
-use std::{cell::RefCell, collections::HashMap, rc::Rc};
+use std::{
+    cell::RefCell,
+    collections::{HashMap, HashSet},
+    fmt::Write,
+    ops::Range,
+    rc::Rc,
+};
 
 use ratex_font::{FontId, katex_ttf_glyph_char};
 use ratex_layout::{LayoutOptions, layout, to_display_list};
-use ratex_types::{display_item::DisplayItem, path_command::PathCommand};
+use ratex_lexer::lexer::Lexer;
+use ratex_parser::parse_node::ParseNode;
+use ratex_types::{
+    color::Color as MathColor, display_item::DisplayItem, path_command::PathCommand,
+};
 
-use crate::core::types::{Color, Vector2};
+use crate::core::types::{Color, LatexSelection, Vector2, valid_latex_mark};
 
 pub(crate) struct FormulaPart {
     pub path: skia_safe::Path,
     pub color: Option<Color>,
     pub key: String,
     pub group: usize,
+    pub marks: Rc<[Rc<str>]>,
 }
 
 pub(crate) struct FormulaGeometry {
@@ -50,9 +61,111 @@ thread_local! {
 }
 
 pub(crate) fn validate_latex(text: &str) -> Result<(), String> {
-    ratex_parser::parser::parse(text)
-        .map(|_| ())
+    parse_formula(text, &formula_marks(text)?, None).map(|_| ())
+}
+
+type SourceMark = (Range<usize>, Rc<str>);
+type MarkColors = HashMap<[u32; 4], Rc<str>>;
+
+fn formula_marks(text: &str) -> Result<Vec<SourceMark>, String> {
+    let mut marks = Vec::new();
+
+    if !text.contains(r"\mark") {
+        return Ok(marks);
+    }
+
+    let mut lexer = Lexer::new(text);
+    let mut token = lexer.lex();
+
+    while !token.is_eof() {
+        if token.text != r"\mark" {
+            token = lexer.lex();
+
+            continue;
+        }
+
+        let start = token.loc.start;
+        let mut open = lexer.lex();
+        while open.is_space() {
+            open = lexer.lex();
+        }
+
+        let mut close = lexer.lex();
+        while !matches!(close.text.as_str(), "}" | "{" | "EOF") {
+            close = lexer.lex();
+        }
+
+        if open.text != "{" || close.text != "}" {
+            return Err(format!(
+                "Invalid LaTeX formula `{text}`: Expected \\mark{{id}}{{body}}."
+            ));
+        }
+
+        let id = text[open.loc.end..close.loc.start].trim();
+        if !valid_latex_mark(id) {
+            return Err(format!(
+                "Invalid LaTeX formula `{text}`: A mark identifier needs letters, digits, underscores, or hyphens."
+            ));
+        }
+
+        token = lexer.lex();
+        while token.is_space() {
+            token = lexer.lex();
+        }
+        if token.text != "{" {
+            return Err(format!(
+                "Invalid LaTeX formula `{text}`: Expected a braced mark body."
+            ));
+        }
+
+        marks.push((start..close.loc.end, Rc::from(id)));
+    }
+
+    Ok(marks)
+}
+
+fn parse_formula(
+    text: &str,
+    marks: &[SourceMark],
+    colors: Option<&[u32]>,
+) -> Result<Vec<ParseNode>, String> {
+    let mut source = String::new();
+    let mut start = 0;
+
+    for (index, (range, _)) in marks.iter().enumerate() {
+        source.push_str(&text[start..range.start]);
+
+        if let Some(colors) = colors {
+            write!(source, r"\textcolor{{#{:08x}}}", colors[index]).unwrap();
+        } else {
+            // An unrecognized color inherits the surrounding paint.
+            source.push_str(r"\textcolor{kinematicmark}");
+        }
+
+        start = range.end;
+    }
+
+    let source = if start == 0 {
+        text
+    } else {
+        source.push_str(&text[start..]);
+
+        &source
+    };
+
+    ratex_parser::parser::parse(source)
         .map_err(|error| format!("Invalid LaTeX formula `{text}`: {error}."))
+}
+
+fn color_key(color: MathColor) -> [u32; 4] {
+    [color.r, color.g, color.b, color.a].map(f32::to_bits)
+}
+
+struct FormulaTag {
+    group: String,
+    run: Option<usize>,
+    color: MathColor,
+    marks: Rc<[Rc<str>]>,
 }
 
 // Cache in em units so size, color, and transform animation reuse the same layout.
@@ -66,14 +179,42 @@ pub(crate) fn try_geometry(text: &str) -> Result<Rc<FormulaGeometry>, String> {
             return Ok(geometry.clone());
         }
 
-        let ast = ratex_parser::parser::parse(text)
-            .map_err(|error| format!("Invalid LaTeX formula `{text}`: {error}."))?;
+        let marks = formula_marks(text)?;
+        let ast = parse_formula(text, &marks, None)?;
         let options = LayoutOptions::default();
         let mut boxes = layout(&ast, &options);
         let display = to_display_list(&boxes);
         let mut groups = Vec::new();
 
-        tag_groups(&mut boxes, "", &mut groups);
+        tag_groups(&mut boxes, "", &mut groups, &HashMap::new(), &Rc::default());
+
+        if !marks.is_empty() {
+            // Keep explicit user colors distinct from the temporary layout labels.
+            let mut used: HashSet<_> = groups.iter().map(|tag| color_key(tag.color)).collect();
+            let mut mark_colors = HashMap::new();
+            let mut palette = 0..=u32::MAX;
+            let colors: Vec<_> = marks
+                .iter()
+                .map(|(_, id)| {
+                    let (value, key) = palette
+                        .find_map(|value| {
+                            let color = MathColor::from_hex(&format!("#{value:08x}")).unwrap();
+                            let key = color_key(color);
+
+                            used.insert(key).then_some((value, key))
+                        })
+                        .expect("LaTeX mark palette exhausted.");
+
+                    mark_colors.insert(key, id.clone());
+
+                    value
+                })
+                .collect();
+
+            boxes = layout(&parse_formula(text, &marks, Some(&colors))?, &options);
+            groups.clear();
+            tag_groups(&mut boxes, "", &mut groups, &mark_colors, &Rc::default());
+        }
 
         let tagged = to_display_list(&boxes);
         // Resolve inherited fill separately from explicit colors, including black and white.
@@ -92,6 +233,7 @@ pub(crate) fn try_geometry(text: &str) -> Result<Rc<FormulaGeometry>, String> {
         let mut tokens = super::text_morph::TokenGroups::default();
         let mut previous_scope = "";
         let mut previous_run = None;
+        let mut previous_marks = &[][..];
 
         assert_eq!(display.items.len(), tagged.items.len());
 
@@ -106,16 +248,18 @@ pub(crate) fn try_geometry(text: &str) -> Result<Rc<FormulaGeometry>, String> {
                 (tint == item_color(alternate)).then(|| Color::new(tint.r, tint.g, tint.b, tint.a));
             let start = geometry.parts.len();
 
-            emit(item, cache, fill, &mut geometry.parts);
+            let FormulaTag {
+                group, run, marks, ..
+            } = &groups[item_color(tagged).r as usize];
 
-            let (group, run) = &groups[item_color(tagged).r as usize];
+            emit(item, cache, fill, marks, &mut geometry.parts);
 
-            if group != previous_scope || *run != previous_run {
+            if group != previous_scope || *run != previous_run || marks.as_ref() != previous_marks {
                 tokens.next(' ');
 
                 previous_scope = group;
-
                 previous_run = *run;
+                previous_marks = marks;
             }
 
             let symbol = match item {
@@ -174,19 +318,45 @@ pub(crate) fn try_geometry(text: &str) -> Result<Rc<FormulaGeometry>, String> {
 fn tag_groups(
     node: &mut ratex_layout::LayoutBox,
     group: &str,
-    groups: &mut Vec<(String, Option<usize>)>,
+    groups: &mut Vec<FormulaTag>,
+    mark_colors: &MarkColors,
+    inherited_marks: &Rc<[Rc<str>]>,
 ) {
     use ratex_layout::layout_box::{BoxContent, VBoxChildKind};
 
     let color = ratex_types::color::Color::new(groups.len() as f32, 0.0, 0.0, 1.0);
     let run = matches!(node.content, BoxContent::GlyphRun { .. }).then_some(groups.len());
 
-    groups.push((group.to_owned(), run));
+    let marks = match mark_colors.get(&color_key(node.color)) {
+        Some(id) if !inherited_marks.contains(id) => inherited_marks
+            .iter()
+            .cloned()
+            .chain(std::iter::once(id.clone()))
+            .collect(),
+        _ => inherited_marks.clone(),
+    };
+
+    groups.push(FormulaTag {
+        group: group.to_owned(),
+        run,
+        color: node.color,
+        marks: marks.clone(),
+    });
 
     node.color = color;
 
     let mut child = |node: &mut ratex_layout::LayoutBox, role: &str| {
-        tag_groups(node, &format!("{group}/{role}"), groups);
+        if role.is_empty() {
+            tag_groups(node, group, groups, mark_colors, &marks);
+        } else {
+            tag_groups(
+                node,
+                &format!("{group}/{role}"),
+                groups,
+                mark_colors,
+                &marks,
+            );
+        }
     };
 
     match &mut node.content {
@@ -201,7 +371,7 @@ fn tag_groups(
                     | BoxContent::OpLimits { .. }
                     | BoxContent::Kern
                     | BoxContent::Empty => {
-                        tag_groups(node, group, groups);
+                        child(node, "");
                     }
                     BoxContent::HBox(children)
                         if children
@@ -212,13 +382,13 @@ fn tag_groups(
                             .count()
                             <= 1 =>
                     {
-                        tag_groups(node, group, groups);
+                        child(node, "");
                     }
                     _ => {
                         let kind = std::mem::discriminant(&node.content);
                         let index = counts.entry(kind).or_insert(0);
 
-                        tag_groups(node, &format!("{group}/{kind:?}:{index}"), groups);
+                        child(node, &format!("{kind:?}:{index}"));
 
                         *index += 1;
                     }
@@ -256,7 +426,7 @@ fn tag_groups(
                 child(node, &format!("{identity:?}/Subscript"));
             }
 
-            tag_groups(base, group, groups);
+            child(base, "");
         }
         BoxContent::Radical { body, index, .. } => {
             child(body, "Radicand");
@@ -322,8 +492,11 @@ fn tag_groups(
     }
 }
 
-pub(super) fn morph_geometry(text: &str, thickness: f32) -> Vec<super::text_morph::MorphPart> {
-    geometry(text)
+pub(super) fn morph_geometry(
+    formula: &FormulaGeometry,
+    thickness: f32,
+) -> Vec<super::text_morph::MorphPart> {
+    formula
         .parts
         .iter()
         .map(|part| super::text_morph::MorphPart {
@@ -333,6 +506,48 @@ pub(super) fn morph_geometry(text: &str, thickness: f32) -> Vec<super::text_morp
             color: part.color,
         })
         .collect()
+}
+
+pub(super) fn morph_formula_parts<'a>(
+    from: &'a [super::text_morph::MorphPart],
+    to: &'a [super::text_morph::MorphPart],
+    from_formula: &FormulaGeometry,
+    to_formula: &FormulaGeometry,
+    progress: f32,
+    group: bool,
+) -> Vec<super::text_morph::MorphDraw<'a>> {
+    let has_marks =
+        |formula: &FormulaGeometry| formula.parts.iter().any(|part| !part.marks.is_empty());
+    let same_mark = |a: usize, b: usize| {
+        let first = from_formula.parts[a].marks.last();
+
+        first.is_some() && first == to_formula.parts[b].marks.last()
+    };
+    let prefer = (has_marks(from_formula) && has_marks(to_formula))
+        .then_some(&same_mark as &dyn Fn(usize, usize) -> bool);
+
+    super::text_morph::morph_parts_prefer(from, to, progress, group, prefer)
+}
+
+pub(super) fn morph_opacity(
+    part: &super::text_morph::MorphDraw<'_>,
+    from: &FormulaGeometry,
+    to: &FormulaGeometry,
+    selection: &LatexSelection,
+    dim_opacity: f32,
+) -> f32 {
+    let opacity = |part: &FormulaPart| selection.opacity(&part.marks, dim_opacity);
+
+    if part.incoming {
+        return opacity(&to.parts[part.index]);
+    }
+
+    let from = opacity(&from.parts[part.index]);
+    part.target_index.map_or(from, |index| {
+        let to = opacity(&to.parts[index]);
+
+        from + (to - from) * part.progress
+    })
 }
 
 fn item_color(item: &DisplayItem) -> ratex_types::color::Color {
@@ -363,6 +578,7 @@ fn emit(
     item: &DisplayItem,
     cache: &mut FormulaCache,
     color: Option<Color>,
+    marks: &Rc<[Rc<str>]>,
     parts: &mut Vec<FormulaPart>,
 ) {
     match item {
@@ -384,6 +600,7 @@ fn emit(
                     color,
                     key: String::new(),
                     group: 0,
+                    marks: marks.clone(),
                 });
             }
         }
@@ -402,6 +619,7 @@ fn emit(
                 color,
                 key: String::new(),
                 group: 0,
+                marks: marks.clone(),
             });
         }
         DisplayItem::Line {
@@ -433,6 +651,7 @@ fn emit(
                     color,
                     key: String::new(),
                     group: 0,
+                    marks: marks.clone(),
                 });
 
                 offset += dash * 2.0;
@@ -457,6 +676,7 @@ fn emit(
                         color,
                         key: String::new(),
                         group: 0,
+                        marks: marks.clone(),
                     });
                 }
             };
@@ -505,6 +725,35 @@ fn emit(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn morph_geometry(text: &str, thickness: f32) -> Vec<super::super::text_morph::MorphPart> {
+        super::morph_geometry(&geometry(text), thickness)
+    }
+
+    #[test]
+    fn morph_keeps_the_focus_on_a_marked_copy_of_a_repeated_symbol() {
+        let from_formula = geometry(r"x+\mark{1}{x}");
+        let to_formula = geometry(r"\mark{1}{x}+x");
+        let from = super::morph_geometry(&from_formula, 0.0);
+        let to = super::morph_geometry(&to_formula, 0.0);
+        let selection = LatexSelection::new(vec!["1".into()]);
+
+        for group in [false, true] {
+            let draws = morph_formula_parts(&from, &to, &from_formula, &to_formula, 0.5, group);
+            let selected = &draws[2];
+
+            assert_eq!(selected.target_index, Some(0));
+            assert_eq!(selected.opacity, 1.0);
+            assert_eq!(
+                morph_opacity(selected, &from_formula, &to_formula, &selection, 0.25),
+                1.0
+            );
+            assert_eq!(
+                morph_opacity(&draws[0], &from_formula, &to_formula, &selection, 0.25),
+                0.25
+            );
+        }
+    }
 
     #[test]
     fn text_word_groups_respect_spaces_and_symbols() {
@@ -754,5 +1003,55 @@ mod tests {
             .unwrap();
 
         std::fs::write("/tmp/kinematic-latex-layout.png", data.as_bytes()).unwrap();
+    }
+
+    #[test]
+    fn marks_keep_group_layout_colors_and_decorations() {
+        let plain = geometry(r"{\frac{\color{red}{x}}{\sqrt{y}}}+z");
+        let marked = geometry(
+            r"\mark{fraction}{\frac{\mark{1}{\color{red}{x}}}{\sqrt{\mark{y_value}{y}}}}+\mark{1}{z}",
+        );
+        let marks = |part: &FormulaPart| {
+            part.marks
+                .iter()
+                .map(|mark| mark.to_string())
+                .collect::<Vec<_>>()
+        };
+        let has = |part: &FormulaPart, id: &str| part.marks.iter().any(|mark| &**mark == id);
+
+        assert_eq!(plain.size, marked.size);
+        assert_eq!(plain.parts.len(), marked.parts.len());
+        for (plain, marked) in plain.parts.iter().zip(&marked.parts) {
+            assert_eq!(plain.path, marked.path);
+            assert_eq!(plain.color, marked.color);
+        }
+
+        let numerator = marked
+            .parts
+            .iter()
+            .find(|part| part.color == Some(Color::RED))
+            .unwrap();
+        let decorations: Vec<_> = marked
+            .parts
+            .iter()
+            .filter(|part| part.key.contains("/Line/"))
+            .collect();
+
+        assert_eq!(marks(numerator), ["fraction", "1"]);
+        assert_eq!(decorations.len(), 2);
+        assert!(decorations.iter().all(|part| marks(part) == ["fraction"]));
+        assert_eq!(
+            marked
+                .parts
+                .iter()
+                .filter(|part| has(part, "y_value"))
+                .count(),
+            1
+        );
+        assert_eq!(marked.parts.iter().filter(|part| has(part, "1")).count(), 2);
+        assert!(marked.parts.iter().any(|part| part.marks.is_empty()));
+
+        let matrix = geometry(r"\begin{matrix}\mark{1}{x}&y\\\mark{1}{z}&w\end{matrix}");
+        assert_eq!(matrix.parts.iter().filter(|part| has(part, "1")).count(), 2);
     }
 }

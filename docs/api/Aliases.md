@@ -25,6 +25,12 @@ Source: [shared declarations](https://github.com/cubolateral/kinematic/blob/main
 
 <section class="api-member">
 
+### <code class="api-signature"><span class="api-name">Kinematic.LatexSelection</span><span class="api-punctuation">: </span><span class="api-type-name">string</span> <span class="api-punctuation">|</span> <span class="api-type-name">integer</span> <span class="api-punctuation">|</span> <span class="api-punctuation">(</span><span class="api-type-name">string</span> <span class="api-punctuation">|</span> <span class="api-type-name">integer</span><span class="api-punctuation">)</span><span class="api-punctuation">[</span><span class="api-punctuation">]</span></code> {#property-kinematic-latexselection}
+
+</section>
+
+<section class="api-member">
+
 ### <code class="api-signature"><span class="api-name">Kinematic.Value</span><span class="api-punctuation">: </span><a class="api-type-name" href="Vec2.html">Vec2</a> <span class="api-punctuation">|</span> <a class="api-type-name" href="Vec3.html">Vec3</a> <span class="api-punctuation">|</span> <a class="api-type-name" href="Color.html">Color</a> <span class="api-punctuation">|</span> <a class="api-type-name" href="Quaternion.html">Quaternion</a> <span class="api-punctuation">|</span> <a class="api-type-name" href="Quad.html">Quad</a></code> {#property-kinematic-value}
 
 </section>

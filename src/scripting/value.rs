@@ -1,6 +1,6 @@
 use crate::core::{
     TrackChoices, TrackValue,
-    types::{Color, Quad},
+    types::{Color, LatexSelection, Quad, valid_latex_mark},
 };
 use mlua::{FromLua, IntoLua, Lua, MetaMethod, Result, UserData, UserDataMethods, Value};
 
@@ -175,12 +175,71 @@ pub(crate) fn to_lua(lua: &Lua, value: TrackValue) -> Result<Value> {
         TrackValue::F32(v) => v.into_lua(lua),
         TrackValue::String(v) => v.into_lua(lua),
         TrackValue::CodeRanges(v) => super::code::ranges_to_lua(lua, &v),
+        TrackValue::LatexSelection(v) => lua.create_sequence_from(v.marks())?.into_lua(lua),
         TrackValue::Enum(v) => v.into_lua(lua),
         TrackValue::Paint(v) if v.gradient.is_none() => {
             ValueHandle(TrackValue::Color(v.color)).into_lua(lua)
         }
         other => ValueHandle(other).into_lua(lua),
     }
+}
+
+pub(super) fn latex_selection(lua: &Lua, value: Value) -> Result<LatexSelection> {
+    let mark = |value: Value| {
+        let id = match value {
+            Value::String(value) => value.to_str()?.to_owned(),
+            Value::Integer(value) => value.to_string(),
+            Value::Number(_) => lua
+                .coerce_integer(value)?
+                .map(|id| id.to_string())
+                .ok_or_else(|| {
+                    mlua::Error::runtime("Numeric LaTeX mark identifiers must be integers.")
+                })?,
+            _ => {
+                return Err(mlua::Error::runtime(
+                    "Expected an integer or string LaTeX mark identifier.",
+                ));
+            }
+        };
+
+        if !valid_latex_mark(&id) {
+            return Err(mlua::Error::runtime(
+                "A LaTeX mark identifier needs letters, digits, underscores, or hyphens.",
+            ));
+        }
+
+        Ok(id)
+    };
+
+    let marks = match value {
+        Value::Nil => Vec::new(),
+        Value::Table(table) => {
+            let length = table.raw_len();
+            let mut marks = Vec::new();
+
+            for pair in table.pairs::<Value, Value>() {
+                let (key, value) = pair?;
+                if !matches!(key, Value::Integer(index) if index > 0 && index as usize <= length) {
+                    return Err(mlua::Error::runtime(
+                        "Expected a list of LaTeX mark identifiers.",
+                    ));
+                }
+
+                marks.push(mark(value)?);
+            }
+
+            if marks.len() != length {
+                return Err(mlua::Error::runtime(
+                    "Expected a list of LaTeX mark identifiers.",
+                ));
+            }
+
+            marks
+        }
+        value => vec![mark(value)?],
+    };
+
+    Ok(LatexSelection::new(marks))
 }
 
 fn named_color(name: &str) -> Option<Color> {
@@ -272,6 +331,10 @@ pub(crate) fn from_lua(
     let compatible = match expected {
         TrackValue::Bool(_) => matches!(value, Value::Boolean(_)),
         TrackValue::CodeRanges(_) => matches!(value, Value::Table(_) | Value::Nil),
+        TrackValue::LatexSelection(_) => matches!(
+            value,
+            Value::Table(_) | Value::Nil | Value::String(_) | Value::Integer(_) | Value::Number(_)
+        ),
         TrackValue::String(_) | TrackValue::Enum(_) => matches!(value, Value::String(_)),
         TrackValue::F32(_) => matches!(value, Value::Integer(_) | Value::Number(_)),
         TrackValue::U32(_) | TrackValue::I32(_) => {
@@ -290,6 +353,7 @@ pub(crate) fn from_lua(
     let result = match expected {
         TrackValue::Bool(_) => TrackValue::Bool(bool::from_lua(value, lua)?),
         TrackValue::CodeRanges(_) => TrackValue::CodeRanges(super::code::parse_ranges(lua, value)?),
+        TrackValue::LatexSelection(_) => TrackValue::LatexSelection(latex_selection(lua, value)?),
         TrackValue::U32(_) => TrackValue::U32(u32::from_lua(value, lua)?),
         TrackValue::I32(_) => TrackValue::I32(i32::from_lua(value, lua)?),
         TrackValue::F32(_) => TrackValue::F32(f32::from_lua(value, lua)?),

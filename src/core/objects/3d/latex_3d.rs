@@ -5,7 +5,7 @@ use kinematic_macros::{Object, Trackable};
 use crate::core::{
     components::{Draw3D, GeometryKey, Material, RenderContext3D, Transform3D},
     objects::{TextFade, global_matrix3d, latex_geometry::geometry},
-    types::Vector3,
+    types::{LatexSelection, Vector3},
 };
 
 use super::{super::two_d::text_2d::weighted_path, text_3d::extruded_path_mesh};
@@ -28,6 +28,12 @@ pub struct Latex3DShape {
     /// Extrusion depth in world units.
     #[track(min = 0.0)]
     pub depth: f32,
+    /// Mark identifiers that retain full opacity. An empty list restores the whole formula.
+    #[track]
+    pub selection: LatexSelection,
+    /// Relative opacity outside the selection.
+    #[track(min = 0.0, max = 1.0)]
+    pub dim_opacity: f32,
 }
 
 impl Default for Latex3DShape {
@@ -37,6 +43,8 @@ impl Default for Latex3DShape {
             size: 1.0,
             thickness: 0.0,
             depth: 0.1,
+            selection: LatexSelection::default(),
+            dim_opacity: 0.25,
         }
     }
 }
@@ -140,23 +148,42 @@ fn draw_latex_object(
 
     if let Some(text) = fade.incoming_text(&shape.text) {
         if fade.morph {
-            use crate::core::objects::{latex_geometry::morph_geometry, text_morph::morph_parts};
+            use crate::core::objects::latex_geometry::{
+                morph_formula_parts, morph_geometry, morph_opacity,
+            };
 
             let thickness = if shape.size > f32::EPSILON {
                 shape.thickness / shape.size
             } else {
                 0.0
             };
-            let from = morph_geometry(&shape.text, thickness);
-            let to = morph_geometry(text, thickness);
+            let from_geometry = geometry(&shape.text);
+            let to_geometry = geometry(text);
+            let from = morph_geometry(&from_geometry, thickness);
+            let to = morph_geometry(&to_geometry, thickness);
             let mut part_material = (*material).clone();
 
-            for part in morph_parts(&from, &to, fade.progress, fade.group) {
-                if part.opacity <= 0.0 {
+            for part in morph_formula_parts(
+                &from,
+                &to,
+                &from_geometry,
+                &to_geometry,
+                fade.progress,
+                fade.group,
+            ) {
+                let emphasis = morph_opacity(
+                    &part,
+                    &from_geometry,
+                    &to_geometry,
+                    &shape.selection,
+                    shape.dim_opacity,
+                );
+
+                if part.opacity * emphasis <= 0.0 {
                     continue;
                 }
 
-                part_material.opacity = material.opacity * part.opacity;
+                part_material.opacity = material.opacity * part.opacity * emphasis;
                 part_material.albedo = part.color(material.albedo);
 
                 context.render_material(
@@ -214,7 +241,13 @@ pub fn draw_latex_3d(
     let formula = geometry(text);
 
     for (index, part) in formula.parts.iter().enumerate() {
+        let opacity = material.opacity * shape.selection.opacity(&part.marks, shape.dim_opacity);
+        if opacity <= 0.0 {
+            continue;
+        }
+
         let mut material = material.clone();
+        material.opacity = opacity;
 
         material.albedo = part.color.unwrap_or(material.albedo);
 

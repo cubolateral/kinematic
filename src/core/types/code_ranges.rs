@@ -38,26 +38,7 @@ impl CodeRanges {
     }
 
     pub fn lerp(&self, to: &Self, progress: f32) -> Self {
-        let progress = progress.clamp(0.0, 1.0);
-        let mut layers: Vec<(Vec<CodeRange>, f32)> = Vec::new();
-
-        for (source, factor) in [(self, 1.0 - progress), (to, progress)] {
-            for (ranges, weight) in &source.0 {
-                let weight = weight * factor;
-
-                if weight <= 0.0 {
-                    continue;
-                }
-
-                if let Some((_, existing)) = layers.iter_mut().find(|(r, _)| r == ranges) {
-                    *existing += weight;
-                } else {
-                    layers.push((ranges.clone(), weight));
-                }
-            }
-        }
-
-        Self(layers)
+        Self(super::lerp_weighted_sets(&self.0, &to.0, progress))
     }
 }
 

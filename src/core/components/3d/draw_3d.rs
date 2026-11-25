@@ -801,6 +801,7 @@ fn use_uniforms(
             TrackValue::Enum(_)
             | TrackValue::String(_)
             | TrackValue::CodeRanges(_)
+            | TrackValue::LatexSelection(_)
             | TrackValue::Paint(_) => {
                 unreachable!()
             }

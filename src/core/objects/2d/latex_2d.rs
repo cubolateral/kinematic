@@ -1,7 +1,7 @@
 use crate::core::{
     components::{Draw2D, Filter, Style, Transform2D, draw_complete_styled_path},
     objects::{TextFade, latex_geometry::geometry, text_2d::weighted_path},
-    types::Vector2,
+    types::{LatexSelection, Vector2},
 };
 use kinematic_macros::{Object, Trackable};
 
@@ -18,6 +18,12 @@ pub struct Latex2DShape {
     /// Extra glyph thickness in logical canvas units.
     #[track(min = 0.0)]
     pub thickness: f32,
+    /// Mark identifiers that retain full opacity. An empty list restores the whole formula.
+    #[track]
+    pub selection: LatexSelection,
+    /// Relative opacity outside the selection.
+    #[track(min = 0.0, max = 1.0)]
+    pub dim_opacity: f32,
 }
 
 impl Default for Latex2DShape {
@@ -26,6 +32,8 @@ impl Default for Latex2DShape {
             text: r"e^{i\pi}+1=0".to_owned(),
             size: 64.0,
             thickness: 0.0,
+            selection: LatexSelection::default(),
+            dim_opacity: 0.25,
         }
     }
 }
@@ -90,6 +98,11 @@ pub fn draw_latex_2d(
     let mut part_style = style.clone();
 
     for part in &geometry.parts {
+        let opacity = opacity * shape.selection.opacity(&part.marks, shape.dim_opacity);
+        if opacity <= 0.0 {
+            continue;
+        }
+
         part_style.fill = part.color.map_or_else(|| style.fill.clone(), Into::into);
 
         let path = weighted_path(&part.path, shape.thickness / size).with_transform(&matrix);
@@ -111,7 +124,9 @@ fn draw_latex_object(
 
     if let Some(text) = fade.incoming_text(&shape.text) {
         if fade.morph {
-            use crate::core::objects::{latex_geometry::morph_geometry, text_morph::morph_parts};
+            use crate::core::objects::latex_geometry::{
+                morph_formula_parts, morph_geometry, morph_opacity,
+            };
 
             let size = shape.size.max(0.0);
 
@@ -119,13 +134,34 @@ fn draw_latex_object(
                 return;
             }
 
-            let from = morph_geometry(&shape.text, shape.thickness / size);
-            let to = morph_geometry(text, shape.thickness / size);
+            let from_geometry = geometry(&shape.text);
+            let to_geometry = geometry(text);
+            let from = morph_geometry(&from_geometry, shape.thickness / size);
+            let to = morph_geometry(&to_geometry, shape.thickness / size);
 
             let matrix = skia_safe::Matrix::scale((size, size));
             let mut part_style = (*style).clone();
 
-            for part in morph_parts(&from, &to, fade.progress, fade.group) {
+            for part in morph_formula_parts(
+                &from,
+                &to,
+                &from_geometry,
+                &to_geometry,
+                fade.progress,
+                fade.group,
+            ) {
+                let emphasis = morph_opacity(
+                    &part,
+                    &from_geometry,
+                    &to_geometry,
+                    &shape.selection,
+                    shape.dim_opacity,
+                );
+
+                if part.opacity * emphasis <= 0.0 {
+                    continue;
+                }
+
                 part_style.fill = if style.fill.gradient.is_some()
                     && part.color.is_none()
                     && part.target_color.is_none()
@@ -139,7 +175,7 @@ fn draw_latex_object(
                     &part.path().with_transform(&matrix),
                     &part_style,
                     transform.scale,
-                    opacity * part.opacity,
+                    opacity * part.opacity * emphasis,
                     canvas,
                 );
             }

@@ -448,7 +448,9 @@ pub(crate) fn extruded_path_mesh(path: &skia_safe::Path, tolerance: f32) -> thre
 mod tests {
     use super::*;
     use crate::core::objects::{
-        latex_geometry::morph_geometry, text_2d::text_parts, text_morph::morph_parts,
+        latex_geometry::{geometry, morph_geometry},
+        text_2d::text_parts,
+        text_morph::morph_parts,
     };
     use crate::test_support::{Object3DHandler, Scene, vec3};
 
@@ -462,8 +464,8 @@ mod tests {
                 text_parts(&shape.text_shape("a\nb")),
             ),
             (
-                morph_geometry("x", 0.0),
-                morph_geometry(r"\frac{x}{y}", 0.0),
+                morph_geometry(&geometry("x"), 0.0),
+                morph_geometry(&geometry(r"\frac{x}{y}"), 0.0),
             ),
         ] {
             for group in [false, true] {

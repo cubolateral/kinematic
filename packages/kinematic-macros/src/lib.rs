@@ -47,6 +47,6 @@ mod lua_methods;
 
 /// Binds explicitly annotated methods from one connected handler impl.
 #[proc_macro_attribute]
-pub fn lua_methods(_args: TokenStream, input: TokenStream) -> TokenStream {
-    lua_methods::expand(input)
+pub fn lua_methods(args: TokenStream, input: TokenStream) -> TokenStream {
+    lua_methods::expand(args, input)
 }

@@ -1,10 +1,11 @@
 use proc_macro::TokenStream;
 use quote::quote;
-use syn::{FnArg, ImplItem, ItemImpl, Pat, ReturnType, Type, parse_macro_input};
+use syn::{Expr, FnArg, ImplItem, ItemImpl, Pat, ReturnType, Type, parse_macro_input};
 
-pub fn expand(input: TokenStream) -> TokenStream {
+pub fn expand(args: TokenStream, input: TokenStream) -> TokenStream {
+    let extra = parse_macro_input!(args with syn::punctuated::Punctuated::<Expr, syn::Token![,]>::parse_terminated);
     let mut block = parse_macro_input!(input as ItemImpl);
-    let result = generate(&mut block);
+    let result = generate(&mut block, extra.into_iter().collect());
 
     match result {
         Ok(bindings) => quote!(#block #bindings).into(),
@@ -12,7 +13,7 @@ pub fn expand(input: TokenStream) -> TokenStream {
     }
 }
 
-fn generate(block: &mut ItemImpl) -> syn::Result<proc_macro2::TokenStream> {
+fn generate(block: &mut ItemImpl, extra: Vec<Expr>) -> syn::Result<proc_macro2::TokenStream> {
     if block.trait_.is_some() || !block.generics.params.is_empty() {
         return Err(syn::Error::new_spanned(
             &block.self_ty,
@@ -227,7 +228,7 @@ fn generate(block: &mut ItemImpl) -> syn::Result<proc_macro2::TokenStream> {
     Ok(quote! {
         impl #handler {
             pub(crate) fn lua_methods() -> &'static [crate::scripting::methods::LuaMethod] {
-                &[#(#entries),*]
+                &[#(#entries,)* #(#extra),*]
             }
         }
     })
@@ -247,7 +248,7 @@ mod tests {
                 fn increment(&self, amount: f32) -> Task { unimplemented!() }
             }
         };
-        let bindings = generate(&mut block).unwrap().to_string();
+        let bindings = generate(&mut block, Vec::new()).unwrap().to_string();
 
         assert!(bindings.contains("increment") && bindings.contains("amount number"));
         assert!(!bindings.contains("internal"));
@@ -258,7 +259,7 @@ mod tests {
             quote!(impl Handler { #[lua] fn invalid<T>(&self, value: T) -> Task {} }),
             quote!(impl Handler { #[lua] fn invalid(&self) -> String {} }),
         ] {
-            assert!(generate(&mut syn::parse2(block).unwrap()).is_err());
+            assert!(generate(&mut syn::parse2(block).unwrap(), Vec::new()).is_err());
         }
     }
 }

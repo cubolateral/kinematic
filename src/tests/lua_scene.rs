@@ -953,6 +953,68 @@ end
 }
 
 #[test]
+fn latex_select_animates_mark_sets_and_seeks_in_both_dimensions() {
+    use std::rc::Rc;
+
+    use crate::core::objects::{Latex2DShape, Latex3DShape};
+
+    for (constructor, world) in [("latex_2d", "world_2d"), ("latex_3d", "world_3d")] {
+        let scene = load(&format!(
+            r#"
+return function()
+    local formula = k.{constructor}{{id='formula', text=[[\mark{{1}}{{x}} + \mark{{term_2}}{{y}}]]}}
+    k.{world}():add(formula)
+    assert(#formula.selection:get() == 0 and formula.dim_opacity:get() == 0.25)
+    formula:select(1):play(1, 'linear')
+    assert(formula.selection:get()[1] == '1')
+    formula.selection:to({{'1', 'term_2', 1}}):play(1, 'linear')
+    assert(#formula.selection:get() == 2)
+    formula:morph([[\mark{{term_2}}{{y}} + \mark{{1}}{{x}}]]):play(1, 'linear')
+    formula:fade([[\mark{{1}}{{x}}]]):play(1, 'linear')
+    formula:select(nil):play(1, 'linear')
+    formula.dim_opacity:to(0.5):play(1, 'linear')
+    assert(#formula.selection:get() == 0)
+    assert(not pcall(function() formula:select(1.5) end))
+    assert(not pcall(function() formula:select({{[2]=1}}) end))
+    assert(not pcall(function() formula:select(1, 2) end))
+    assert(not pcall(function() formula:morph([[\mark{{1}}x]]):play(1) end))
+end
+"#
+        ));
+        let entity = scene.entity("formula").unwrap();
+        let one = [Rc::from("1")];
+        let two = [Rc::from("term_2")];
+
+        for (time, expected, dim) in [
+            (0.0, [1.0, 1.0, 1.0], 0.25),
+            (0.5, [1.0, 0.625, 0.625], 0.25),
+            (1.5, [1.0, 0.625, 0.25], 0.25),
+            (2.5, [1.0, 1.0, 0.25], 0.25),
+            (3.5, [1.0, 1.0, 0.25], 0.25),
+            (4.5, [1.0, 1.0, 0.625], 0.25),
+            (5.5, [1.0, 1.0, 1.0], 0.375),
+            (1.0, [1.0, 0.25, 0.25], 0.25),
+        ] {
+            scene.update(time).unwrap();
+            let world = scene.scene().world();
+            let (selection, dim_opacity) = if constructor == "latex_2d" {
+                let shape = world.get::<&Latex2DShape>(entity).unwrap();
+                (shape.selection.clone(), shape.dim_opacity)
+            } else {
+                let shape = world.get::<&Latex3DShape>(entity).unwrap();
+                (shape.selection.clone(), shape.dim_opacity)
+            };
+
+            assert_eq!(dim_opacity, dim);
+            assert_eq!(
+                [&one[..], &two[..], &[]].map(|marks| selection.opacity(marks, dim_opacity)),
+                expected
+            );
+        }
+    }
+}
+
+#[test]
 fn latex_3d_fade_tracks_formulas_progress_and_bounds() {
     use crate::core::{
         components::{Draw3D, Material},

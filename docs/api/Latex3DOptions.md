@@ -95,6 +95,30 @@ Extrusion depth in world units. Minimum: 0.
 
 <section class="api-member">
 
+### <code class="api-signature"><span class="api-name">selection</span><span class="api-punctuation">?</span><span class="api-punctuation">: </span><span class="api-type-name">LatexSelection</span><span class="api-punctuation"> = </span><span class="api-punctuation">{</span><span class="api-punctuation">}</span></code> {#property-selection}
+
+<div class="api-description">
+
+Mark identifiers that retain full opacity. An empty list restores the whole formula.
+
+</div>
+
+</section>
+
+<section class="api-member">
+
+### <code class="api-signature"><span class="api-name">dim_opacity</span><span class="api-punctuation">?</span><span class="api-punctuation">: </span><span class="api-type-name">number</span><span class="api-punctuation"> = </span><span class="api-literal">0.25</span></code> {#property-dim_opacity}
+
+<div class="api-description">
+
+Relative opacity outside the selection. Minimum: 0. Maximum: 1.
+
+</div>
+
+</section>
+
+<section class="api-member">
+
 ### <code class="api-signature"><span class="api-name">unlit</span><span class="api-punctuation">?</span><span class="api-punctuation">: </span><span class="api-type-name">boolean</span><span class="api-punctuation"> = </span><span class="api-literal">false</span></code> {#property-unlit}
 
 <div class="api-description">

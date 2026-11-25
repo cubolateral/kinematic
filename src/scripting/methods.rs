@@ -1,4 +1,4 @@
-use super::runtime::ObjectHandle;
+use super::{animation::AnimationDefinition, runtime::ObjectHandle, value::latex_selection};
 use crate::core::{
     Task, TrackTarget, TrackValue, Trackable,
     objects::{
@@ -6,7 +6,7 @@ use crate::core::{
         Text3DHandler, Text3DShape, TextFade, TextShape,
     },
 };
-use mlua::{Lua, MultiValue, Result, Value};
+use mlua::{IntoLua, Lua, MultiValue, Result, Value};
 
 pub(crate) struct LuaMethod {
     pub name: &'static str,
@@ -14,6 +14,29 @@ pub(crate) struct LuaMethod {
     pub documentation: &'static str,
     pub invoke: fn(&Lua, &ObjectHandle, MultiValue) -> Result<Value>,
 }
+
+const LATEX_SELECT: LuaMethod = LuaMethod {
+    name: "select",
+    annotation: "---@param marks? Kinematic.LatexSelection\n---@return Kinematic.Animation\nfunction Native:select(marks) end\n",
+    documentation: "Dims parts outside the chosen `\\mark{id}{body}` groups. Pass an identifier or a list of identifiers. Nil or {} restores the full formula.",
+    invoke: |lua, object, mut args| {
+        if args.len() > 1 {
+            return Err(mlua::Error::runtime(
+                "LaTeX select accepts at most one argument.",
+            ));
+        }
+
+        object.runtime()?.construction()?;
+        let selection = latex_selection(lua, args.pop_front().unwrap_or(Value::Nil))?;
+
+        AnimationDefinition::target(
+            object.clone(),
+            object.property("selection")?.target,
+            TrackValue::LatexSelection(selection),
+        )
+        .into_lua(lua)
+    },
+};
 
 #[kinematic_macros::lua_methods]
 impl Text2DHandler {
@@ -33,7 +56,7 @@ impl Text2DHandler {
     }
 }
 
-#[kinematic_macros::lua_methods]
+#[kinematic_macros::lua_methods(LATEX_SELECT)]
 impl Latex2DHandler {
     /// Moves matching glyphs and fades added or removed glyphs.
     /// Group matches whole words and individual symbols instead. Default: false.
@@ -51,7 +74,7 @@ impl Latex2DHandler {
     }
 }
 
-#[kinematic_macros::lua_methods]
+#[kinematic_macros::lua_methods(LATEX_SELECT)]
 impl Latex3DHandler {
     /// Moves matching glyphs and fades added or removed glyphs.
     /// Group matches whole words and individual symbols instead. Default: false.

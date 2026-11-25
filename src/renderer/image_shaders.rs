@@ -131,6 +131,7 @@ impl ImageShaders {
                     TrackValue::Enum(_)
                     | TrackValue::String(_)
                     | TrackValue::CodeRanges(_)
+                    | TrackValue::LatexSelection(_)
                     | TrackValue::Paint(_) => {
                         unreachable!()
                     }
@@ -165,6 +166,7 @@ impl ImageShaders {
                     TrackValue::Enum(_)
                     | TrackValue::String(_)
                     | TrackValue::CodeRanges(_)
+                    | TrackValue::LatexSelection(_)
                     | TrackValue::Paint(_) => {
                         unreachable!()
                     }

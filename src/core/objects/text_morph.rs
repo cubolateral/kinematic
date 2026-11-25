@@ -11,6 +11,7 @@ pub(super) struct MorphDraw<'a> {
     pub part: &'a MorphPart,
     pub index: usize,
     pub incoming: bool,
+    pub target_index: Option<usize>,
     pub offset: Vector2,
     pub scale: Vector2,
     pub opacity: f32,
@@ -69,6 +70,16 @@ pub(super) fn morph_parts<'a>(
     progress: f32,
     group: bool,
 ) -> Vec<MorphDraw<'a>> {
+    morph_parts_prefer(from, to, progress, group, None)
+}
+
+pub(super) fn morph_parts_prefer<'a>(
+    from: &'a [MorphPart],
+    to: &'a [MorphPart],
+    progress: f32,
+    group: bool,
+    prefer: Option<&dyn Fn(usize, usize) -> bool>,
+) -> Vec<MorphDraw<'a>> {
     let ranges = |parts: &[MorphPart]| {
         let mut ranges: Vec<std::ops::Range<usize>> = Vec::new();
 
@@ -92,25 +103,46 @@ pub(super) fn morph_parts<'a>(
         bounds
     };
     let progress = progress.clamp(0.0, 1.0);
+    let sources = ranges(from);
     let targets = ranges(to);
     let mut used = vec![false; targets.len()];
-    let mut result = Vec::new();
+    let mut matches = vec![None; sources.len()];
 
-    for source in ranges(from) {
+    // Reserve preferred matches before unmarked lookalikes can consume them.
+    for prefer in prefer.into_iter().map(Some).chain(std::iter::once(None)) {
+        for (source, matched) in sources.iter().zip(&mut matches) {
+            if matched.is_some() {
+                continue;
+            }
+
+            let target = targets.iter().enumerate().find(|(index, range)| {
+                !used[*index]
+                    && from[source.clone()]
+                        .iter()
+                        .map(|p| &p.key)
+                        .eq(to[(*range).clone()].iter().map(|p| &p.key))
+                    && prefer.is_none_or(|prefer| {
+                        source
+                            .clone()
+                            .zip((*range).clone())
+                            .all(|(a, b)| prefer(a, b))
+                    })
+            });
+
+            if let Some((index, range)) = target {
+                used[index] = true;
+                *matched = Some(range);
+            }
+        }
+    }
+
+    let mut result = Vec::new();
+    for (source, target) in sources.into_iter().zip(matches) {
         let parts = &from[source.clone()];
-        let target = targets.iter().enumerate().find(|(index, range)| {
-            !used[*index]
-                && parts
-                    .iter()
-                    .map(|p| &p.key)
-                    .eq(to[(*range).clone()].iter().map(|p| &p.key))
-        });
         let mut scale = Vector2::ONE;
         let mut offset = Vector2::ZERO;
 
-        if let Some((index, range)) = target {
-            used[index] = true;
-
+        if let Some(range) = target {
             let a = bounds(parts);
             let b = bounds(&to[range.clone()]);
             let ratio = |a: f32, b: f32| if a.abs() > f32::EPSILON { b / a } else { 1.0 };
@@ -130,6 +162,7 @@ pub(super) fn morph_parts<'a>(
                 part,
                 index: source.start + index,
                 incoming: false,
+                target_index: target.map(|range| range.start + index),
                 offset,
                 scale,
                 opacity: if target.is_some() {
@@ -138,7 +171,7 @@ pub(super) fn morph_parts<'a>(
                     1.0 - progress
                 },
                 color: part.color,
-                target_color: target.map_or(part.color, |(_, range)| to[range.start + index].color),
+                target_color: target.map_or(part.color, |range| to[range.start + index].color),
                 progress,
             });
         }
@@ -156,6 +189,7 @@ pub(super) fn morph_parts<'a>(
                 part,
                 index,
                 incoming: true,
+                target_index: None,
                 offset: Vector2::ZERO,
                 scale: Vector2::ONE,
                 opacity: progress,

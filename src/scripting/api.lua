@@ -25,6 +25,9 @@ local CodeRangeList = {}
 --- One interval or a list of intervals. Lists may be nested.
 ---@alias Kinematic.CodeRanges Kinematic.CodeRange|Kinematic.CodeRangeList
 
+--- One LaTeX mark identifier or a list of identifiers.
+---@alias Kinematic.LatexSelection string|integer|(string|integer)[]
+
 --- Vector, color, quaternion, or quad value.
 ---@alias Kinematic.Value Kinematic.Vec2|Kinematic.Vec3|Kinematic.Color|Kinematic.Quaternion|Kinematic.Quad
 

@@ -25,6 +25,9 @@ local CodeRangeList = {}
 --- One interval or a list of intervals. Lists may be nested.
 ---@alias Kinematic.CodeRanges Kinematic.CodeRange|Kinematic.CodeRangeList
 
+--- One LaTeX mark identifier or a list of identifiers.
+---@alias Kinematic.LatexSelection string|integer|(string|integer)[]
+
 --- Vector, color, quaternion, or quad value.
 ---@alias Kinematic.Value Kinematic.Vec2|Kinematic.Vec3|Kinematic.Color|Kinematic.Quaternion|Kinematic.Quad
 
@@ -2362,6 +2365,8 @@ function k.text_2d(options) end
 ---@field text Kinematic.Property<string> LaTeX math source, without dollar delimiters. Default: "e^{i\\pi}+1=0".
 ---@field size Kinematic.Property<number> Font size in logical canvas units. Default: 64. Minimum: 0.
 ---@field thickness Kinematic.Property<number> Extra glyph thickness in logical canvas units. Default: 0. Minimum: 0.
+---@field selection Kinematic.Property<Kinematic.LatexSelection> Mark identifiers that retain full opacity. An empty list restores the whole formula. Default: [].
+---@field dim_opacity Kinematic.Property<number> Relative opacity outside the selection. Default: 0.25. Minimum: 0. Maximum: 1.
 ---@field fill Kinematic.PaintProperty Paint used to fill the style. Default: [1.0, 1.0, 1.0, 1.0].
 ---@field stroke Kinematic.PaintProperty Paint used to outline the style. Default: [1.0, 1.0, 1.0, 1.0].
 ---@field stroke_width Kinematic.Property<number> Width used to outline the style. Default: 0. Minimum: 0.
@@ -2393,6 +2398,11 @@ function Latex2D:morph(text, group) end
 ---@return Kinematic.Animation
 function Latex2D:fade(text) end
 
+--- Dims parts outside the chosen `\mark{id}{body}` groups. Pass an identifier or a list of identifiers. Nil or {} restores the full formula.
+---@param marks? Kinematic.LatexSelection
+---@return Kinematic.Animation
+function Latex2D:select(marks) end
+
 --- Initial properties and resources for latex_2d.
 ---@class Kinematic.Latex2DOptions: Kinematic.ResourceOptions
 ---@field id? string Stable identifier used to preserve object identity across reloads.
@@ -2400,6 +2410,8 @@ function Latex2D:fade(text) end
 ---@field text? string LaTeX math source, without dollar delimiters. Default: "e^{i\\pi}+1=0".
 ---@field size? number Font size in logical canvas units. Default: 64. Minimum: 0.
 ---@field thickness? number Extra glyph thickness in logical canvas units. Default: 0. Minimum: 0.
+---@field selection? Kinematic.LatexSelection Mark identifiers that retain full opacity. An empty list restores the whole formula. Default: [].
+---@field dim_opacity? number Relative opacity outside the selection. Default: 0.25. Minimum: 0. Maximum: 1.
 ---@field fill? Kinematic.Paint|{r?:number,g?:number,b?:number,a?:number} Paint used to fill the style. Default: [1.0, 1.0, 1.0, 1.0].
 ---@field stroke? Kinematic.Paint|{r?:number,g?:number,b?:number,a?:number} Paint used to outline the style. Default: [1.0, 1.0, 1.0, 1.0].
 ---@field stroke_width? number Width used to outline the style. Default: 0. Minimum: 0.
@@ -3038,6 +3050,8 @@ function k.text_3d(options) end
 ---@field size Kinematic.Property<number> Formula size in world units. Default: 1. Minimum: 0.
 ---@field thickness Kinematic.Property<number> Extra glyph thickness in world units. Default: 0. Minimum: 0.
 ---@field depth Kinematic.Property<number> Extrusion depth in world units. Default: 0.1. Minimum: 0.
+---@field selection Kinematic.Property<Kinematic.LatexSelection> Mark identifiers that retain full opacity. An empty list restores the whole formula. Default: [].
+---@field dim_opacity Kinematic.Property<number> Relative opacity outside the selection. Default: 0.25. Minimum: 0. Maximum: 1.
 ---@field unlit Kinematic.Property<boolean> Draws the surface without lighting when true. Default: false.
 ---@field albedo Kinematic.ColorProperty Base surface color used by lighting. Default: [1, 1, 1, 1].
 ---@field metallic Kinematic.Property<number> Metallic fraction, from zero for a dielectric to one for a metal. Default: 0. Minimum: 0. Maximum: 1.
@@ -3066,6 +3080,11 @@ function Latex3D:morph(text, group) end
 ---@return Kinematic.Animation
 function Latex3D:fade(text) end
 
+--- Dims parts outside the chosen `\mark{id}{body}` groups. Pass an identifier or a list of identifiers. Nil or {} restores the full formula.
+---@param marks? Kinematic.LatexSelection
+---@return Kinematic.Animation
+function Latex3D:select(marks) end
+
 --- Initial properties and resources for latex_3d.
 ---@class Kinematic.Latex3DOptions: Kinematic.ResourceOptions
 ---@field id? string Stable identifier used to preserve object identity across reloads.
@@ -3074,6 +3093,8 @@ function Latex3D:fade(text) end
 ---@field size? number Formula size in world units. Default: 1. Minimum: 0.
 ---@field thickness? number Extra glyph thickness in world units. Default: 0. Minimum: 0.
 ---@field depth? number Extrusion depth in world units. Default: 0.1. Minimum: 0.
+---@field selection? Kinematic.LatexSelection Mark identifiers that retain full opacity. An empty list restores the whole formula. Default: [].
+---@field dim_opacity? number Relative opacity outside the selection. Default: 0.25. Minimum: 0. Maximum: 1.
 ---@field unlit? boolean Draws the surface without lighting when true. Default: false.
 ---@field albedo? Kinematic.Color|{r?:number,g?:number,b?:number,a?:number} Base surface color used by lighting. Default: [1, 1, 1, 1].
 ---@field metallic? number Metallic fraction, from zero for a dielectric to one for a metal. Default: 0. Minimum: 0. Maximum: 1.

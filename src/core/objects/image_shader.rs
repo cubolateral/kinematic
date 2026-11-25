@@ -253,6 +253,7 @@ pub(crate) fn validate_shader_track_value(value: &TrackValue) -> Result<(), Stri
         TrackValue::Enum(_)
         | TrackValue::String(_)
         | TrackValue::CodeRanges(_)
+        | TrackValue::LatexSelection(_)
         | TrackValue::Paint(_) => {
             return Err("Shader uniforms must use numeric or boolean TrackValues.".into());
         }

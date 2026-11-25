@@ -101,6 +101,38 @@ Both transitions return animation definitions. Use `play(duration, easing)` to s
 them, just as with property animations. Use ordinary `to` animations for position,
 color, or opacity rather than changing the expression to create those effects.
 
+## Focus on parts of a formula
+
+Use `\mark{id}{body}` to give a part of the formula an identifier. Call `select` with
+one identifier or a list to dim the other parts. The same API works in 2D and 3D.
+
+```lua
+local formula = k.world_2d():add(k.latex_2d{
+    text = [[\frac{\mark{1}{x+1}}{\sqrt{\mark{radicand}{y}}} + \mark{1}{z}]],
+    dim_opacity = 0.25,
+})
+
+formula:select(1):play(0.4)
+formula:select({1, "radicand"}):play(0.4)
+formula:select(nil):play(0.4)
+```
+
+- Identifiers are case-sensitive and can contain ASCII letters, digits, underscores,
+  and hyphens. The number `1` and the string `"1"` refer to the same mark. Reusing an
+  identifier selects all of its occurrences.
+- A mark covers the complete braced group. Mark a fraction to include its bar, or
+  mark just its numerator for a narrower focus. Mark groups can be nested. To select
+  a matrix column, reuse one identifier inside each cell in the column.
+- Set `selection` in the constructor for an initial focus or animate it with
+  `formula.selection:to({1, "radicand"})`. The property reads back a list of identifier
+  strings, including identifiers still fading in or out. Use `nil` or `{}` with
+  `select` to restore the whole formula.
+- `dim_opacity` controls the relative opacity of the other parts. It defaults to
+  `0.25` and can be animated. Use `0` to hide the other parts.
+- During `morph` or `fade`, reuse identifiers in the destination to preserve the
+  focus. An identifier absent from a formula has no matching parts. Selection appears
+  in the exported video.
+
 ## Supported syntax
 
 The renderer accepts a subset of mathematical display-style syntax, not full LaTeX
