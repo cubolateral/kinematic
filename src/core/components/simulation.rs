@@ -319,7 +319,7 @@ impl SimulationOperation {
 ///
 /// Only [`Self::auto_update`] is trackable. Current state, frame position, and
 /// checkpoints are transient runtime data and are not persisted with a project.
-#[derive(Trackable)]
+#[derive(Trackable, Clone)]
 #[trackable(name = "Simulation")]
 pub struct Simulation {
     /// Whether [`SimulationState::on_update`] runs automatically on project frames.
@@ -330,47 +330,17 @@ pub struct Simulation {
     #[track]
     pub auto_update: bool,
 
-    pub(crate) dependencies: Vec<hecs::Entity>,
+    pub(crate) dependencies: Arc<[hecs::Entity]>,
     current_frame: u64,
     initial_frame_processed: bool,
-    initial: Box<dyn ErasedSimulation>,
     current: Box<dyn ErasedSimulation>,
-    checkpoints: Vec<Checkpoint>,
-    operations: Vec<SimulationOperation>,
-}
-
-impl Clone for Simulation {
-    fn clone(&self) -> Self {
-        Self {
-            auto_update: self.auto_update,
-            dependencies: self.dependencies.clone(),
-            current_frame: self.current_frame,
-            initial_frame_processed: self.initial_frame_processed,
-            initial: self.initial.clone(),
-            current: self.current.clone(),
-            checkpoints: self.checkpoints.clone(),
-            operations: self.operations.clone(),
-        }
-    }
+    checkpoints: Arc<Vec<Checkpoint>>,
+    operations: Arc<Vec<SimulationOperation>>,
 }
 
 impl Default for Simulation {
     fn default() -> Self {
-        let state: Box<dyn ErasedSimulation> = Box::new(EmptyState);
-
-        Self {
-            auto_update: true,
-            dependencies: Vec::new(),
-            current_frame: 0,
-            initial_frame_processed: false,
-            initial: state.clone(),
-            current: state.clone(),
-            checkpoints: vec![Checkpoint {
-                frame: 0,
-                state: Arc::new(state),
-            }],
-            operations: Vec::new(),
-        }
+        Self::from_erased(Box::new(EmptyState))
     }
 }
 
@@ -393,16 +363,15 @@ impl Simulation {
     fn from_erased(state: Box<dyn ErasedSimulation>) -> Self {
         Self {
             auto_update: true,
-            dependencies: Vec::new(),
+            dependencies: Arc::default(),
             current_frame: 0,
             initial_frame_processed: false,
-            initial: state.clone(),
             current: state.clone(),
-            checkpoints: vec![Checkpoint {
+            checkpoints: Arc::new(vec![Checkpoint {
                 frame: 0,
                 state: Arc::new(state),
-            }],
-            operations: Vec::new(),
+            }]),
+            operations: Arc::default(),
         }
     }
 
@@ -414,14 +383,11 @@ impl Simulation {
     }
 
     pub(crate) fn map_states<S: SimulationState>(&mut self, mut f: impl FnMut(&mut S)) {
-        for state in std::iter::once(&mut self.initial)
-            .chain(std::iter::once(&mut self.current))
-            .chain(
-                self.checkpoints
-                    .iter_mut()
-                    .map(|c| Arc::make_mut(&mut c.state)),
-            )
-        {
+        for state in std::iter::once(&mut self.current).chain(
+            Arc::make_mut(&mut self.checkpoints)
+                .iter_mut()
+                .map(|c| Arc::make_mut(&mut c.state)),
+        ) {
             if let Some(state) = state.state_mut().downcast_mut::<S>() {
                 f(state);
             }
@@ -447,13 +413,12 @@ impl Simulation {
     }
 
     pub(crate) fn schedule_update(&mut self, time: f32) {
-        self.operations.push(SimulationOperation::Update { time });
+        Arc::make_mut(&mut self.operations).push(SimulationOperation::Update { time });
         self.reset_replay();
     }
 
     pub(crate) fn schedule_checkpoint(&mut self, time: f32) {
-        self.operations
-            .push(SimulationOperation::Checkpoint { time });
+        Arc::make_mut(&mut self.operations).push(SimulationOperation::Checkpoint { time });
         self.reset_replay();
     }
 
@@ -475,11 +440,11 @@ impl Simulation {
         mutation: impl Fn(&mut S) -> Result<(), String> + Send + Sync + 'static,
     ) {
         assert!(
-            self.initial.state_mut().is::<S>(),
+            self.checkpoints[0].state.state().is::<S>(),
             "Simulation state must match the state associated with its object."
         );
 
-        self.operations.push(SimulationOperation::Mutation {
+        Arc::make_mut(&mut self.operations).push(SimulationOperation::Mutation {
             time,
             apply: Arc::new(move |state| {
                 mutation(
@@ -495,9 +460,9 @@ impl Simulation {
     fn reset_replay(&mut self) {
         self.current_frame = 0;
         self.initial_frame_processed = false;
-        self.current = self.initial.clone();
+        self.current = self.checkpoints[0].state.clone_box();
 
-        self.checkpoints.truncate(1);
+        Arc::make_mut(&mut self.checkpoints).truncate(1);
     }
 
     #[cfg(test)]
@@ -539,25 +504,15 @@ impl Simulation {
         }
 
         if target_frame < self.current_frame || target_frame > self.current_frame + 1 {
-            let checkpoint = self
+            let index = self
                 .checkpoints
-                .iter()
-                .enumerate()
-                .rev()
-                .find(|(_, checkpoint)| {
-                    checkpoint.frame <= target_frame
-                        && (target_frame < self.current_frame
-                            || checkpoint.frame > self.current_frame)
-                });
-
-            if let Some((index, checkpoint)) = checkpoint {
+                .partition_point(|checkpoint| checkpoint.frame <= target_frame)
+                - 1;
+            let checkpoint = &self.checkpoints[index];
+            if target_frame < self.current_frame || checkpoint.frame > self.current_frame {
                 self.current_frame = checkpoint.frame;
                 self.current = checkpoint.state.clone_box();
                 self.initial_frame_processed = index > 0;
-            } else if target_frame < self.current_frame {
-                self.current_frame = 0;
-                self.current = self.initial.clone();
-                self.initial_frame_processed = false;
             }
         }
 
@@ -642,6 +597,9 @@ impl Simulation {
         let target = crate::core::frame_index((time - start).max(0.0), fps);
         let mut simulation = {
             let mut stored = world.get::<&mut Self>(entity).map_err(|e| e.to_string())?;
+            if stored.current_frame == target && stored.initial_frame_processed {
+                return Ok(true);
+            }
             let simulation = std::mem::take(&mut *stored);
 
             stored.auto_update = simulation.auto_update;
@@ -674,7 +632,7 @@ impl Simulation {
             },
             deadline,
             &mut |time| {
-                for dependency in &dependencies {
+                for dependency in dependencies.iter() {
                     // A dependency step completes before publishing its dependent's step.
                     if !Self::seek_entity(world, *dependency, time, fps, deadline)? {
                         return Ok(false);
@@ -694,7 +652,7 @@ impl Simulation {
         if self.checkpoints.last().is_none_or(|checkpoint| {
             checkpoint.frame < self.current_frame || !self.initial_frame_processed
         }) {
-            self.checkpoints.push(Checkpoint {
+            Arc::make_mut(&mut self.checkpoints).push(Checkpoint {
                 frame: self.current_frame,
                 state: Arc::new(self.current.clone()),
             });

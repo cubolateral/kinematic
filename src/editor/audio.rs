@@ -8,9 +8,7 @@ impl Editor {
             .map_or(&[], |project| project.manifest.audio.as_slice())
     }
 
-    pub(crate) fn audio_samples(&self, id: u64) -> Option<std::sync::Arc<Vec<[f32; 2]>>> {
-        let index = self.audio_clips().iter().position(|clip| clip.id == id)?;
-
+    pub(crate) fn audio_samples_at(&self, index: usize) -> Option<std::sync::Arc<Vec<[f32; 2]>>> {
         self.project_audio
             .clips
             .get(index)
@@ -18,9 +16,13 @@ impl Editor {
     }
 
     pub(crate) fn audio_source_duration(&self, id: u64) -> f64 {
-        self.audio_samples(id).map_or(0.0, |samples| {
-            samples.len() as f64 / crate::core::audio::SAMPLE_RATE as f64
-        })
+        self.audio_clips()
+            .iter()
+            .position(|clip| clip.id == id)
+            .and_then(|index| self.audio_samples_at(index))
+            .map_or(0.0, |samples| {
+                samples.len() as f64 / crate::core::audio::SAMPLE_RATE as f64
+            })
     }
 
     pub(crate) fn selected_audio(&self) -> Option<AudioClip> {

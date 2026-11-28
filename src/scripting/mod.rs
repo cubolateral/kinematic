@@ -6,6 +6,7 @@ mod runtime;
 mod value;
 
 pub use runtime::LuaScene;
+pub(crate) use runtime::SeekReplay;
 mod sources;
 pub use sources::Sources;
 

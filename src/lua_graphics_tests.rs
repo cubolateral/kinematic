@@ -14,7 +14,7 @@ fn frame_input(
     app: &mut App,
     editor: &mut Editor,
     input: impl FnOnce(&mut dear_imgui_rs::Context),
-) {
+) -> Duration {
     editor.update();
     editor.apply_pending_lua(&mut app.imgui_renderer, &mut app.skia_context, &app.gl);
     editor.draw(
@@ -24,6 +24,7 @@ fn frame_input(
         app.ui.render_mode(),
     );
 
+    let ui_started = Instant::now();
     app.ui.prepare_documents(&app.imgui);
     app.ui.apply_scale(&mut app.imgui);
     app.imgui_sdl.new_frame(&mut app.imgui).unwrap();
@@ -40,6 +41,7 @@ fn frame_input(
         .render(app.imgui_renderer.renderer_consumer().unwrap());
 
     app.imgui_renderer.render(frame).unwrap();
+    ui_started.elapsed()
 }
 
 fn settle(app: &mut App, editor: &mut Editor) {
@@ -97,6 +99,10 @@ fn lua_simulation_startup_and_frames() {
     let mut app = App::new();
 
     app.window.hide();
+    println!(
+        "Simulation video driver: {}.",
+        app.window.subsystem().current_video_driver()
+    );
 
     let app_ready = started.elapsed();
     let three = app.three_context();
@@ -127,6 +133,9 @@ fn lua_simulation_startup_and_frames() {
     let mut times = Vec::new();
     let mut updates = Vec::new();
     let mut renders = Vec::new();
+    let mut ui_times = Vec::new();
+    let mut gpu_waits = Vec::new();
+    let mut swaps = Vec::new();
 
     for index in 0..180 {
         let time = (90 + index) as f32 / 60.0;
@@ -137,10 +146,13 @@ fn lua_simulation_startup_and_frames() {
 
         let started = Instant::now();
 
-        frame(&mut app, &mut editor);
-
+        ui_times.push(frame_input(&mut app, &mut editor, |_| {}).as_secs_f64() * 1000.0);
+        let gpu_started = Instant::now();
         app.skia_context.submit(skia_safe::gpu::SyncCpu::Yes);
+        gpu_waits.push(gpu_started.elapsed().as_secs_f64() * 1000.0);
+        let swap_started = Instant::now();
         app.window.gl_swap_window();
+        swaps.push(swap_started.elapsed().as_secs_f64() * 1000.0);
 
         times.push(started.elapsed().as_secs_f64() * 1000.0);
 
@@ -156,6 +168,9 @@ fn lua_simulation_startup_and_frames() {
     updates.sort_by(f32::total_cmp);
 
     renders.sort_by(f32::total_cmp);
+    for samples in [&mut ui_times, &mut gpu_waits, &mut swaps] {
+        samples.sort_by(f64::total_cmp);
+    }
 
     println!(
         "Simulation editor frames: median={:.3} ms, p95={:.3} ms, max={:.3} ms.",
@@ -163,8 +178,8 @@ fn lua_simulation_startup_and_frames() {
     );
 
     println!(
-        "Simulation stages: update={:.3} ms, render={:.3} ms (medians).",
-        updates[90], renders[90]
+        "Simulation stages: update={:.3} ms, render={:.3} ms, UI={:.3} ms, GPU sync={:.3} ms, swap={:.3} ms (medians).",
+        updates[90], renders[90], ui_times[90], gpu_waits[90], swaps[90]
     );
 
     assert!(editor.render_error().is_none());

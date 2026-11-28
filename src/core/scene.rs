@@ -1,6 +1,7 @@
 use crate::core::scene_file::{SceneFile, ScheduledEvent, TimeEvent};
 use crate::core::{
-    Animator, Margin, Scheduling, Task, TrackHandle, TrackValueType, TrackableInfo, Tween,
+    Animator, Margin, Scheduling, Task, TrackHandle, TrackTarget, TrackValue, TrackValueType,
+    TrackableInfo, Tween,
     components::{Animation, Draw2D, Inspection, Name, Simulation, TreeNode, View},
     objects::{
         Canvas2D, Canvas2DBuilder, Canvas2DHandler, Canvas3D, Canvas3DBuilder, Canvas3DHandler,
@@ -327,16 +328,7 @@ impl Scene {
     ) -> Result<bool, String> {
         self.time.set(time);
 
-        let generation = self.structure_revision();
-
-        if self
-            .runtime
-            .borrow()
-            .as_ref()
-            .is_none_or(|runtime| runtime.generation != generation)
-        {
-            self.compile_runtime();
-        }
+        self.ensure_runtime();
 
         let signals = self.animator.handle().signals();
         let world = self.world.borrow_mut();
@@ -346,31 +338,7 @@ impl Scene {
         let mut runtime = self.runtime.borrow_mut();
 
         if let Some(runtime) = runtime.as_mut() {
-            let cursor = runtime.boundaries.partition_point(|(at, _)| *at <= time);
-
-            if !runtime.initialized {
-                for (_, entity) in &runtime.boundaries {
-                    if let Ok(mut node) = world.get::<&mut TreeNode>(*entity) {
-                        node.update(time);
-                    }
-                }
-            } else {
-                for (_, entity) in
-                    &runtime.boundaries[runtime.cursor.min(cursor)..runtime.cursor.max(cursor)]
-                {
-                    if let Ok(mut node) = world.get::<&mut TreeNode>(*entity) {
-                        node.update(time);
-                    }
-                }
-            }
-
-            if !runtime.initialized || cursor != runtime.cursor {
-                self.plan_revision
-                    .set(self.plan_revision.get().wrapping_add(1));
-            }
-
-            runtime.cursor = cursor;
-            runtime.initialized = true;
+            self.update_lifetimes(&world, runtime, time);
 
             for entity in &runtime.animated {
                 if world
@@ -419,14 +387,54 @@ impl Scene {
         self.scene_file = file;
     }
 
-    pub(crate) fn restore_time(&self, time: f32) {
-        self.time.set(time);
+    fn update_lifetimes(&self, world: &hecs::World, runtime: &mut Runtime, time: f32) {
+        let cursor = runtime.boundaries.partition_point(|(at, _)| *at <= time);
 
-        for node in self.world.borrow().query::<&mut TreeNode>().iter() {
-            node.update(time);
+        let boundaries = if runtime.initialized {
+            &runtime.boundaries[runtime.cursor.min(cursor)..runtime.cursor.max(cursor)]
+        } else {
+            &runtime.boundaries[..]
+        };
+        for (_, entity) in boundaries {
+            if let Ok(mut node) = world.get::<&mut TreeNode>(*entity) {
+                node.update(time);
+            }
         }
 
-        *self.runtime.borrow_mut() = None;
+        if !runtime.initialized || cursor != runtime.cursor {
+            self.plan_revision
+                .set(self.plan_revision.get().wrapping_add(1));
+        }
+
+        runtime.cursor = cursor;
+        runtime.initialized = true;
+    }
+
+    pub(crate) fn restore_time(&self, time: f32) {
+        self.time.set(time);
+        self.ensure_runtime();
+        let world = self.world.borrow();
+        self.update_lifetimes(&world, self.runtime.borrow_mut().as_mut().unwrap(), time);
+    }
+
+    pub(crate) fn animated_values_at(
+        &self,
+        time: f32,
+        values: &mut Vec<(hecs::Entity, TrackTarget, TrackValue)>,
+    ) {
+        self.ensure_runtime();
+        let world = self.world.borrow();
+        for &entity in &self.runtime.borrow().as_ref().unwrap().animated {
+            let Ok(node) = world.get::<&TreeNode>(entity) else {
+                continue;
+            };
+            if time >= node.lifetime[0] && time < node.lifetime[1] {
+                for track in &world.get::<&Animation>(entity).unwrap().tracks {
+                    let target = &track.track.target;
+                    values.push((entity, target.clone(), target.get(&world, entity)));
+                }
+            }
+        }
     }
 
     pub(crate) fn invalidate(&self) {
@@ -459,6 +467,19 @@ impl Scene {
         self.plan_revision
             .get()
             .wrapping_add(self.structure_revision())
+    }
+
+    fn ensure_runtime(&self) {
+        let generation = self.structure_revision();
+
+        if self
+            .runtime
+            .borrow()
+            .as_ref()
+            .is_none_or(|runtime| runtime.generation != generation)
+        {
+            self.compile_runtime();
+        }
     }
 
     pub(crate) fn compile_runtime(&self) {

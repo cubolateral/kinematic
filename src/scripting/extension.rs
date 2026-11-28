@@ -10,7 +10,7 @@ use kinematic_macros::Object;
 use mlua::{Function, Lua, MetaMethod, Result, Table, UserData, UserDataMethods, Value};
 use std::{
     cell::RefCell,
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet},
     rc::{Rc, Weak},
     sync::{
         Arc,
@@ -122,7 +122,6 @@ pub(super) struct Callbacks {
     pub sounds: Vec<(String, super::audio::AudioHandle)>,
     pub simulation_key: String,
     pub visual_key: String,
-    pub history_key: Option<String>,
 }
 #[derive(Clone, Debug)]
 pub(super) struct ScriptState {
@@ -291,6 +290,12 @@ fn definition_name(value: Value) -> Result<String> {
 }
 
 pub(super) fn register(lua: &Lua, api: &Table) -> Result<()> {
+    let factory = lua
+        .load(include_str!("readonly.lua"))
+        .set_name("=Read-only tables")
+        .eval::<Function>()?;
+    lua.set_named_registry_value("kinematic.readonly_factory", factory)?;
+
     api.set(
         "random",
         lua.create_function(|_, seed: u64| Ok(RandomHandle(crate::core::Random::new(seed))))?,
@@ -515,7 +520,6 @@ pub(super) fn configure(
         sounds: Vec::new(),
         simulation_key,
         visual_key,
-        history_key: None,
     };
 
     runtime.callbacks.borrow_mut().insert(entity, callbacks);
@@ -693,44 +697,46 @@ pub(super) fn configure_inputs(handle: &ObjectHandle, inputs: Table) -> Result<(
     Ok(())
 }
 
-pub(super) fn validate_dependencies(runtime: &Runtime) -> Result<()> {
+pub(super) fn simulation_order(runtime: &Runtime) -> Result<Vec<hecs::Entity>> {
     fn visit(
         entity: hecs::Entity,
         callbacks: &BTreeMap<hecs::Entity, Callbacks>,
-        visiting: &mut Vec<hecs::Entity>,
-        done: &mut Vec<hecs::Entity>,
+        visiting: &mut BTreeSet<hecs::Entity>,
+        done: &mut BTreeSet<hecs::Entity>,
+        order: &mut Vec<hecs::Entity>,
     ) -> Result<()> {
         if done.contains(&entity) {
             return Ok(());
         }
 
-        if visiting.contains(&entity) {
+        if !visiting.insert(entity) {
             return Err(mlua::Error::runtime(format!(
                 "Simulation dependency cycle at {entity:?}."
             )));
         }
 
-        visiting.push(entity);
-
         for (_, dependency) in &callbacks[&entity].states {
-            visit(*dependency, callbacks, visiting, done)?;
+            visit(*dependency, callbacks, visiting, done, order)?;
         }
 
-        visiting.pop();
+        visiting.remove(&entity);
 
-        done.push(entity);
+        done.insert(entity);
+        order.push(entity);
 
         Ok(())
     }
 
     let callbacks = runtime.callbacks.borrow();
-    let mut done = Vec::new();
+    let mut done = BTreeSet::new();
+    let mut visiting = BTreeSet::new();
+    let mut order = Vec::new();
 
     for entity in callbacks.keys() {
-        visit(*entity, &callbacks, &mut Vec::new(), &mut done)?;
+        visit(*entity, &callbacks, &mut visiting, &mut done, &mut order)?;
     }
 
-    Ok(())
+    Ok(order)
 }
 
 pub(super) fn validate_update(lua: &Lua, update: &Function) -> Result<()> {
@@ -881,60 +887,9 @@ pub(super) fn prepare_environment(runtime: &Rc<Runtime>) -> Result<()> {
     Ok(())
 }
 
-pub(super) fn readonly_state(lua: &Lua, value: Value) -> Result<Value> {
-    if let Value::Table(table) = value {
-        let contents = lua.create_table()?;
-        for entry in table.pairs::<Value, Value>() {
-            let (key, value) = entry?;
-            contents.set(key, readonly_state(lua, value)?)?;
-        }
-        Ok(Value::Table(readonly(lua, contents)?))
-    } else {
-        Ok(value)
-    }
-}
-
-pub(super) fn readonly(lua: &Lua, table: Table) -> Result<Table> {
-    let proxy = lua.create_table()?;
-    let meta = lua.create_table()?;
-    let next = lua.globals().get::<Function>("next")?;
-    let contents = table.clone();
-
-    meta.set(
-        "__pairs",
-        lua.create_function(move |lua, _: Value| {
-            let next = next.clone();
-            let contents = contents.clone();
-            let iterator = lua.create_function(move |_, (_, key): (Value, Value)| {
-                next.call::<(Value, Value)>((contents.clone(), key))
-            })?;
-
-            Ok((iterator, Value::Nil, Value::Nil))
-        })?,
-    )?;
-
-    let length = table.raw_len();
-
-    meta.set("__len", lua.create_function(move |_, _: Value| Ok(length))?)?;
-
-    meta.set("__index", table)?;
-
-    meta.set(
-        "__newindex",
-        lua.create_function(|_, _: mlua::MultiValue| {
-            Err::<(), _>(mlua::Error::runtime(
-                "Engine and simulation libraries are read-only.",
-            ))
-        })?,
-    )?;
-
-    meta.set("kinematic.readonly", true)?;
-
-    meta.set("__metatable", false)?;
-
-    proxy.set_metatable(Some(meta))?;
-
-    Ok(proxy)
+pub(super) fn readonly(lua: &Lua, arguments: impl mlua::IntoLuaMulti) -> Result<Table> {
+    lua.named_registry_value::<Function>("kinematic.readonly_factory")?
+        .call(arguments)
 }
 
 pub(super) fn method(object: &ObjectHandle, name: &str) -> Result<Option<Function>> {

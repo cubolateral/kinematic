@@ -36,7 +36,7 @@ fn lua_bounds_expose_position_and_size_vectors() {
     load(
         r#"
 local rect = k.rect(-10, 20, 30, 40)
-local position, size = rect:position(), rect:size()
+local position, size = rect:top_left(), rect:size()
 assert(position.x == -10 and position.y == 20)
 assert(size.x == 30 and size.y == 40)
 local box = k.box(-10, 20, -30, 40, 50, 60)

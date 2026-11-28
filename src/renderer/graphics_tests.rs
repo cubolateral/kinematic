@@ -410,6 +410,20 @@ fn graphics_canvas_projection_alpha_orientation() {
 
     assert_pixel(&read(&gl, &output), 32, 32, [64, 0, 0, 255]);
 
+    let group_key = (shader_scene.render_key().0, group.entity());
+    assert!(renderer.object_targets.contains_key(&group_key));
+
+    renderer.frame += 601;
+    renderer
+        .render(&default_image_scene, &mut output, &mut skia, 1.0)
+        .unwrap();
+    assert!(!renderer.object_targets.contains_key(&group_key));
+
+    renderer
+        .render(&shader_scene, &mut output, &mut skia, 1.0)
+        .unwrap();
+    assert_pixel(&read(&gl, &output), 32, 32, [0, 128, 64, 255]);
+
     let inherited_mesh_shader = MeshShader::fragment(
         "in vec3 k_world_position;\n\
          in vec3 k_normal;\n\

@@ -105,6 +105,10 @@ scheduled mutation for that behavior.
 work needed to reconstruct later frames. It does not create a visible effect. On a
 backward seek, the engine restores a compatible checkpoint and replays the needed steps.
 
+During a long seek, the editor keeps the last completed preview visible. Moving the
+playhead again redirects the pending replay to the new time. The preview updates once
+the simulation finishes and the editor validates drawing.
+
 Changes to logic, initial state, FPS, lifetime, dependencies, or scheduled operations
 invalidate affected history. Visual properties that are not simulation inputs can
 preserve compatible checkpoints. Keep dependencies explicit for expensive simulations.

@@ -203,6 +203,7 @@ struct PendingLua {
     save_manifest: bool,
     revision: u64,
     seek: Option<(usize, f32)>,
+    replay: Option<crate::scripting::SeekReplay>,
     candidates: Vec<(usize, crate::scripting::LuaScene)>,
     manifest: Option<(crate::scripting::Manifest, Vec<usize>)>,
 }
@@ -588,6 +589,7 @@ impl Editor {
                 save_manifest: false,
                 revision: documents.revision,
                 seek: None,
+                replay: None,
                 candidates,
                 manifest: manifest_changed.then_some((manifest, order)),
             })
@@ -704,47 +706,84 @@ impl Editor {
             return;
         }
 
-        for (index, candidate) in &pending.candidates {
-            let time = pending
-                .seek
-                .filter(|(target, _)| target == index)
-                .map_or_else(
-                    || {
-                        self.scenes
-                            .get(*index)
-                            .map_or(0.0, |scene| scene.scene.time())
-                    },
-                    |(_, time)| time,
-                )
-                .min(candidate.duration());
-            let result = candidate.update_slice(time);
-
-            match result {
-                Ok(true) => {}
-
-                Ok(false) => {
-                    self.documents.as_mut().unwrap().status = format!(
-                        "Replaying simulations at {time:.2} s: {} steps. Editing or Cancel discards this candidate.",
-                        candidate.simulation_steps()
-                    );
-                    self.pending_lua = Some(pending);
-
-                    return;
-                }
-
-                Err(error) => {
-                    self.restore_seek_time(pending.seek);
-
-                    let docs = self.documents.as_mut().unwrap();
-
-                    docs.replaying = false;
-                    docs.status = "Replay failed. Showing the last valid revision.".into();
-
-                    docs.diagnostics.push(error.to_string());
-
-                    return;
-                }
+        if let Some((index, target)) = &mut pending.seek {
+            let time = self.timeline.time();
+            let scene_index = self
+                .focused_scene
+                .unwrap_or_else(|| active_scene_at(&self.scenes, time));
+            if scene_index != *index
+                || (pending.replay.is_some() && !self.scenes[*index].inspector_edits.0.is_empty())
+            {
+                self.documents.as_mut().unwrap().replaying = false;
+                self.update_active_scene(time);
+                return;
             }
+            let scene = &self.scenes[*index];
+            let start = if self.focused_scene.is_some() {
+                0.0
+            } else {
+                scene.start
+            };
+            *target = (time - start).clamp(0.0, scene.end - scene.start);
+        }
+
+        let deadline = || std::time::Instant::now() + std::time::Duration::from_millis(8);
+        let interrupted = if let Some(replay) = &mut pending.replay {
+            let (index, time) = pending.seek.unwrap();
+            let SceneInstance::Lua(scene) = &self.scenes[index].scene else {
+                unreachable!("A simulation replay requires a Lua scene.");
+            };
+            let result = replay.advance(scene, time, deadline(), |scene| {
+                self.canvases.validate(scene, skia)
+            });
+            if matches!(result, Ok(true)) {
+                self.documents
+                    .as_mut()
+                    .unwrap()
+                    .console
+                    .extend(scene.console());
+                self.evaluated = Some((scene.scene.render_key().0, time));
+                None
+            } else {
+                Some((time, replay.steps(), result))
+            }
+        } else {
+            pending.candidates.iter().find_map(|(index, candidate)| {
+                let time = pending
+                    .seek
+                    .filter(|(target, _)| target == index)
+                    .map_or_else(
+                        || {
+                            self.scenes
+                                .get(*index)
+                                .map_or(0.0, |scene| scene.scene.time())
+                        },
+                        |(_, time)| time,
+                    )
+                    .min(candidate.duration());
+                let result = candidate.update_slice(time, deadline());
+                if matches!(result, Ok(true)) {
+                    None
+                } else {
+                    Some((time, candidate.simulation_steps(), result))
+                }
+            })
+        };
+
+        if let Some((time, steps, result)) = interrupted {
+            if let Err(error) = result {
+                self.restore_seek_time(pending.seek);
+                let docs = self.documents.as_mut().unwrap();
+                docs.replaying = false;
+                docs.status = "Replay failed. Showing the last valid revision.".into();
+                docs.diagnostics.push(error.to_string());
+            } else {
+                self.documents.as_mut().unwrap().status = format!(
+                    "Replaying simulations at {time:.2} s: {steps} steps. Editing or Cancel discards this candidate."
+                );
+                self.pending_lua = Some(pending);
+            }
+            return;
         }
 
         let result = pending
@@ -932,7 +971,9 @@ impl Editor {
                 }),
         );
 
-        self.evaluated = None;
+        if pending.replay.is_none() {
+            self.evaluated = None;
+        }
         self.rendered = None;
         self.editor_rendered = None;
         self.editor_3d_rendered = None;
@@ -1322,6 +1363,7 @@ impl Editor {
                         save_manifest: true,
                         revision: documents.revision,
                         seek: None,
+                        replay: None,
                         candidates,
                         manifest: Some((manifest, (0..self.scenes.len()).collect())),
                     });
@@ -1512,6 +1554,7 @@ impl Editor {
             save_manifest: false,
             revision: documents.revision,
             seek: None,
+            replay: None,
             candidates: vec![(index, candidate)],
             manifest: None,
         });
@@ -2256,8 +2299,15 @@ impl Editor {
             {
                 if let SceneInstance::Lua(lua) = &scene.scene {
                     if lua.has_simulations() {
-                        match lua.prepare_seek() {
-                            Ok(candidate) => {
+                        let prepared =
+                            if scene.inspector_edits.0.is_empty() && lua.can_replay_in_place() {
+                                Ok((Some(crate::scripting::SeekReplay::new(lua)), Vec::new()))
+                            } else {
+                                lua.prepare_seek()
+                                    .map(|candidate| (None, vec![(active_scene, candidate)]))
+                            };
+                        match prepared {
+                            Ok((replay, candidates)) => {
                                 let documents = self.documents.as_mut().unwrap();
 
                                 documents.replaying = true;
@@ -2267,7 +2317,8 @@ impl Editor {
                                     audio: None,
                                     save_manifest: false,
                                     revision: documents.revision,
-                                    candidates: vec![(active_scene, candidate)],
+                                    replay,
+                                    candidates,
                                     manifest: None,
                                     seek: Some((active_scene, local_time)),
                                 });

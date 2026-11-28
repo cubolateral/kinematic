@@ -128,6 +128,25 @@ impl Snapshot {
         mlua::Error::runtime(format!("{message} at {path}."))
     }
 
+    pub fn readonly_value(&self, lua: &Lua) -> Result<Value> {
+        let Self::Table(entries) = self else {
+            return self.value(lua);
+        };
+        let dense = entries
+            .iter()
+            .enumerate()
+            .all(|(i, (key, _))| matches!(key, Self::Integer(key) if *key == i as i64 + 1));
+        let table = if dense {
+            lua.create_table_with_capacity(entries.len(), 0)?
+        } else {
+            lua.create_table_with_capacity(0, entries.len())?
+        };
+        for (key, value) in entries.iter() {
+            table.raw_set(key, value.readonly_value(lua)?)?;
+        }
+        Ok(Value::Table(super::extension::readonly(lua, table)?))
+    }
+
     pub fn value(&self, lua: &Lua) -> Result<Value> {
         use mlua::IntoLua;
 

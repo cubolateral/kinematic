@@ -297,35 +297,38 @@ pub(super) fn draw(
 
     accept_file(editor, ui, dragged_audio);
 
-    let mut clips = editor.audio_clips().to_vec();
-
-    if let Some(drag) = &state.audio_drag {
-        if drag.insert_above {
-            for peer in &mut clips {
-                peer.lane = peer.lane.saturating_add(1);
+    let origin = editor.timeline_origin() as f64;
+    let mut clips = editor
+        .audio_clips()
+        .iter()
+        .enumerate()
+        .filter_map(|(index, original)| {
+            let drag = state.audio_drag.as_ref();
+            let clip = drag
+                .filter(|drag| drag.draft.id == original.id)
+                .map_or(original, |drag| &drag.draft);
+            let start = clip.at - origin;
+            if start + clip.duration <= time.start as f64 || start >= time.end as f64 {
+                return None;
             }
-        }
+            let mut clip = clip.clone();
+            if drag.is_some_and(|drag| drag.insert_above && drag.draft.id != clip.id) {
+                clip.lane = clip.lane.saturating_add(1);
+            }
+            Some((clip, editor.audio_samples_at(index)))
+        })
+        .collect::<Vec<_>>();
 
-        if let Some(clip) = clips.iter_mut().find(|clip| clip.id == drag.draft.id) {
-            *clip = drag.draft.clone();
-        }
-    }
-
-    clips.sort_by(|a, b| {
+    clips.sort_unstable_by(|(a, _), (b, _)| {
         (selected == Some(a.id))
             .cmp(&(selected == Some(b.id)))
             .then(a.at.total_cmp(&b.at))
             .then(a.id.cmp(&b.id))
     });
 
-    for clip in clips {
-        let start = clip.at - editor.timeline_origin() as f64;
+    for (clip, samples) in clips {
+        let start = clip.at - origin;
         let end = start + clip.duration;
-
-        if end <= time.start as f64 || start >= time.end as f64 {
-            continue;
-        }
-
         let min = [
             time.x(layout, start as f32),
             top[1] + clip.lane as f32 * HEIGHT,
@@ -359,7 +362,7 @@ pub(super) fn draw(
 
         let _clip = draw_list.push_clip_rect(min, max, true);
 
-        if let Some(samples) = editor.audio_samples(clip.id) {
+        if let Some(samples) = samples {
             let wave = state
                 .waveforms
                 .entry(std::sync::Arc::as_ptr(&samples) as usize)

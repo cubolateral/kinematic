@@ -441,6 +441,8 @@ impl UserData for AudioHandle {
     }
 }
 
+pub(super) type AudioUndo = Vec<(crate::core::audio::AudioStepKey, Option<Vec<SoundEvent>>)>;
+
 pub(super) fn step<T>(
     runtime: &Runtime,
     entity: hecs::Entity,
@@ -463,10 +465,12 @@ pub(super) fn step<T>(
         let mut audio = runtime.audio.borrow_mut();
         let key = (step.entity, step.frame, step.update_index);
 
-        if step.events.is_empty() {
-            audio.steps.remove(&key);
-        } else {
-            audio.steps.insert(key, step.events);
+        let emitted = !step.events.is_empty();
+        let previous = audio.replace_step(key, step.events);
+        if (emitted || previous.is_some())
+            && let Some(undo) = runtime.audio_undo.borrow_mut().as_mut()
+        {
+            undo.push((key, previous));
         }
     }
 

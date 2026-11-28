@@ -42,6 +42,7 @@ pub(crate) struct Canvases {
     used_geometries: HashSet<GeometryKey>,
     frame: u64,
     target_usage: HashMap<CanvasTexture, u64>,
+    object_usage: HashMap<(u64, hecs::Entity), u64>,
     geometry_usage: HashMap<GeometryKey, u64>,
     physical: three_d::PhysicalMaterial,
     sun: three_d::DirectionalLight,
@@ -70,6 +71,7 @@ impl Canvases {
             used_geometries: HashSet::new(),
             frame: 0,
             target_usage: HashMap::new(),
+            object_usage: HashMap::new(),
             geometry_usage: HashMap::new(),
             physical: three_d::PhysicalMaterial::default(),
             sun: three_d::DirectionalLight::new(
@@ -84,13 +86,29 @@ impl Canvases {
         }
     }
 
+    fn begin_pass(&mut self) {
+        self.images.clear();
+        self.shader_images.clear();
+        let object_bytes: u64 = self
+            .object_targets
+            .values()
+            .map(|(target, _)| u64::from(target.size.0) * u64::from(target.size.1) * 8)
+            .sum();
+        evict_oldest(
+            &mut self.object_targets,
+            &mut self.object_usage,
+            self.frame,
+            object_bytes > 256 * 1024 * 1024,
+        );
+        self.frame += 1;
+    }
+
     pub(crate) fn validate(
         &mut self,
         scene: &Scene,
         skia: &mut skia_safe::gpu::DirectContext,
     ) -> Result<(), String> {
-        self.frame += 1;
-
+        self.begin_pass();
         let plan = canvas_plan_for(scene, scene.view_texture().entity)?;
 
         self.render_targets(scene, &plan.order, &plan.sources, skia, 1.0)?;
@@ -105,8 +123,7 @@ impl Canvases {
         skia: &mut skia_safe::gpu::DirectContext,
         scale: f32,
     ) -> Result<(), String> {
-        self.frame += 1;
-
+        self.begin_pass();
         let (order, sources) = {
             let plan = self.plans.get(scene, self.frame)?;
 
@@ -130,12 +147,14 @@ impl Canvases {
             .map(|target| u64::from(target.size.0) * u64::from(target.size.1) * 8)
             .sum();
 
-        evict_oldest(
+        if let Some(key) = evict_oldest(
             &mut self.targets,
             &mut self.target_usage,
             self.frame,
             target_bytes > 256 * 1024 * 1024,
-        );
+        ) {
+            self.shader_targets.remove(&key);
+        }
 
         let over_budget = self.geometries.len() > 256;
 
@@ -174,6 +193,7 @@ impl Canvases {
         camera_view: bool,
         scale: f32,
     ) -> Result<(), String> {
+        self.begin_pass();
         let plan = canvas_plan_for(scene, entity)?;
         let dependencies = plan
             .order
@@ -276,6 +296,7 @@ impl Canvases {
         guides: &EditorGuides3D,
         scale: f32,
     ) -> Result<(), String> {
+        self.begin_pass();
         let plan = canvas_plan_for(scene, entity)?;
         let dependencies = plan
             .order
@@ -682,6 +703,7 @@ impl Canvases {
                 );
             }
 
+            self.object_usage.insert(key, self.frame);
             let textures = data
                 .textures
                 .values()
@@ -732,6 +754,7 @@ impl Canvases {
         skia: &mut skia_safe::gpu::DirectContext,
     ) -> Result<(), String> {
         let Ok(data) = world.get::<&ImageShaderData>(key.entity) else {
+            self.shader_targets.remove(&key);
             return Ok(());
         };
 
@@ -1109,7 +1132,7 @@ fn evict_oldest<K: Copy + Eq + std::hash::Hash, V>(
     usage: &mut HashMap<K, u64>,
     frame: u64,
     over_budget: bool,
-) {
+) -> Option<K> {
     if let Some(key) = usage
         .iter()
         .filter(|(_, used)| **used < frame && (over_budget || frame.saturating_sub(**used) > 600))
@@ -1119,5 +1142,7 @@ fn evict_oldest<K: Copy + Eq + std::hash::Hash, V>(
         cache.remove(&key);
 
         usage.remove(&key);
+        return Some(key);
     }
+    None
 }

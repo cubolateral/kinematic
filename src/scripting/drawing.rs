@@ -693,13 +693,16 @@ fn arguments(
         .get::<&Simulation>(entity)
         .ok()
         .map(|s| s.read_state::<ScriptState, _>(|s| s.data.clone()))
-        .map(|s| s.value(&runtime.lua))
-        .transpose()?
-        .unwrap_or(Value::Nil);
-
-    props.set("state", extension::readonly_state(&runtime.lua, state)?)?;
-
-    extension::readonly(&runtime.lua, props)
+        .unwrap_or(super::snapshot::Snapshot::Nil);
+    if matches!(state, super::snapshot::Snapshot::Table(_)) {
+        let load_state = runtime
+            .lua
+            .create_function(move |lua, ()| state.readonly_value(lua))?;
+        extension::readonly(&runtime.lua, (props, load_state))
+    } else {
+        props.set("state", state.value(&runtime.lua)?)?;
+        extension::readonly(&runtime.lua, props)
+    }
 }
 pub(super) fn bounds_2d(world: &hecs::World, entity: hecs::Entity) -> skia_safe::Rect {
     let result = (|| {

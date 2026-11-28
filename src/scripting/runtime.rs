@@ -27,6 +27,7 @@ struct Definition {
 
 pub(crate) struct Runtime {
     pub(super) audio: crate::core::audio::SceneAudio,
+    pub(super) audio_undo: RefCell<Option<super::audio::AudioUndo>>,
     pub(super) audio_step: RefCell<Option<super::audio::AudioStep>>,
     pub(super) lua: Lua,
     pub(super) context: ProjectContext,
@@ -36,7 +37,7 @@ pub(crate) struct Runtime {
     pub(super) world: RefCell<SceneWorld>,
     pub(super) animator: RefCell<AnimatorHandle>,
     definitions: RefCell<BTreeMap<String, Definition>>,
-    previous: BTreeMap<String, Definition>,
+    previous: RefCell<BTreeMap<String, (String, hecs::Entity)>>,
     pub(super) anonymous: Cell<u64>,
     pub(super) building: Cell<bool>,
     drawing: Cell<bool>,
@@ -64,7 +65,95 @@ pub struct LuaScene {
     fps: u32,
     margin: Margin,
     revision: u64,
+    simulation_order: Vec<hecs::Entity>,
     pending_write: Option<(PathBuf, Vec<u8>, Option<Vec<u8>>)>,
+}
+
+struct EvaluationCheckpoint {
+    time: f32,
+    overrides: Vec<crate::core::SignalOverride>,
+    values: Vec<(hecs::Entity, TrackTarget, TrackValue)>,
+}
+
+/// Replay state exchanged with the live scene only while advancing a slice.
+pub(crate) struct SeekReplay {
+    simulations: Vec<(hecs::Entity, crate::core::components::Simulation)>,
+    audio: crate::core::audio::AudioEvents,
+    console: Vec<String>,
+    last_print: Option<String>,
+    steps: u64,
+}
+
+impl SeekReplay {
+    pub(crate) fn new(scene: &LuaScene) -> Self {
+        Self {
+            simulations: scene
+                .scene
+                .world()
+                .query::<(hecs::Entity, &crate::core::components::Simulation)>()
+                .iter()
+                .map(|(entity, simulation)| (entity, simulation.clone()))
+                .collect(),
+            audio: scene.runtime.audio.borrow().clone(),
+            console: Vec::new(),
+            last_print: scene.runtime.last_print.borrow().clone(),
+            steps: 0,
+        }
+    }
+
+    fn exchange(&mut self, scene: &LuaScene) {
+        let world = scene.scene.world();
+        for (entity, simulation) in &mut self.simulations {
+            std::mem::swap(
+                simulation,
+                &mut *world
+                    .get::<&mut crate::core::components::Simulation>(*entity)
+                    .unwrap(),
+            );
+        }
+        std::mem::swap(&mut self.audio, &mut scene.runtime.audio.borrow_mut());
+        std::mem::swap(&mut self.console, &mut scene.runtime.console.borrow_mut());
+        std::mem::swap(
+            &mut self.last_print,
+            &mut scene.runtime.last_print.borrow_mut(),
+        );
+        self.steps = scene.runtime.simulation_steps.replace(self.steps);
+    }
+
+    pub(crate) fn advance(
+        &mut self,
+        scene: &LuaScene,
+        time: f32,
+        deadline: Instant,
+        validate: impl FnOnce(&Scene) -> std::result::Result<(), String>,
+    ) -> Result<bool> {
+        let checkpoint = scene.evaluation_checkpoint(time);
+        self.exchange(scene);
+        let result = scene.update_slice(time, deadline).and_then(|complete| {
+            if complete {
+                validate(&scene.scene).map_err(mlua::Error::runtime)?;
+            }
+            Ok(complete)
+        });
+        if !matches!(result, Ok(true)) {
+            self.exchange(scene);
+            scene.restore_evaluation(checkpoint);
+            scene.runtime.errors.borrow_mut().clear();
+        } else {
+            scene
+                .runtime
+                .simulation_steps
+                .set(scene.simulation_steps() + self.steps);
+            let mut console = scene.runtime.console.borrow_mut();
+            self.console.append(&mut console);
+            std::mem::swap(&mut *console, &mut self.console);
+        }
+        result
+    }
+
+    pub(crate) fn steps(&self) -> u64 {
+        self.steps
+    }
 }
 
 pub(super) fn engine<T>(f: impl FnOnce() -> T) -> Result<T> {
@@ -117,7 +206,7 @@ impl LuaScene {
         resolution: (u32, u32),
         fps: u32,
         margin: Margin,
-        previous: BTreeMap<String, Definition>,
+        previous: BTreeMap<String, (String, hecs::Entity)>,
         allocated: Vec<hecs::Entity>,
         identity: Option<u64>,
     ) -> Result<Self> {
@@ -178,8 +267,10 @@ impl LuaScene {
             }
         }
 
+        let initial_update = previous.is_empty();
         let runtime = Rc::new(Runtime {
             audio: scene.audio.clone(),
+            audio_undo: RefCell::default(),
             audio_step: RefCell::new(None),
             fps,
             id: extension::next_runtime(),
@@ -196,7 +287,7 @@ impl LuaScene {
             sources,
             dependencies: RefCell::new(BTreeSet::new()),
             definitions: RefCell::new(BTreeMap::new()),
-            previous,
+            previous: RefCell::new(previous),
             anonymous: Cell::new(0),
             building: Cell::new(true),
             drawing: Cell::new(false),
@@ -279,23 +370,15 @@ impl LuaScene {
             }
         }
 
-        extension::validate_dependencies(&runtime)?;
-
-        let simulation_keys = runtime
-            .callbacks
-            .borrow()
-            .keys()
-            .copied()
-            .filter_map(|entity| runtime.simulation_key(entity).map(|key| (entity, key)))
-            .collect::<Vec<_>>();
-
-        for (entity, key) in simulation_keys {
+        let simulation_order = extension::simulation_order(&runtime)?;
+        for &entity in &simulation_order {
+            let key = runtime.simulation_key(entity);
             runtime
                 .callbacks
                 .borrow_mut()
                 .get_mut(&entity)
                 .unwrap()
-                .history_key = Some(key);
+                .simulation_key = key;
         }
 
         scene.keep_runtime(runtime.clone());
@@ -308,10 +391,12 @@ impl LuaScene {
             fps,
             margin,
             revision: 1,
+            simulation_order,
             pending_write: None,
         };
 
-        if result.runtime.previous.is_empty() {
+        result.runtime.previous.borrow_mut().clear();
+        if initial_update {
             result.update(0.0)?;
         }
 
@@ -343,27 +428,8 @@ impl LuaScene {
             .iter()
             .map(|(entity, state)| (entity, state.clone()))
             .collect::<Vec<_>>();
-        let saved_audio = self.runtime.audio.borrow().clone();
-        let previous_time = self.scene.time();
-        let signals = self.scene.animator_handle().signals();
-        let overrides = signals.checkpoint();
-        let values = {
-            let world = self.scene.world();
-            let mut values = signals.snapshot_values(&world);
-
-            for (entity, animation) in world
-                .query::<(hecs::Entity, &crate::core::components::Animation)>()
-                .iter()
-            {
-                for track in &animation.tracks {
-                    let target = &track.track.target;
-
-                    values.push((entity, target.clone(), target.get(&world, entity)));
-                }
-            }
-
-            values
-        };
+        self.runtime.audio_undo.replace(Some(Vec::new()));
+        let checkpoint = self.evaluation_checkpoint(time);
         let result = engine(|| self.scene.try_update(time))
             .and_then(|r| r.map_err(mlua::Error::runtime))
             .and_then(|()| {
@@ -374,12 +440,15 @@ impl LuaScene {
                     .map_or(Ok(()), |error| Err(mlua::Error::runtime(error.clone())))
             });
 
+        let undo = self.runtime.audio_undo.take().unwrap();
         if let Err(error) = result {
-            *self.runtime.audio.borrow_mut() = saved_audio;
+            let mut audio = self.runtime.audio.borrow_mut();
+            for (key, events) in undo.into_iter().rev() {
+                audio.replace_step(key, events.unwrap_or_default());
+            }
+            drop(audio);
 
             let mut world = self.scene.world_mut();
-
-            signals.restore_overrides(&world);
 
             for (entity, state) in saved {
                 world
@@ -387,15 +456,8 @@ impl LuaScene {
                     .map_err(mlua::Error::external)?;
             }
 
-            for (entity, target, value) in values {
-                target.set(&world, entity, value);
-            }
-
             drop(world);
-
-            signals.restore_checkpoint(overrides);
-
-            self.scene.restore_time(previous_time);
+            self.restore_evaluation(checkpoint);
 
             return Err(error);
         }
@@ -403,17 +465,39 @@ impl LuaScene {
         Ok(())
     }
 
-    pub(crate) fn update_slice(&self, time: f32) -> Result<bool> {
+    fn evaluation_checkpoint(&self, time: f32) -> EvaluationCheckpoint {
+        let previous_time = self.scene.time();
+        let signals = self.scene.animator_handle().signals();
+        let overrides = signals.checkpoint();
+        let mut values = signals.snapshot_values(&self.scene.world());
+        self.scene.animated_values_at(time, &mut values);
+        EvaluationCheckpoint {
+            time: previous_time,
+            overrides,
+            values,
+        }
+    }
+
+    fn restore_evaluation(&self, checkpoint: EvaluationCheckpoint) {
+        let signals = self.scene.animator_handle().signals();
+        let world = self.scene.world();
+        signals.restore_overrides(&world);
+        for (entity, target, value) in checkpoint.values {
+            target.set(&world, entity, value);
+        }
+        signals.restore_checkpoint(checkpoint.overrides);
+        drop(world);
+        self.scene.restore_time(checkpoint.time);
+    }
+
+    pub(crate) fn update_slice(&self, time: f32, deadline: Instant) -> Result<bool> {
         self.runtime.errors.borrow_mut().clear();
         self.runtime
             .deadline
             .set(Instant::now() + Duration::from_millis(100));
 
-        let complete = engine(|| {
-            self.scene
-                .update_slice(time, Some(Instant::now() + Duration::from_millis(8)))
-        })?
-        .map_err(mlua::Error::runtime)?;
+        let complete = engine(|| self.scene.update_slice(time, Some(deadline)))?
+            .map_err(mlua::Error::runtime)?;
 
         if let Some(error) = self.runtime.errors.borrow().first() {
             return Err(mlua::Error::runtime(error.clone()));
@@ -512,6 +596,18 @@ impl LuaScene {
         self.prepare_configured(sources, self.resolution, self.fps, self.margin)
     }
 
+    pub(crate) fn can_replay_in_place(&self) -> bool {
+        // Captured drawing state and signal closures need an isolated VM.
+        !self.scene.animator_handle().signals().has_signals()
+            && self.runtime.callbacks.borrow().values().all(|callback| {
+                callback
+                    .draw
+                    .iter()
+                    .chain(&callback.bounds)
+                    .all(|f| f.info().num_upvalues == 0)
+            })
+    }
+
     pub(crate) fn has_simulations(&self) -> bool {
         self.runtime
             .callbacks
@@ -553,7 +649,13 @@ impl LuaScene {
         fps: u32,
         margin: Margin,
     ) -> Result<Self> {
-        let previous = self.runtime.definitions.borrow().clone();
+        let previous = self
+            .runtime
+            .definitions
+            .borrow()
+            .iter()
+            .map(|(id, d)| (id.clone(), (d.kind.clone(), d.entity)))
+            .collect();
         let allocated = self.scene.world().iter().map(|e| e.entity()).collect();
         let candidate = Self::prepare(
             self.runtime.context.clone(),
@@ -592,36 +694,48 @@ impl LuaScene {
         let modules_changed = *self.runtime.simulation_modules.borrow()
             != *candidate.runtime.simulation_modules.borrow();
 
-        for entity in candidate.runtime.callbacks.borrow().keys() {
-            let old_key = self.runtime.simulation_key(*entity);
-            let new_key = candidate.runtime.simulation_key(*entity);
+        let mut compatible = BTreeSet::new();
+        let callbacks = candidate.runtime.callbacks.borrow();
+        let previous = self.runtime.callbacks.borrow();
+        for entity in &candidate.simulation_order {
+            let callback = &callbacks[entity];
+            if modules_changed
+                || previous.get(entity).is_none_or(|old| {
+                    old.simulation_key != callback.simulation_key || old.states != callback.states
+                })
+                || !callback
+                    .states
+                    .iter()
+                    .all(|(_, dependency)| compatible.contains(dependency))
+            {
+                continue;
+            }
+            compatible.insert(*entity);
+            if let Ok(simulation) = self
+                .scene
+                .world()
+                .get::<&crate::core::components::Simulation>(*entity)
+            {
+                let world = candidate.scene.world();
+                let mut next = world
+                    .get::<&mut crate::core::components::Simulation>(*entity)
+                    .map_err(mlua::Error::external)?;
 
-            if !modules_changed && old_key.is_some() && old_key == new_key {
-                if let Ok(simulation) = self
-                    .scene
-                    .world()
-                    .get::<&crate::core::components::Simulation>(*entity)
-                {
-                    let world = candidate.scene.world();
-                    let mut next = world
-                        .get::<&mut crate::core::components::Simulation>(*entity)
-                        .map_err(mlua::Error::external)?;
+                next.copy_history(&simulation);
 
-                    next.copy_history(&simulation);
+                candidate
+                    .runtime
+                    .audio
+                    .borrow_mut()
+                    .copy_steps(&self.runtime.audio.borrow(), *entity)
+                    .map_err(mlua::Error::runtime)?;
 
-                    candidate
-                        .runtime
-                        .audio
-                        .borrow_mut()
-                        .copy_steps(&self.runtime.audio.borrow(), *entity)
-                        .map_err(mlua::Error::runtime)?;
-
-                    next.map_states::<extension::ScriptState>(|state| {
-                        state.runtime = candidate.runtime.id
-                    });
-                }
+                next.map_states::<extension::ScriptState>(|state| {
+                    state.runtime = candidate.runtime.id
+                });
             }
         }
+        drop(callbacks);
 
         candidate.scene.revision_after(&self.scene);
 
@@ -629,8 +743,8 @@ impl LuaScene {
     }
 
     pub(crate) fn apply_reload(&mut self, mut candidate: Self) {
-        let previous = self.runtime.definitions.borrow().clone();
-        let next = candidate.runtime.definitions.borrow().clone();
+        let previous = self.runtime.definitions.borrow();
+        let next = candidate.runtime.definitions.borrow();
         let mut changed = next
             .iter()
             .filter(|(id, definition)| previous.get(*id) != Some(*definition))
@@ -641,11 +755,15 @@ impl LuaScene {
             changed.insert(*entity);
         }
 
+        let retained = next.values().map(|d| d.entity).collect::<BTreeSet<_>>();
         let removed = previous
             .values()
-            .filter(|old| !next.values().any(|new| new.entity == old.entity))
+            .filter(|old| !retained.contains(&old.entity))
             .map(|d| d.entity)
             .collect::<Vec<_>>();
+
+        drop(next);
+        drop(previous);
 
         self.scene
             .reconcile(&mut candidate.scene, &changed, &removed);
@@ -656,6 +774,7 @@ impl LuaScene {
         self.fps = candidate.fps;
         self.margin = candidate.margin;
         self.runtime = candidate.runtime;
+        self.simulation_order = candidate.simulation_order;
 
         self.revision += 1;
 
@@ -1965,11 +2084,12 @@ impl Runtime {
             )));
         }
 
+        let previous = self.previous.borrow();
         let entity = id
             .as_ref()
-            .and_then(|id| self.previous.get(id))
-            .filter(|d| d.kind == kind)
-            .map(|d| d.entity)
+            .and_then(|id| previous.get(id))
+            .filter(|(previous_kind, _)| previous_kind == kind)
+            .map(|(_, entity)| *entity)
             .unwrap_or_else(|| self.world.borrow().borrow_mut().spawn(()));
 
         Ok((key, entity))
@@ -2007,14 +2127,9 @@ impl Runtime {
         super::callback::key(callback)
     }
 
-    fn simulation_key(&self, entity: hecs::Entity) -> Option<String> {
+    fn simulation_key(&self, entity: hecs::Entity) -> String {
         let callbacks = self.callbacks.borrow();
-        let callback = callbacks.get(&entity)?;
-
-        if let Some(key) = &callback.history_key {
-            return Some(key.clone());
-        }
-
+        let callback = &callbacks[&entity];
         let world = self.world.borrow();
         let world = world.borrow();
         let auto_update = TrackTarget::Property {
@@ -2045,14 +2160,8 @@ impl Runtime {
             })
             .collect::<Vec<_>>();
         let node = world.get::<&TreeNode>(entity).ok();
-        let states = callback
-            .states
-            .iter()
-            .map(|(name, entity)| (name, self.simulation_key(*entity)))
-            .collect::<Vec<_>>();
-
-        Some(format!(
-            "{}|{}|{inputs:?}|{states:?}|{:?}|{:?}|{:?}",
+        format!(
+            "{}|{}|{inputs:?}|{:?}|{:?}|{:?}",
             self.fps,
             callback.simulation_key,
             node.as_ref().map(|n| n.lifetime),
@@ -2062,7 +2171,7 @@ impl Runtime {
                 .iter()
                 .map(|(name, sound)| (name, sound.fingerprint()))
                 .collect::<Vec<_>>()
-        ))
+        )
     }
 }
 #[cfg(test)]
@@ -2311,6 +2420,66 @@ end
         );
         assert_eq!(total(&scene), before);
     }
+    #[test]
+    fn sliced_seek_publishes_only_after_validation() {
+        let scene = load(
+            r#"
+return function()
+    local sound = k.audio{source=k.audio_synth{preset="click"}}
+    local counter = k.object_2d("Counter", {
+        state={total=0},
+        on_update=function(self, frame, inputs)
+            self.state.total = self.state.total + 1
+            if frame.index % 10 == 0 then inputs.hit:play() end
+        end
+    })({id="counter"})
+    counter:inputs{hit=sound}
+    k.world_2d():add(counter)
+    k.wait(3)
+end
+"#,
+        );
+        assert!(scene.can_replay_in_place());
+        let initial = total(&scene);
+        let initial_audio = scene.runtime.audio.borrow().step_events;
+        let mut replay = SeekReplay::new(&scene);
+        assert!(
+            !replay
+                .advance(&scene, 2.0, Instant::now(), |_| panic!(
+                    "Incomplete replay."
+                ))
+                .unwrap()
+        );
+        assert_eq!(scene.scene.time(), 0.0);
+        assert_eq!(total(&scene), initial);
+        drop(replay);
+
+        let mut replay = SeekReplay::new(&scene);
+        let deadline = Instant::now() + Duration::from_secs(2);
+        assert!(
+            replay
+                .advance(&scene, 2.0, deadline, |_| Err("Drawing failed.".into()))
+                .is_err()
+        );
+        assert_eq!(scene.scene.time(), 0.0);
+        assert_eq!(total(&scene), initial);
+        assert_eq!(scene.runtime.audio.borrow().step_events, initial_audio);
+
+        let mut replay = SeekReplay::new(&scene);
+        while !replay
+            .advance(
+                &scene,
+                1.0,
+                Instant::now() + Duration::from_millis(8),
+                |_| Ok(()),
+            )
+            .unwrap()
+        {}
+        assert_eq!(scene.scene.time(), 1.0);
+        assert_eq!(total(&scene), initial + 60.0);
+        assert_eq!(scene.runtime.audio.borrow().step_events, initial_audio + 6);
+    }
+
     #[test]
     fn dependent_simulations_sample_each_step_and_replay_only_changed_dependencies() {
         let source = r#"

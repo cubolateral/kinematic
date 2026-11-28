@@ -31,11 +31,33 @@ pub(crate) struct SignalOverride {
     value: TrackValue,
 }
 
+#[derive(Hash, PartialEq, Eq)]
+enum SignalField {
+    Property(std::any::TypeId, crate::core::track::TrackId),
+    Uniform(String),
+    Dynamic(String),
+    Component(Box<Self>, u8),
+}
+
+impl From<&TrackTarget> for SignalField {
+    fn from(target: &TrackTarget) -> Self {
+        match target {
+            TrackTarget::Property { type_id, info } => Self::Property(*type_id, info.id),
+            TrackTarget::Uniform(name) => Self::Uniform(name.clone()),
+            TrackTarget::Dynamic(schema) => Self::Dynamic(schema.name.clone()),
+            TrackTarget::Component { target, channel } => {
+                Self::Component(Box::new(Self::from(target.as_ref())), *channel)
+            }
+        }
+    }
+}
+
 #[derive(Default)]
 pub(crate) struct SignalContext {
     next_id: std::cell::Cell<u64>,
     signals: std::cell::RefCell<Vec<ScheduledSignal>>,
     overrides: std::cell::RefCell<Vec<SignalOverride>>,
+    written: std::cell::RefCell<std::collections::HashSet<(hecs::Entity, SignalField)>>,
     evaluating: std::cell::Cell<bool>,
 }
 
@@ -101,6 +123,10 @@ impl SignalContext {
         signal.end.set(signal.end.get().min(end));
     }
 
+    pub(crate) fn has_signals(&self) -> bool {
+        !self.signals.borrow().is_empty()
+    }
+
     pub(crate) fn is_evaluating(&self) -> bool {
         self.evaluating.get()
     }
@@ -134,16 +160,15 @@ impl SignalContext {
             return;
         }
 
-        let mut overrides = self.overrides.borrow_mut();
-
-        if overrides
-            .iter()
-            .any(|saved| saved.entity == entity && saved.target.same(&target))
+        if !self
+            .written
+            .borrow_mut()
+            .insert((entity, SignalField::from(&target)))
         {
             return;
         }
 
-        overrides.push(SignalOverride {
+        self.overrides.borrow_mut().push(SignalOverride {
             entity,
             target,
             value,
@@ -159,6 +184,7 @@ impl SignalContext {
     }
 
     pub(crate) fn evaluate(&self, world: &SceneWorld, time: f32, fps: u32) {
+        self.written.borrow_mut().clear();
         let callbacks = {
             let world = world.borrow();
 

@@ -151,11 +151,14 @@ pub(crate) struct SoundEvent {
     pub pan: f32,
 }
 
+pub(crate) type AudioStepKey = (hecs::Entity, u64, usize);
+
 #[derive(Clone, Default)]
 pub(crate) struct AudioEvents {
     pub scheduled: Vec<SoundEvent>,
     pub clips: Vec<SoundEvent>,
-    pub steps: BTreeMap<(hecs::Entity, u64, usize), Vec<SoundEvent>>,
+    pub steps: BTreeMap<AudioStepKey, Vec<SoundEvent>>,
+    pub(crate) step_events: usize,
 }
 
 impl AudioEvents {
@@ -164,14 +167,10 @@ impl AudioEvents {
         replacing: Option<(hecs::Entity, u64, usize)>,
         pending: usize,
     ) -> Result<(), String> {
-        let stored = self.scheduled.len()
-            + self.clips.len()
-            + self
-                .steps
-                .iter()
-                .filter(|(key, _)| Some(**key) != replacing)
-                .map(|(_, events)| events.len())
-                .sum::<usize>();
+        let stored = self.scheduled.len() + self.clips.len() + self.step_events
+            - replacing
+                .and_then(|key| self.steps.get(&key))
+                .map_or(0, Vec::len);
 
         if stored + pending >= 100_000 {
             return Err("Scene exceeds 100000 audio occurrences.".into());
@@ -195,6 +194,9 @@ impl AudioEvents {
                     .min(event.samples.len().saturating_sub(event.offset)) as i64
                 - start as i64)
                 .clamp(0, output.len() as i64) as usize;
+            if from >= to {
+                continue;
+            }
             let balance = [
                 (event.pan.max(0.0) * std::f32::consts::FRAC_PI_2)
                     .cos()
@@ -217,13 +219,28 @@ impl AudioEvents {
         }
     }
 
-    pub fn copy_steps(&mut self, previous: &Self, entity: hecs::Entity) -> Result<(), String> {
-        for (key, events) in &previous.steps {
-            if key.0 == entity {
-                self.check_capacity(Some(*key), events.len().saturating_sub(1))?;
+    pub(crate) fn replace_step(
+        &mut self,
+        key: AudioStepKey,
+        events: Vec<SoundEvent>,
+    ) -> Option<Vec<SoundEvent>> {
+        self.step_events += events.len();
+        let previous = if events.is_empty() {
+            self.steps.remove(&key)
+        } else {
+            self.steps.insert(key, events)
+        };
+        self.step_events -= previous.as_ref().map_or(0, Vec::len);
+        previous
+    }
 
-                self.steps.insert(*key, events.clone());
-            }
+    pub fn copy_steps(&mut self, previous: &Self, entity: hecs::Entity) -> Result<(), String> {
+        for (&key, events) in previous
+            .steps
+            .range((entity, 0, 0)..=(entity, u64::MAX, usize::MAX))
+        {
+            self.check_capacity(Some(key), events.len().saturating_sub(1))?;
+            self.replace_step(key, events.clone());
         }
 
         Ok(())
