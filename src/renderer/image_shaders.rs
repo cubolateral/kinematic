@@ -8,6 +8,7 @@ use crate::{
         objects::{CanvasTexture, ImageShaderData, validate_shader_values},
     },
     renderer::{
+        profile::{self, Stage},
         shader_programs::image_program,
         target::{Target, reset_gl},
     },
@@ -20,8 +21,22 @@ struct ProgramKey {
     textures: Vec<String>,
 }
 
+struct Program {
+    handle: glow::NativeProgram,
+    uniforms: HashMap<String, (glow::NativeUniformLocation, u32)>,
+}
+
+impl Program {
+    fn uniform(&self, name: &str) -> Result<&(glow::NativeUniformLocation, u32), String> {
+        self.uniforms
+            .get(name)
+            .ok_or_else(|| format!("Image shader uniform `{name}` is missing or inactive."))
+    }
+}
+
 pub(crate) struct ImageShaders {
-    programs: HashMap<ProgramKey, glow::NativeProgram>,
+    programs: HashMap<ProgramKey, Program>,
+    max_texture_units: usize,
     vao: Option<glow::NativeVertexArray>,
     gl: Rc<glow::Context>,
 }
@@ -30,6 +45,8 @@ impl ImageShaders {
     pub(crate) fn new(gl: &Rc<glow::Context>) -> Self {
         Self {
             programs: HashMap::new(),
+            max_texture_units: unsafe { gl.get_parameter_i32(glow::MAX_TEXTURE_IMAGE_UNITS) }
+                as usize,
             vao: None,
             gl: Rc::clone(gl),
         }
@@ -46,7 +63,6 @@ impl ImageShaders {
     ) -> Result<(), String> {
         validate_shader_values(data)?;
 
-        let program = self.program(data)?;
         let vao = match self.vao {
             Some(vao) => vao,
             None => {
@@ -57,58 +73,44 @@ impl ImageShaders {
                 vao
             }
         };
-        let maximum = unsafe { self.gl.get_parameter_i32(glow::MAX_TEXTURE_IMAGE_UNITS) } as usize;
-
-        if data.textures.len() + 1 > maximum {
+        if data.textures.len() + 1 > self.max_texture_units {
             return Err(format!(
-                "Image shader uses {} textures, but OpenGL supports {maximum}.",
-                data.textures.len() + 1
+                "Image shader uses {} textures, but OpenGL supports {}.",
+                data.textures.len() + 1,
+                self.max_texture_units,
             ));
         }
 
-        for (name, expected) in [
-            ("k_image", glow::SAMPLER_2D),
-            ("k_resolution", glow::FLOAT_VEC2),
-            ("k_time", glow::FLOAT),
-            ("k_alpha", glow::FLOAT),
-        ] {
-            if unsafe { self.gl.get_uniform_location(program, name) }.is_some() {
-                unsafe { validate_uniform_type(&self.gl, program, name, expected) }?;
-            }
-        }
+        let gl = &self.gl;
+        let program = Self::program(gl, &mut self.programs, data)?;
+        let location = |name: &str| program.uniforms.get(name).map(|(location, _)| location);
 
         reset_gl(&self.gl, output.size);
 
         unsafe {
             self.gl
                 .bind_framebuffer(glow::DRAW_FRAMEBUFFER, Some(output.framebuffer()));
-            self.gl.use_program(Some(program));
-            self.gl.bind_vertex_array(Some(vao));
+            gl.use_program(Some(program.handle));
+            gl.bind_vertex_array(Some(vao));
 
-            bind_texture(&self.gl, program, "k_image", 0, input.texture());
-
-            uniform_2f(
-                &self.gl,
-                program,
-                "k_resolution",
+            bind_texture(gl, location("k_image"), 0, input.texture());
+            gl.uniform_2_f32(
+                location("k_resolution"),
                 output.size.0 as f32,
                 output.size.1 as f32,
             );
-
-            uniform_1f(&self.gl, program, "k_time", time);
-            uniform_1f(&self.gl, program, "k_alpha", alpha);
+            gl.uniform_1_f32(location("k_time"), time);
+            gl.uniform_1_f32(location("k_alpha"), alpha);
 
             for (name, value) in &data.uniforms {
-                let location = self.gl.get_uniform_location(program, name).ok_or_else(|| {
-                    format!("Image shader uniform `{name}` is missing or inactive.")
-                })?;
+                let (location, actual) = program.uniform(name)?;
 
                 if let TrackValue::Color(value) = value {
                     let [r, g, b, a] = value.rgba();
 
-                    match active_uniform_type(&self.gl, program, name)? {
-                        glow::FLOAT_VEC3 => self.gl.uniform_3_f32(Some(&location), r, g, b),
-                        glow::FLOAT_VEC4 => self.gl.uniform_4_f32(Some(&location), r, g, b, a),
+                    match *actual {
+                        glow::FLOAT_VEC3 => self.gl.uniform_3_f32(Some(location), r, g, b),
+                        glow::FLOAT_VEC4 => self.gl.uniform_4_f32(Some(location), r, g, b, a),
                         _ => {
                             return Err(format!(
                                 "Image shader uniform `{name}` has an incompatible GLSL type."
@@ -137,31 +139,31 @@ impl ImageShaders {
                     }
                 };
 
-                validate_uniform_type(&self.gl, program, name, expected)?;
+                validate_uniform_type(name, *actual, expected)?;
 
                 match value {
-                    TrackValue::F32(value) => self.gl.uniform_1_f32(Some(&location), *value),
+                    TrackValue::F32(value) => self.gl.uniform_1_f32(Some(location), *value),
                     TrackValue::Vector2(value) => {
-                        self.gl.uniform_2_f32(Some(&location), value.x, value.y)
+                        self.gl.uniform_2_f32(Some(location), value.x, value.y)
                     }
                     TrackValue::Vector3(value) => {
                         self.gl
-                            .uniform_3_f32(Some(&location), value.x, value.y, value.z)
+                            .uniform_3_f32(Some(location), value.x, value.y, value.z)
                     }
                     TrackValue::Quad(value) => {
                         let [x, y, z, w] = value.to_array();
 
-                        self.gl.uniform_4_f32(Some(&location), x, y, z, w)
+                        self.gl.uniform_4_f32(Some(location), x, y, z, w)
                     }
                     TrackValue::Quaternion(value) => {
                         self.gl
-                            .uniform_4_f32(Some(&location), value.x, value.y, value.z, value.w)
+                            .uniform_4_f32(Some(location), value.x, value.y, value.z, value.w)
                     }
                     TrackValue::Color(_) => unreachable!(),
-                    TrackValue::I32(value) => self.gl.uniform_1_i32(Some(&location), *value),
-                    TrackValue::U32(value) => self.gl.uniform_1_u32(Some(&location), *value),
+                    TrackValue::I32(value) => self.gl.uniform_1_i32(Some(location), *value),
+                    TrackValue::U32(value) => self.gl.uniform_1_u32(Some(location), *value),
                     TrackValue::Bool(value) => {
-                        self.gl.uniform_1_i32(Some(&location), i32::from(*value))
+                        self.gl.uniform_1_i32(Some(location), i32::from(*value))
                     }
                     TrackValue::Enum(_)
                     | TrackValue::String(_)
@@ -174,99 +176,104 @@ impl ImageShaders {
             }
 
             for (index, (name, canvas)) in data.textures.iter().enumerate() {
-                validate_uniform_type(&self.gl, program, name, glow::SAMPLER_2D)?;
+                let (location, actual) = program.uniform(name)?;
+                validate_uniform_type(name, *actual, glow::SAMPLER_2D)?;
 
                 let texture = texture(*canvas)
                     .ok_or_else(|| format!("Image shader texture `{name}` is unavailable."))?;
 
-                bind_texture(&self.gl, program, name, index as u32 + 1, texture);
+                bind_texture(gl, Some(location), index as u32 + 1, texture);
             }
 
-            self.gl.draw_arrays(glow::TRIANGLES, 0, 3);
+            profile::gpu(gl, Stage::ShaderEffect, || {
+                gl.draw_arrays(glow::TRIANGLES, 0, 3);
+            });
         }
 
         Ok(())
     }
 
-    fn program(&mut self, data: &ImageShaderData) -> Result<glow::NativeProgram, String> {
-        // Keep omitted bindings at their GLSL defaults by sharing programs only across equal binding sets.
+    fn program<'a>(
+        gl: &glow::Context,
+        programs: &'a mut HashMap<ProgramKey, Program>,
+        data: &ImageShaderData,
+    ) -> Result<&'a Program, String> {
+        // Omitted bindings retain their GLSL defaults in a separate program.
         let key = ProgramKey {
             shader: data.shader.id,
             uniforms: data.uniforms.keys().cloned().collect(),
             textures: data.textures.keys().cloned().collect(),
         };
 
-        if let Some(program) = self.programs.get(&key) {
-            return Ok(*program);
+        match programs.entry(key) {
+            std::collections::hash_map::Entry::Occupied(entry) => Ok(entry.into_mut()),
+            std::collections::hash_map::Entry::Vacant(entry) => {
+                let handle = image_program(gl, &data.shader.source)?;
+                let program = unsafe { inspect_program(gl, handle) };
+
+                match program {
+                    Ok(program) => Ok(entry.insert(program)),
+                    Err(error) => {
+                        unsafe { gl.delete_program(handle) };
+                        Err(error)
+                    }
+                }
+            }
+        }
+    }
+}
+
+unsafe fn inspect_program(
+    gl: &glow::Context,
+    handle: glow::NativeProgram,
+) -> Result<Program, String> {
+    let mut uniforms = HashMap::new();
+
+    unsafe {
+        for index in 0..gl.get_active_uniforms(handle) {
+            if let Some(uniform) = gl.get_active_uniform(handle, index)
+                && let Some(location) = gl.get_uniform_location(handle, &uniform.name)
+            {
+                uniforms.insert(uniform.name, (location, uniform.utype));
+            }
         }
 
-        let program = image_program(&self.gl, &data.shader.source)?;
-
-        self.programs.insert(key, program);
+        let program = Program { handle, uniforms };
+        for (name, expected) in [
+            ("k_image", glow::SAMPLER_2D),
+            ("k_resolution", glow::FLOAT_VEC2),
+            ("k_time", glow::FLOAT),
+            ("k_alpha", glow::FLOAT),
+        ] {
+            if gl.get_uniform_location(handle, name).is_some() {
+                validate_uniform_type(name, program.uniform(name)?.1, expected)?;
+            }
+        }
 
         Ok(program)
     }
 }
 
-unsafe fn validate_uniform_type(
-    gl: &glow::Context,
-    program: glow::NativeProgram,
-    name: &str,
-    expected: u32,
-) -> Result<(), String> {
-    let actual = unsafe { active_uniform_type(gl, program, name) };
-
-    match actual {
-        Err(error) => Err(error),
-        Ok(actual) if actual != expected => Err(format!(
+fn validate_uniform_type(name: &str, actual: u32, expected: u32) -> Result<(), String> {
+    if actual != expected {
+        return Err(format!(
             "Image shader uniform `{name}` has an incompatible GLSL type."
-        )),
-        Ok(_) => Ok(()),
+        ));
     }
-}
 
-unsafe fn active_uniform_type(
-    gl: &glow::Context,
-    program: glow::NativeProgram,
-    name: &str,
-) -> Result<u32, String> {
-    let count = unsafe { gl.get_active_uniforms(program) };
-
-    (0..count)
-        .find_map(|index| {
-            let uniform = unsafe { gl.get_active_uniform(program, index) }?;
-
-            (uniform.name == name).then_some(uniform.utype)
-        })
-        .ok_or_else(|| format!("Image shader uniform `{name}` is missing or inactive."))
+    Ok(())
 }
 
 unsafe fn bind_texture(
     gl: &glow::Context,
-    program: glow::NativeProgram,
-    name: &str,
+    location: Option<&glow::NativeUniformLocation>,
     unit: u32,
     texture: glow::NativeTexture,
 ) {
     unsafe {
         gl.active_texture(glow::TEXTURE0 + unit);
         gl.bind_texture(glow::TEXTURE_2D, Some(texture));
-
-        if let Some(location) = gl.get_uniform_location(program, name) {
-            gl.uniform_1_i32(Some(&location), unit as i32);
-        }
-    }
-}
-
-unsafe fn uniform_1f(gl: &glow::Context, program: glow::NativeProgram, name: &str, value: f32) {
-    if let Some(location) = unsafe { gl.get_uniform_location(program, name) } {
-        unsafe { gl.uniform_1_f32(Some(&location), value) };
-    }
-}
-
-unsafe fn uniform_2f(gl: &glow::Context, program: glow::NativeProgram, name: &str, x: f32, y: f32) {
-    if let Some(location) = unsafe { gl.get_uniform_location(program, name) } {
-        unsafe { gl.uniform_2_f32(Some(&location), x, y) };
+        gl.uniform_1_i32(location, unit as i32);
     }
 }
 
@@ -274,7 +281,7 @@ impl Drop for ImageShaders {
     fn drop(&mut self) {
         unsafe {
             for (_, program) in self.programs.drain() {
-                self.gl.delete_program(program);
+                self.gl.delete_program(program.handle);
             }
 
             if let Some(vao) = self.vao.take() {

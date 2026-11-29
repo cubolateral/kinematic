@@ -1,3 +1,5 @@
+use std::time::{Duration, Instant};
+
 use glow::HasContext;
 
 use crate::{editor::Editor, ui::Ui};
@@ -237,7 +239,9 @@ impl App {
     pub fn run_export(&mut self) -> Result<(), String> {
         self.export_only = true;
 
+        crate::renderer::profile::start();
         self.run();
+        crate::renderer::profile::finish(&self.gl);
         self.export_result
             .take()
             .unwrap_or_else(|| Err("Project could not be exported.".into()))
@@ -358,13 +362,19 @@ impl App {
         let mut events = self.sdl.event_pump().unwrap();
         let mut pending_events = Vec::new();
         let mut ui_motion = kinematic_ui::motion::Overlays::default();
+        let mut last_ui_frame = Instant::now();
 
         'running: loop {
-            live_redraw::poll(
-                self.window.id(),
-                || self.draw_ui(&mut editor, &mut ui_motion),
-                || pending_events.extend(events.poll_iter()),
-            );
+            if self.export_only {
+                pending_events.extend(events.poll_iter());
+            } else {
+                live_redraw::poll(
+                    self.window.id(),
+                    || self.draw_ui(&mut editor, &mut ui_motion),
+                    || pending_events.extend(events.poll_iter()),
+                );
+            }
+            let export_progress = editor.as_ref().map(Editor::export_progress);
 
             for mut event in pending_events.drain(..) {
                 normalize_key_event(&mut event);
@@ -374,13 +384,27 @@ impl App {
                     .unwrap();
 
                 match event {
-                    sdl3::event::Event::Quit { .. } => self.ui.request_exit(),
+                    sdl3::event::Event::Quit { .. } => {
+                        if self.export_only {
+                            self.export_result = Some(Err("Export canceled.".into()));
+                            break 'running;
+                        }
+
+                        self.ui.request_exit();
+                    }
 
                     sdl3::event::Event::Window {
                         window_id,
                         win_event: sdl3::event::WindowEvent::CloseRequested,
                         ..
-                    } if window_id == self.window.id() => self.ui.request_exit(),
+                    } if window_id == self.window.id() => {
+                        if self.export_only {
+                            self.export_result = Some(Err("Export canceled.".into()));
+                            break 'running;
+                        }
+
+                        self.ui.request_exit();
+                    }
 
                     _ => {}
                 }
@@ -464,7 +488,22 @@ impl App {
                 break 'running;
             }
 
-            self.draw_ui(&mut editor, &mut ui_motion);
+            if self.export_only {
+                if export_progress == editor.as_ref().map(Editor::export_progress) {
+                    std::thread::sleep(Duration::from_millis(1));
+                }
+
+                continue;
+            }
+
+            if !editor.as_ref().is_some_and(Editor::is_exporting)
+                || last_ui_frame.elapsed() >= Duration::from_millis(33)
+            {
+                self.draw_ui(&mut editor, &mut ui_motion);
+                last_ui_frame = Instant::now();
+            } else if export_progress == editor.as_ref().map(Editor::export_progress) {
+                std::thread::sleep(Duration::from_millis(1));
+            }
 
             if let Some(action) = self.ui.take_window_action() {
                 if action == kinematic_ui::title_bar::Action::Close {

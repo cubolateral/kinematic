@@ -701,7 +701,7 @@ pub fn remove_object(world: &SceneWorld, entity: hecs::Entity, time: f32) {
     deactivate_subtree(&world, entity, time);
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq)]
 pub(crate) struct GlobalTransform {
     pub(crate) position: Vector2,
     pub(crate) rotation: f32,

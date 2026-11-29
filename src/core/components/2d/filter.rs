@@ -3,7 +3,7 @@ use kinematic_macros::Trackable;
 use crate::core::types::{Color, Vector2};
 
 /// Image filters applied to a two-dimensional object and its subtree.
-#[derive(Clone, Trackable)]
+#[derive(Clone, Trackable, PartialEq)]
 #[trackable(name = "Filter")]
 pub struct Filter {
     /// Gaussian blur sigma in local canvas units.

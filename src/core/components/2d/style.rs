@@ -5,7 +5,7 @@ use crate::core::types::{Paint, Vector2};
 const PATH_REBASE_THRESHOLD: f32 = 32_768.0;
 
 /// Fill and stroke properties for a style entity.
-#[derive(Clone, Trackable, Debug)]
+#[derive(Clone, Trackable, Debug, PartialEq)]
 #[trackable(name = "Style")]
 pub struct Style {
     /// Paint used to fill the style.

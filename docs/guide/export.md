@@ -32,7 +32,7 @@ filename.
 
 **Save screenshot** captures an image without editor overlays. Use screenshots to
 inspect a frame and a video to review timing, continuity, and audio. The Export menu
-shows progress and provides **Cancel** while rendering.
+shows frame progress and provides **Cancel** through rendering and MP4 finalization.
 
 ## Revision and timing
 
@@ -77,6 +77,10 @@ metadata subfolder.
 `--render` requires an OpenGL 3.3 graphical session, even from the command line. On
 Linux CI, use Xvfb/Mesa and the dummy audio driver, as the documentation workflow does.
 A dummy driver cannot validate what audio sounds like.
+
+Set `KINEMATIC_EXPORT_PROFILE=1` for a `--render` run to print timing totals for scene
+evaluation, rendering, audio, frame readback, and FFmpeg. GPU timer queries report
+object shader input and image shader effect times separately. The stages overlap.
 
 ## Render the examples
 

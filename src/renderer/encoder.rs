@@ -1,7 +1,24 @@
-use crate::renderer::RenderError;
+use std::{
+    io::{self, Write},
+    sync::mpsc,
+    thread::JoinHandle,
+};
+
+use crate::renderer::{
+    RenderError,
+    profile::{self, Stage},
+};
+
+// Two recycled frames bound the queue without allocating on every readback.
+const FRAME_BUFFERS: usize = 2;
 
 pub(super) struct Encoder {
-    stdin: Option<std::process::ChildStdin>,
+    frames: Option<mpsc::Sender<Vec<u8>>>,
+    recycled: Option<mpsc::Receiver<Vec<u8>>>,
+    writer: Option<JoinHandle<io::Result<()>>>,
+    allocated_frames: usize,
+    muxing: bool,
+    finalizing: Option<std::time::Instant>,
     directory: std::path::PathBuf,
     output: std::path::PathBuf,
     audio: Option<std::io::BufWriter<std::fs::File>>,
@@ -31,7 +48,12 @@ impl Encoder {
             }
         };
         let mut encoder = Self {
-            stdin: None,
+            frames: None,
+            recycled: None,
+            writer: None,
+            allocated_frames: 0,
+            muxing: false,
+            finalizing: None,
             child: None,
             directory,
             output: output_path.to_owned(),
@@ -69,8 +91,6 @@ impl Encoder {
                 "18",
                 "-tune",
                 "animation",
-                "-movflags",
-                "+faststart",
             ])
             .arg(encoder.directory.join("video.mp4"))
             .stdin(std::process::Stdio::piped())
@@ -87,7 +107,6 @@ impl Encoder {
             ))
         })?;
 
-        encoder.stdin = Some(stdin);
         encoder.child = Some(child);
 
         std::fs::OpenOptions::new()
@@ -97,101 +116,162 @@ impl Encoder {
 
         encoder.owns_output = true;
 
+        let (frames, input) = mpsc::channel::<Vec<u8>>();
+        let (recycle, recycled) = mpsc::channel();
+        encoder.writer = Some(
+            std::thread::Builder::new()
+                .name("Video encoder".into())
+                .spawn(move || {
+                    let mut stdin = stdin;
+                    for frame in input {
+                        let started = profile::begin();
+                        let result = stdin.write_all(&frame);
+                        profile::end(Stage::Pipe, started);
+                        result?;
+                        if recycle.send(frame).is_err() {
+                            break;
+                        }
+                    }
+
+                    Ok(())
+                })?,
+        );
+        encoder.frames = Some(frames);
+        encoder.recycled = Some(recycled);
+
         Ok(encoder)
     }
 
-    pub fn write_frame(&mut self, frame: &[u8]) -> Result<(), RenderError> {
-        use std::io::Write;
+    pub fn try_frame_buffer(&mut self, size: usize) -> Result<Option<Vec<u8>>, RenderError> {
+        match self.recycled.as_ref().unwrap().try_recv() {
+            Ok(frame) => Ok(Some(frame)),
+            Err(mpsc::TryRecvError::Empty) if self.allocated_frames < FRAME_BUFFERS => {
+                self.allocated_frames += 1;
 
-        self.stdin
-            .as_mut()
-            .expect("FFmpeg standard input must remain open while encoding.")
-            .write_all(frame)?;
+                Ok(Some(vec![0; size]))
+            }
+            Err(mpsc::TryRecvError::Empty) => Ok(None),
+            Err(mpsc::TryRecvError::Disconnected) => Err(pipe_closed().into()),
+        }
+    }
+
+    pub fn write_frame(&self, frame: Vec<u8>) -> Result<(), RenderError> {
+        self.frames
+            .as_ref()
+            .unwrap()
+            .send(frame)
+            .map_err(|_| pipe_closed())?;
 
         Ok(())
     }
 
     pub fn write_audio(&mut self, samples: &[f32]) -> Result<(), RenderError> {
-        use std::io::Write;
-
         let audio = self
             .audio
             .as_mut()
             .expect("Audio file must remain open during export.");
+        let mut bytes = [0; 4096];
 
-        for sample in samples {
-            audio.write_all(&sample.to_le_bytes())?;
+        for samples in samples.chunks(bytes.len() / 4) {
+            for (destination, sample) in bytes.chunks_exact_mut(4).zip(samples) {
+                destination.copy_from_slice(&sample.to_le_bytes());
+            }
+            audio.write_all(&bytes[..samples.len() * 4])?;
         }
 
         Ok(())
     }
 
-    pub fn finish(mut self) -> Result<(), RenderError> {
-        self.stdin.take();
+    pub fn poll_finish(&mut self) -> Result<bool, RenderError> {
+        if self.frames.take().is_some() {
+            self.finalizing = profile::begin();
+        }
 
-        let status = self
-            .child
-            .take()
-            .expect("FFmpeg process must exist while encoding.")
-            .wait()?;
+        if let Some(writer) = &self.writer {
+            if !writer.is_finished() {
+                return Ok(false);
+            }
+
+            self.writer
+                .take()
+                .unwrap()
+                .join()
+                .map_err(|_| io::Error::other("Video encoder thread panicked."))??;
+
+            if let Some(mut audio) = self.audio.take() {
+                audio.flush()?;
+            }
+        }
+
+        let Some(status) = self.child.as_mut().unwrap().try_wait()? else {
+            return Ok(false);
+        };
+        self.child.take();
 
         if !status.success() {
             return Err(RenderError::FfmpegFailed(status));
         }
 
-        use std::io::Write;
+        if self.muxing {
+            self.owns_output = false;
+            profile::end(Stage::Finalize, self.finalizing.take());
 
-        if let Some(mut audio) = self.audio.take() {
-            audio.flush()?;
+            return Ok(true);
         }
 
-        let status = std::process::Command::new(crate::dependencies::executable("ffmpeg")?)
-            .arg("-y")
-            .arg("-i")
-            .arg(self.directory.join("video.mp4"))
-            .args(["-f", "f32le", "-ar", "48000", "-ac", "2", "-i"])
-            .arg(self.directory.join("audio.f32"))
-            .args([
-                "-map",
-                "0:v:0",
-                "-map",
-                "1:a:0",
-                "-c:v",
-                "copy",
-                "-c:a",
-                "aac",
-                "-b:a",
-                "192k",
-                "-movflags",
-                "+faststart",
-            ])
-            .arg(&self.output)
-            .stdin(std::process::Stdio::null())
-            .stdout(std::process::Stdio::null())
-            .stderr(if self.silent {
-                std::process::Stdio::null()
-            } else {
-                std::process::Stdio::inherit()
-            })
-            .status()?;
+        self.child = Some(
+            std::process::Command::new(crate::dependencies::executable("ffmpeg")?)
+                .arg("-y")
+                .arg("-i")
+                .arg(self.directory.join("video.mp4"))
+                .args(["-f", "f32le", "-ar", "48000", "-ac", "2", "-i"])
+                .arg(self.directory.join("audio.f32"))
+                .args([
+                    "-map",
+                    "0:v:0",
+                    "-map",
+                    "1:a:0",
+                    "-c:v",
+                    "copy",
+                    "-c:a",
+                    "aac",
+                    "-b:a",
+                    "192k",
+                    "-movflags",
+                    "+faststart",
+                ])
+                .arg(&self.output)
+                .stdin(std::process::Stdio::null())
+                .stdout(std::process::Stdio::null())
+                .stderr(if self.silent {
+                    std::process::Stdio::null()
+                } else {
+                    std::process::Stdio::inherit()
+                })
+                .spawn()?,
+        );
+        self.muxing = true;
 
-        if !status.success() {
-            return Err(RenderError::FfmpegFailed(status));
-        }
-
-        self.owns_output = false;
-
-        Ok(())
+        Ok(false)
     }
+}
+
+fn pipe_closed() -> io::Error {
+    io::Error::new(io::ErrorKind::BrokenPipe, "The FFmpeg frame pipe closed.")
 }
 
 impl Drop for Encoder {
     fn drop(&mut self) {
-        self.stdin.take();
+        self.frames.take();
+        self.recycled.take();
 
         if let Some(mut child) = self.child.take() {
             let _ = child.kill();
             let _ = child.wait();
+        }
+
+        if let Some(writer) = self.writer.take() {
+            let _ = writer.join();
         }
 
         self.audio.take();
@@ -208,6 +288,24 @@ impl Drop for Encoder {
 mod tests {
     use super::*;
     use crate::core::audio::{AudioEvents, SAMPLE_RATE, Sound, SoundEvent, limit};
+
+    #[test]
+    #[ignore = "Requires FFmpeg with libx264 and AAC."]
+    fn canceling_with_a_queued_frame_removes_the_incomplete_export() {
+        let output = std::env::temp_dir().join(format!(
+            "kinematic-canceled-encoder-{}.mp4",
+            std::process::id(),
+        ));
+        let mut encoder = Encoder::new(&output, (1920, 1080), 30, true).unwrap();
+        let directory = encoder.directory.clone();
+        let frame = encoder.try_frame_buffer(1920 * 1080 * 4).unwrap().unwrap();
+
+        encoder.write_frame(frame).unwrap();
+        drop(encoder);
+
+        assert!(!output.exists());
+        assert!(!directory.exists());
+    }
 
     #[test]
     #[ignore = "Requires FFmpeg with libx264 and AAC."]
@@ -242,12 +340,26 @@ mod tests {
 
         let expected = limit(samples);
 
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
         for (frame, chunk) in expected.chunks(3200).enumerate() {
             encoder.write_audio(chunk).unwrap();
-            encoder.write_frame(&[frame as u8; 16]).unwrap();
+            let mut buffer = loop {
+                if let Some(buffer) = encoder.try_frame_buffer(16).unwrap() {
+                    break buffer;
+                }
+
+                assert!(std::time::Instant::now() < deadline);
+                std::thread::sleep(std::time::Duration::from_millis(1));
+            };
+            buffer.fill(frame as u8);
+            encoder.write_frame(buffer).unwrap();
         }
 
-        encoder.finish().unwrap();
+        while !encoder.poll_finish().unwrap() {
+            assert!(std::time::Instant::now() < deadline);
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        }
+        drop(encoder);
 
         assert!(!directory.exists());
 

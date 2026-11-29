@@ -3,6 +3,7 @@ pub(crate) mod editor_guides;
 mod encoder;
 mod image_shaders;
 pub(crate) mod plan;
+pub(crate) mod profile;
 pub(crate) mod shader_programs;
 pub(crate) mod target;
 
@@ -13,7 +14,8 @@ use crate::renderer::encoder::Encoder;
 const READBACK_BUFFER_COUNT: usize = 2;
 
 pub enum FrameResult {
-    Continue(f32),
+    Submitted(Option<f32>),
+    Pending,
     Finished,
 }
 
@@ -22,13 +24,39 @@ struct Export {
     output_path: std::path::PathBuf,
     frame_count: u64,
     frame_index: u64,
+    readback_index: u64,
     fps: u32,
+}
+
+struct Readback {
+    buffer: glow::NativeBuffer,
+    fence: Option<glow::NativeFence>,
+}
+
+impl Readback {
+    fn clear_fence(&mut self, gl: &glow::Context) {
+        if let Some(fence) = self.fence.take() {
+            unsafe { gl.delete_sync(fence) };
+        }
+    }
+
+    fn ready(&self, gl: &glow::Context) -> Result<bool, RenderError> {
+        let fence = self.fence.expect("Queued readback must have a fence.");
+
+        match unsafe { gl.client_wait_sync(fence, glow::SYNC_FLUSH_COMMANDS_BIT, 0) } {
+            glow::ALREADY_SIGNALED | glow::CONDITION_SATISFIED => Ok(true),
+            glow::TIMEOUT_EXPIRED => Ok(false),
+            _ => Err(RenderError::Graphics(
+                "OpenGL frame readback wait failed.".into(),
+            )),
+        }
+    }
 }
 
 pub struct Renderer {
     output_directory: std::path::PathBuf,
     export: Option<Export>,
-    readback_buffers: Option<[glow::NativeBuffer; READBACK_BUFFER_COUNT]>,
+    readback_buffers: Option<(usize, [Readback; READBACK_BUFFER_COUNT])>,
     message: Option<String>,
     frame_size: usize,
     progress: f32,
@@ -110,13 +138,16 @@ impl Renderer {
     }
 
     pub(crate) fn audio_range(&self) -> Option<(u64, u64)> {
-        self.export.as_ref().map(|export| {
-            let rate = u64::from(crate::core::audio::SAMPLE_RATE);
-            let fps = u64::from(export.fps);
-            let sample = |frame| (frame * rate + fps / 2) / fps;
+        self.export
+            .as_ref()
+            .filter(|export| export.frame_index < export.frame_count)
+            .map(|export| {
+                let rate = u64::from(crate::core::audio::SAMPLE_RATE);
+                let fps = u64::from(export.fps);
+                let sample = |frame| (frame * rate + fps / 2) / fps;
 
-            (sample(export.frame_index), sample(export.frame_index + 1))
-        })
+                (sample(export.frame_index), sample(export.frame_index + 1))
+            })
     }
 
     pub(crate) fn write_audio(&mut self, samples: &[f32]) -> Result<(), RenderError> {
@@ -139,54 +170,54 @@ impl Renderer {
             .export
             .as_mut()
             .expect("An export must be active while processing a frame.");
-        let frame_index = export.frame_index;
-        let buffers = self
+        let (_, buffers) = self
             .readback_buffers
-            .as_ref()
+            .as_mut()
             .expect("Readback buffers must exist while processing a frame.");
 
-        enqueue_readback(gl, framebuffer, resolution, buffers, frame_index);
-
-        if frame_index > 0 {
-            write_readback(
-                gl,
-                buffers,
-                self.frame_size,
-                frame_index - 1,
-                &mut export.encoder,
-            )?;
+        if export.frame_index == 0 {
+            for readback in buffers.iter_mut() {
+                readback.clear_fence(gl);
+            }
+        } else if export.readback_index < export.frame_index {
+            let readback = &mut buffers[export.readback_index as usize % READBACK_BUFFER_COUNT];
+            if readback.ready(gl)?
+                && let Some(mut frame) = export.encoder.try_frame_buffer(self.frame_size)?
+            {
+                read_frame(gl, readback.buffer, &mut frame)?;
+                export.encoder.write_frame(frame)?;
+                readback.clear_fence(gl);
+                export.readback_index += 1;
+            }
         }
-
-        export.frame_index += 1;
-
-        self.progress = export.frame_index as f32 / export.frame_count as f32;
 
         if export.frame_index < export.frame_count {
-            let next_time = frame_time(export.frame_index, export.fps);
+            if export.frame_index - export.readback_index == READBACK_BUFFER_COUNT as u64 {
+                return Ok(FrameResult::Pending);
+            }
 
-            return Ok(FrameResult::Continue(next_time));
+            let readback = &mut buffers[export.frame_index as usize % READBACK_BUFFER_COUNT];
+            readback.fence = Some(enqueue_readback(
+                gl,
+                framebuffer,
+                resolution,
+                readback.buffer,
+            )?);
+
+            export.frame_index += 1;
+            self.progress = export.frame_index as f32 / export.frame_count as f32;
+
+            return Ok(FrameResult::Submitted(
+                (export.frame_index < export.frame_count)
+                    .then(|| frame_time(export.frame_index, export.fps)),
+            ));
         }
 
-        write_readback(
-            gl,
-            buffers,
-            self.frame_size,
-            frame_index,
-            &mut export.encoder,
-        )?;
-
-        let export = self
-            .export
-            .take()
-            .expect("An export must remain active until encoding finishes.");
-        let output_path = export.output_path;
-
-        if let Err(error) = export.encoder.finish() {
-            let _ = remove_output_file(&output_path);
-
-            return Err(error);
+        if export.readback_index < export.frame_count || !export.encoder.poll_finish()? {
+            return Ok(FrameResult::Pending);
         }
 
+        let output_path = self.export.take().unwrap().output_path;
         self.message = Some(format!("Export completed: {}.", output_path.display()));
         self.succeeded = true;
 
@@ -213,13 +244,17 @@ impl Renderer {
 
     pub fn shutdown(&mut self, gl: &glow::Context) {
         let _ = self.discard_export();
+        self.release_readback_buffers(gl);
+    }
 
-        if let Some(buffers) = self.readback_buffers.take() {
+    fn release_readback_buffers(&mut self, gl: &glow::Context) {
+        if let Some((_, buffers)) = self.readback_buffers.take() {
             unsafe {
                 gl.bind_buffer(glow::PIXEL_PACK_BUFFER, None);
 
-                for buffer in buffers {
-                    gl.delete_buffer(buffer);
+                for mut readback in buffers {
+                    readback.clear_fence(gl);
+                    gl.delete_buffer(readback.buffer);
                 }
             }
         }
@@ -250,14 +285,20 @@ impl Renderer {
             output_path,
             frame_count,
             frame_index: 0,
+            readback_index: 0,
             fps,
         })
     }
 
     fn ensure_readback_buffers(&mut self, gl: &glow::Context) -> Result<(), RenderError> {
-        if self.readback_buffers.is_some() {
+        if self
+            .readback_buffers
+            .as_ref()
+            .is_some_and(|(size, _)| *size == self.frame_size)
+        {
             return Ok(());
         }
+        self.release_readback_buffers(gl);
 
         let buffer_size = i32::try_from(self.frame_size).map_err(|_| {
             RenderError::InvalidProject("Project frame size is too large for OpenGL.".to_owned())
@@ -268,7 +309,7 @@ impl Renderer {
             Err(error) => {
                 unsafe {
                     gl.bind_buffer(glow::PIXEL_PACK_BUFFER, None);
-                    gl.delete_buffer(first);
+                    gl.delete_buffer(first.buffer);
                 }
 
                 return Err(error);
@@ -280,7 +321,7 @@ impl Renderer {
             gl.pixel_store_i32(glow::PACK_ALIGNMENT, 1);
         }
 
-        self.readback_buffers = Some([first, second]);
+        self.readback_buffers = Some((self.frame_size, [first, second]));
 
         Ok(())
     }
@@ -508,45 +549,44 @@ fn enqueue_readback(
     gl: &glow::Context,
     framebuffer: glow::NativeFramebuffer,
     resolution: (u32, u32),
-    buffers: &[glow::NativeBuffer; READBACK_BUFFER_COUNT],
-    frame_index: u64,
-) {
-    let buffer = buffers[(frame_index % READBACK_BUFFER_COUNT as u64) as usize];
-
+    buffer: glow::NativeBuffer,
+) -> Result<glow::NativeFence, RenderError> {
     unsafe {
         gl.bind_framebuffer(glow::READ_FRAMEBUFFER, Some(framebuffer));
         gl.read_buffer(glow::COLOR_ATTACHMENT0);
         gl.bind_buffer(glow::PIXEL_PACK_BUFFER, Some(buffer));
-        gl.read_pixels(
-            0,
-            0,
-            resolution.0 as i32,
-            resolution.1 as i32,
-            glow::RGBA,
-            glow::UNSIGNED_BYTE,
-            glow::PixelPackData::BufferOffset(0),
-        );
+        profile::gpu(gl, profile::Stage::ReadbackGpu, || {
+            gl.read_pixels(
+                0,
+                0,
+                resolution.0 as i32,
+                resolution.1 as i32,
+                glow::RGBA,
+                glow::UNSIGNED_BYTE,
+                glow::PixelPackData::BufferOffset(0),
+            );
+        });
         gl.bind_buffer(glow::PIXEL_PACK_BUFFER, None);
         gl.bind_framebuffer(glow::READ_FRAMEBUFFER, None);
+        gl.fence_sync(glow::SYNC_GPU_COMMANDS_COMPLETE, 0)
+            .map_err(|error| {
+                RenderError::Graphics(format!("OpenGL readback fence creation failed: {error}."))
+            })
     }
 }
 
-fn write_readback(
+fn read_frame(
     gl: &glow::Context,
-    buffers: &[glow::NativeBuffer; READBACK_BUFFER_COUNT],
-    frame_size: usize,
-    frame_index: u64,
-    encoder: &mut Encoder,
+    buffer: glow::NativeBuffer,
+    frame: &mut [u8],
 ) -> Result<(), RenderError> {
-    let buffer = buffers[(frame_index % READBACK_BUFFER_COUNT as u64) as usize];
-
     unsafe {
         gl.bind_buffer(glow::PIXEL_PACK_BUFFER, Some(buffer));
 
         let pointer = gl.map_buffer_range(
             glow::PIXEL_PACK_BUFFER,
             0,
-            frame_size as i32,
+            frame.len() as i32,
             glow::MAP_READ_BIT,
         );
 
@@ -558,20 +598,16 @@ fn write_readback(
             ));
         }
 
-        let frame = std::slice::from_raw_parts(pointer, frame_size);
-        let write_result = encoder.write_frame(frame);
+        frame.copy_from_slice(std::slice::from_raw_parts(pointer, frame.len()));
 
         gl.unmap_buffer(glow::PIXEL_PACK_BUFFER);
         gl.bind_buffer(glow::PIXEL_PACK_BUFFER, None);
-
-        write_result
     }
+
+    Ok(())
 }
 
-fn create_readback_buffer(
-    gl: &glow::Context,
-    buffer_size: i32,
-) -> Result<glow::NativeBuffer, RenderError> {
+fn create_readback_buffer(gl: &glow::Context, buffer_size: i32) -> Result<Readback, RenderError> {
     let buffer = unsafe { gl.create_buffer() }.map_err(|error| {
         RenderError::Graphics(format!("OpenGL readback buffer creation failed: {error}."))
     })?;
@@ -581,7 +617,10 @@ fn create_readback_buffer(
         gl.buffer_data_size(glow::PIXEL_PACK_BUFFER, buffer_size, glow::STREAM_READ);
     }
 
-    Ok(buffer)
+    Ok(Readback {
+        buffer,
+        fence: None,
+    })
 }
 
 #[cfg(test)]

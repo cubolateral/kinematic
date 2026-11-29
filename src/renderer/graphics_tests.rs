@@ -414,15 +414,49 @@ fn graphics_canvas_projection_alpha_orientation() {
     assert!(renderer.object_targets.contains_key(&group_key));
 
     renderer.frame += 601;
-    renderer
-        .render(&default_image_scene, &mut output, &mut skia, 1.0)
-        .unwrap();
+    for _ in 0..renderer.object_targets.len() {
+        renderer
+            .render(&default_image_scene, &mut output, &mut skia, 1.0)
+            .unwrap();
+    }
     assert!(!renderer.object_targets.contains_key(&group_key));
 
     renderer
         .render(&shader_scene, &mut output, &mut skia, 1.0)
         .unwrap();
     assert_pixel(&read(&gl, &output), 32, 32, [0, 128, 64, 255]);
+
+    let mut panel_scene = Scene::new_with_resolution((64, 64));
+    let shader_panel = panel()
+        .size(vec2(24.0, 24.0))
+        .fill(Color::BLUE)
+        .shader(&group_shader)
+        .uniform("gain", 1.0)
+        .build(&mut panel_scene);
+
+    panel_scene.world_2d().add(&shader_panel);
+    panel_scene.update(0.0);
+    renderer
+        .render(&panel_scene, &mut output, &mut skia, 1.0)
+        .unwrap();
+
+    let key = (panel_scene.render_key().0, shader_panel.entity());
+    assert!(renderer.object_targets[&key].source.is_some());
+    assert_pixel(&read(&gl, &output), 32, 32, [255, 0, 0, 255]);
+
+    shader_panel.set_uniform("gain", 0.5_f32);
+    renderer
+        .render(&panel_scene, &mut output, &mut skia, 1.0)
+        .unwrap();
+
+    assert_pixel(&read(&gl, &output), 32, 32, [128, 0, 0, 255]);
+
+    shader_panel.fill(Color::RED).immediate();
+    renderer
+        .render(&panel_scene, &mut output, &mut skia, 1.0)
+        .unwrap();
+
+    assert_pixel(&read(&gl, &output), 32, 32, [0, 0, 0, 255]);
 
     let inherited_mesh_shader = MeshShader::fragment(
         "in vec3 k_world_position;\n\
@@ -584,7 +618,7 @@ fn graphics_canvas_projection_alpha_orientation() {
                 .unwrap();
 
             renderer
-                .render_targets(&filter_scene, &plan.order, &plan.sources, &mut skia, 1.0)
+                .render_targets(&filter_scene, &plan.order, &plan, &mut skia, 1.0)
                 .unwrap();
             renderer
                 .rendered_target(output_canvas)
@@ -680,17 +714,22 @@ fn verify_export(gl: &glow::Context, target: &Target, preview: &[u8]) {
         output_path: path.clone(),
         frame_count: 1,
         frame_index: 0,
+        readback_index: 0,
         fps: 30,
     });
 
     exporter.write_audio(&vec![0.0; 3200]).unwrap();
 
-    assert!(matches!(
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    while !matches!(
         exporter
             .process_frame(gl, target.framebuffer(), target.size)
             .unwrap(),
         FrameResult::Finished
-    ));
+    ) {
+        assert!(std::time::Instant::now() < deadline);
+        std::thread::sleep(std::time::Duration::from_millis(1));
+    }
 
     exporter.shutdown(gl);
 

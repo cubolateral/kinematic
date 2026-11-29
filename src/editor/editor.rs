@@ -1,3 +1,4 @@
+use crate::renderer::profile::{self, Stage};
 #[path = "audio.rs"]
 mod audio;
 #[path = "navigation_3d.rs"]
@@ -1000,6 +1001,12 @@ impl Editor {
             return;
         }
 
+        if self.is_exporting && self.renderer.audio_range().is_none() {
+            self.process_export_frame(gl);
+
+            return;
+        }
+
         self.smooth_editor_navigation(self.window_timer.delta_time());
 
         let scene = &self.scenes[self.active_scene].scene;
@@ -1043,6 +1050,7 @@ impl Editor {
             self.render_error = None;
             self.rendered = Some(key);
             self.rendered_scale = scale;
+            profile::elapsed(Stage::Render, started);
             self.performance.render_ms = started.elapsed().as_secs_f32() * 1000.0;
 
             crate::renderer::target::reset_gl(gl, window_size);
@@ -1970,11 +1978,7 @@ impl Editor {
         crate::core::audio::limit(samples)
     }
 
-    fn export_audio(&mut self) -> Result<(), String> {
-        let Some((start, end)) = self.renderer.audio_range() else {
-            return Ok(());
-        };
-
+    fn export_audio(&mut self, start: u64, end: u64) -> Result<(), String> {
         for (index, scene) in self.scenes.iter().enumerate() {
             if self.focused_scene.is_some_and(|focused| focused != index) {
                 continue;
@@ -1990,13 +1994,17 @@ impl Editor {
             let duration = scene.end - scene.start;
 
             if local_end > 0.0 && local_start < duration as f64 {
-                scene
-                    .scene
-                    .evaluate(local_end.min(duration as f64) as f32)?;
+                let time = local_end.min(duration as f64) as f32;
+                let evaluation = (scene.scene.render_key().0, time);
+                if self.evaluated != Some(evaluation) {
+                    scene.scene.evaluate(time)?;
+
+                    if index == self.active_scene {
+                        self.evaluated = Some(evaluation);
+                    }
+                }
             }
         }
-
-        self.evaluated = None;
 
         self.renderer
             .write_audio(&self.mix_audio(start, end))
@@ -2122,24 +2130,33 @@ impl Editor {
     }
 
     fn process_export_frame(&mut self, gl: &glow::Context) {
-        if let Err(error) = self.export_audio() {
-            self.renderer
-                .fail(&crate::renderer::RenderError::InvalidProject(error));
-
-            self.pending_export_time = None;
-            self.is_exporting = false;
-
-            return;
-        }
-
+        let audio_range = self.renderer.audio_range();
+        let started = profile::begin();
         let result = self.renderer.process_frame(
             gl,
             self.preview.framebuffer(),
             self.project.settings.resolution,
         );
 
+        profile::end(Stage::Readback, started);
+
         match result {
-            Ok(FrameResult::Continue(time)) => self.pending_export_time = Some(time),
+            Ok(FrameResult::Submitted(next_time)) => {
+                let (start, end) = audio_range.expect("A submitted frame has an audio interval.");
+                let started = profile::begin();
+                let result = self.export_audio(start, end);
+                profile::end(Stage::Audio, started);
+
+                if let Err(error) = result {
+                    self.renderer
+                        .fail(&crate::renderer::RenderError::InvalidProject(error));
+                    self.pending_export_time = None;
+                    self.is_exporting = false;
+                } else {
+                    self.pending_export_time = next_time;
+                }
+            }
+            Ok(FrameResult::Pending) => {}
             Ok(FrameResult::Finished) => {
                 self.pending_export_time = None;
                 self.is_exporting = false;
@@ -2360,18 +2377,19 @@ impl Editor {
                 return;
             }
 
-            if let SceneInstance::Lua(scene) = &scene.scene {
-                if let Some(documents) = &mut self.documents {
-                    documents.console.extend(scene.console());
-                    documents
-                        .console
-                        .drain(..documents.console.len().saturating_sub(500));
-                }
-            }
-
             self.render_error = None;
+            profile::elapsed(Stage::Evaluation, started);
             self.performance.update_ms = started.elapsed().as_secs_f32() * 1000.0;
             self.evaluated = Some((identity, local_time));
+        }
+
+        if let SceneInstance::Lua(scene) = &scene.scene {
+            if let Some(documents) = &mut self.documents {
+                documents.console.extend(scene.console());
+                documents
+                    .console
+                    .drain(..documents.console.len().saturating_sub(500));
+            }
         }
     }
 

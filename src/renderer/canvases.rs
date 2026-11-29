@@ -1,6 +1,7 @@
 use super::{
     image_shaders::ImageShaders,
-    plan::{PlanCache, active_subtree, canvas_plan_for, visible_subtree_3d},
+    plan::{PlanCache, RenderPlan, canvas_plan_for, visible_subtree_3d},
+    profile::{self, Stage},
     target::{Target, reset_gl},
 };
 use crate::core::{
@@ -11,10 +12,10 @@ use crate::core::{
     },
     objects::{
         AmbientLight3D, CanvasDimension, CanvasSettings, CanvasTexture, DirectionalLightKind,
-        ImageShaderData, ImageShaderImage, Light3D, LightAttenuation, PointLightKind,
-        SpotLightCone, SpotLightKind, draw_canvas2d_with_shader_images, draw_image_shader_source,
-        effective_mesh_shader, global_matrix3d, global_rotation3d, global_transform,
-        image_shader_bounds, object_follows_camera,
+        ImageShaderData, ImageShaderImage, Light3D, LightAttenuation, PanelShaderSource,
+        PointLightKind, SpotLightCone, SpotLightKind, draw_canvas2d_with_shader_images,
+        draw_image_shader_source, effective_mesh_shader, global_matrix3d, global_rotation3d,
+        global_transform, image_shader_bounds, object_follows_camera,
     },
 };
 use crate::renderer::editor_guides::{EditorGuideRenderer, EditorGuides3D};
@@ -23,6 +24,12 @@ use std::{
     collections::{HashMap, HashSet},
     rc::Rc,
 };
+
+struct ObjectTargets {
+    input: Target,
+    output: Target,
+    source: Option<(PanelShaderSource, skia_safe::Rect)>,
+}
 
 pub(crate) struct Canvases {
     pub(crate) geometry_uploads: u64,
@@ -37,7 +44,7 @@ pub(crate) struct Canvases {
     shader_images: HashMap<hecs::Entity, ImageShaderImage>,
     shader_targets: HashMap<CanvasTexture, Target>,
     shader_outputs: HashSet<CanvasTexture>,
-    object_targets: HashMap<(u64, hecs::Entity), (Target, Target)>,
+    object_targets: HashMap<(u64, hecs::Entity), ObjectTargets>,
     image_shaders: ImageShaders,
     used_geometries: HashSet<GeometryKey>,
     frame: u64,
@@ -92,7 +99,7 @@ impl Canvases {
         let object_bytes: u64 = self
             .object_targets
             .values()
-            .map(|(target, _)| u64::from(target.size.0) * u64::from(target.size.1) * 8)
+            .map(|targets| u64::from(targets.input.size.0) * u64::from(targets.input.size.1) * 8)
             .sum();
         evict_oldest(
             &mut self.object_targets,
@@ -111,7 +118,7 @@ impl Canvases {
         self.begin_pass();
         let plan = canvas_plan_for(scene, scene.view_texture().entity)?;
 
-        self.render_targets(scene, &plan.order, &plan.sources, skia, 1.0)?;
+        self.render_targets(scene, &plan.order, &plan, skia, 1.0)?;
 
         scene.check_runtime()
     }
@@ -124,13 +131,9 @@ impl Canvases {
         scale: f32,
     ) -> Result<(), String> {
         self.begin_pass();
-        let (order, sources) = {
-            let plan = self.plans.get(scene, self.frame)?;
+        let plan = self.plans.get(scene, self.frame)?;
 
-            (plan.order.clone(), plan.sources.clone())
-        };
-
-        self.render_targets(scene, &order, &sources, skia, scale)?;
+        self.render_targets(scene, &plan.order, &plan, skia, scale)?;
 
         scene.check_runtime()?;
 
@@ -167,7 +170,7 @@ impl Canvases {
 
         let output = scene.view_texture();
 
-        if order.contains(&output.entity) {
+        if plan.order.contains(&output.entity) {
             self.rendered_target(output)
                 .ok_or("Output canvas is unavailable.")?
                 .present_to(final_target);
@@ -202,7 +205,7 @@ impl Canvases {
             .filter(|candidate| *candidate != entity)
             .collect::<Vec<_>>();
 
-        self.render_targets(scene, &dependencies, &plan.sources, skia, scale)?;
+        self.render_targets(scene, &dependencies, &plan, skia, scale)?;
 
         for key in &self.used_geometries {
             self.geometry_usage.insert(*key, self.frame);
@@ -233,7 +236,15 @@ impl Canvases {
             .unwrap()
             .0;
 
-        self.prepare_object_shaders(scene_id, scene.time(), &world, entity, skia, scale)?;
+        self.prepare_object_shaders(
+            scene_id,
+            scene.time(),
+            &world,
+            entity,
+            &plan.shaders[&entity],
+            skia,
+            scale,
+        )?;
 
         let target_size = target.size;
 
@@ -305,7 +316,7 @@ impl Canvases {
             .filter(|candidate| *candidate != entity)
             .collect::<Vec<_>>();
 
-        self.render_targets(scene, &dependencies, &plan.sources, skia, scale)?;
+        self.render_targets(scene, &dependencies, &plan, skia, scale)?;
 
         let world = scene.world();
         let settings = world
@@ -443,7 +454,7 @@ impl Canvases {
         &mut self,
         scene: &Scene,
         order: &[hecs::Entity],
-        sources: &HashMap<hecs::Entity, Vec<CanvasTexture>>,
+        plan: &RenderPlan,
         skia: &mut skia_safe::gpu::DirectContext,
         scale: f32,
     ) -> Result<(), String> {
@@ -487,7 +498,7 @@ impl Canvases {
                 CanvasDimension::Two => {
                     self.images.clear();
 
-                    for source in &sources[entity] {
+                    for source in &plan.sources[entity] {
                         let image = self
                             .rendered_target(*source)
                             .ok_or("Projection source texture is unavailable.")?
@@ -501,6 +512,7 @@ impl Canvases {
                         scene.time(),
                         &world,
                         *entity,
+                        &plan.shaders[entity],
                         skia,
                         scale,
                     )?;
@@ -655,17 +667,21 @@ impl Canvases {
         time: f32,
         world: &hecs::World,
         canvas: hecs::Entity,
+        entities: &[hecs::Entity],
         skia: &mut skia_safe::gpu::DirectContext,
         quality_scale: f32,
     ) -> Result<(), String> {
         self.shader_images.clear();
 
+        if entities.is_empty() {
+            return Ok(());
+        }
+
         let camera_zoom = world
             .get::<&Camera2D>(canvas)
             .map_or(1.0, |camera| camera.camera_zoom);
-        let entities = active_subtree(world, canvas);
 
-        for entity in entities.into_iter().rev() {
+        for &entity in entities.iter().rev() {
             let Ok(data) = world.get::<&ImageShaderData>(entity) else {
                 continue;
             };
@@ -692,14 +708,15 @@ impl Canvases {
             if self
                 .object_targets
                 .get(&key)
-                .is_none_or(|targets| targets.0.size != size)
+                .is_none_or(|targets| targets.input.size != size)
             {
                 self.object_targets.insert(
                     key,
-                    (
-                        Target::new(size, false, skia, &self.gl)?,
-                        Target::new(size, false, skia, &self.gl)?,
-                    ),
+                    ObjectTargets {
+                        input: Target::new(size, false, skia, &self.gl)?,
+                        output: Target::new(size, false, skia, &self.gl)?,
+                        source: None,
+                    },
                 );
             }
 
@@ -717,27 +734,45 @@ impl Canvases {
             let alpha = draw.opacity.clamp(0.0, 1.0);
             let targets = self.object_targets.get_mut(&key).unwrap();
 
-            targets.0.draw_skia(skia, |surface| {
-                let saved = surface.save();
+            let source =
+                PanelShaderSource::describe(world, entity, &draw).map(|source| (source, bounds));
 
-                surface.clear(skia_safe::colors::TRANSPARENT);
-                surface.scale((
-                    size.0 as f32 / bounds.width(),
-                    size.1 as f32 / bounds.height(),
-                ));
-                surface.translate((-bounds.left, -bounds.top));
+            if source.is_none() || source != targets.source {
+                profile::gpu(&self.gl, Stage::ShaderSource, || {
+                    targets.input.draw_skia(skia, |surface| {
+                        let saved = surface.save();
 
-                draw_image_shader_source(world, entity, surface, &self.images, &self.shader_images);
+                        surface.clear(skia_safe::colors::TRANSPARENT);
+                        surface.scale((
+                            size.0 as f32 / bounds.width(),
+                            size.1 as f32 / bounds.height(),
+                        ));
+                        surface.translate((-bounds.left, -bounds.top));
 
-                surface.restore_to_count(saved);
-            });
+                        draw_image_shader_source(
+                            world,
+                            entity,
+                            surface,
+                            &self.images,
+                            &self.shader_images,
+                        );
 
-            self.image_shaders
-                .apply(&targets.0, &targets.1, &data, time, alpha, |texture| {
-                    textures.get(&texture).copied()
-                })?;
+                        surface.restore_to_count(saved);
+                    })
+                });
+                targets.source = source;
+            }
 
-            let image = targets.1.image(skia)?;
+            self.image_shaders.apply(
+                &targets.input,
+                &targets.output,
+                &data,
+                time,
+                alpha,
+                |texture| textures.get(&texture).copied(),
+            )?;
+
+            let image = targets.output.image(skia)?;
 
             self.shader_images
                 .insert(entity, ImageShaderImage { image, bounds });

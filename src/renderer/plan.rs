@@ -3,7 +3,7 @@ use crate::core::{
     components::{Draw3D, TreeNode},
     objects::{CanvasSettings, ImageShaderData, ProjectionSource, validate_canvas},
 };
-use std::collections::HashMap;
+use std::{collections::HashMap, rc::Rc};
 
 /// Orders canvas dependencies independently of their rendering backend.
 pub(crate) fn order_dependencies(
@@ -187,9 +187,11 @@ pub(crate) fn canvas_plan_for(scene: &Scene, output: hecs::Entity) -> Result<Ren
 
     let order = order_dependencies(&reachable)?;
     let mut sources = HashMap::new();
+    let mut shaders = HashMap::new();
 
     for entity in &order {
         let mut textures = Vec::new();
+        let mut shader_entities = Vec::new();
 
         for child in active_subtree(&world, *entity) {
             if let Some(source) = world
@@ -202,6 +204,8 @@ pub(crate) fn canvas_plan_for(scene: &Scene, output: hecs::Entity) -> Result<Ren
             }
 
             if let Ok(shader) = world.get::<&ImageShaderData>(child) {
+                shader_entities.push(child);
+
                 for source in shader.textures.values() {
                     if !textures.contains(source) {
                         textures.push(*source);
@@ -211,9 +215,14 @@ pub(crate) fn canvas_plan_for(scene: &Scene, output: hecs::Entity) -> Result<Ren
         }
 
         sources.insert(*entity, textures);
+        shaders.insert(*entity, shader_entities);
     }
 
-    Ok(RenderPlan { order, sources })
+    Ok(RenderPlan {
+        order,
+        sources,
+        shaders,
+    })
 }
 
 #[derive(Default)]
@@ -225,16 +234,17 @@ struct CachedPlan {
     revision: u64,
     output: hecs::Entity,
     last_used: u64,
-    plan: RenderPlan,
+    plan: Rc<RenderPlan>,
 }
 
 pub(crate) struct RenderPlan {
     pub order: Vec<hecs::Entity>,
     pub sources: HashMap<hecs::Entity, Vec<crate::core::objects::CanvasTexture>>,
+    pub shaders: HashMap<hecs::Entity, Vec<hecs::Entity>>,
 }
 
 impl PlanCache {
-    pub fn get(&mut self, scene: &Scene, frame: u64) -> Result<&RenderPlan, String> {
+    pub fn get(&mut self, scene: &Scene, frame: u64) -> Result<Rc<RenderPlan>, String> {
         let identity = scene.render_key().0;
         let revision = scene.plan_revision();
         let output = scene.view_texture().entity;
@@ -252,7 +262,7 @@ impl PlanCache {
                     revision,
                     output,
                     last_used: frame,
-                    plan,
+                    plan: Rc::new(plan),
                 },
             );
         }
@@ -273,7 +283,7 @@ impl PlanCache {
 
         entry.last_used = frame;
 
-        Ok(&entry.plan)
+        Ok(Rc::clone(&entry.plan))
     }
 }
 

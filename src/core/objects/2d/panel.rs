@@ -5,7 +5,7 @@ use crate::core::{
     types::{Quad, Vector2, vec2},
 };
 
-#[derive(Clone, Trackable)]
+#[derive(Clone, Trackable, PartialEq)]
 #[trackable(name = "Panel Shape")]
 /// Geometry of a rectangular object.
 pub struct PanelShape {
@@ -69,14 +69,7 @@ impl Default for Panel {
             style: Default::default(),
             transform: Default::default(),
             draw: Draw2D {
-                on_draw: |world, entity, canvas, opacity| {
-                    let shape = world.get::<&PanelShape>(entity).unwrap();
-                    let style = world.get::<&Style>(entity).unwrap();
-                    let transform = world.get::<&Transform2D>(entity).unwrap();
-                    let path = rect_path(&shape);
-
-                    draw_styled_path(&path, &style, transform.scale, opacity, canvas);
-                },
+                on_draw: draw_panel,
                 box_size: |world, entity| world.get::<&PanelShape>(entity).unwrap().size,
                 visual_bounds: |world, entity| {
                     let shape = world.get::<&PanelShape>(entity).unwrap();
@@ -89,6 +82,53 @@ impl Default for Panel {
             },
             filter: Default::default(),
         }
+    }
+}
+
+fn draw_panel(world: &hecs::World, entity: hecs::Entity, canvas: &skia_safe::Canvas, opacity: f32) {
+    let shape = world.get::<&PanelShape>(entity).unwrap();
+    let style = world.get::<&Style>(entity).unwrap();
+    let transform = world.get::<&Transform2D>(entity).unwrap();
+    let path = rect_path(&shape);
+
+    draw_styled_path(&path, &style, transform.scale, opacity, canvas);
+}
+
+#[derive(PartialEq)]
+pub(crate) struct PanelShaderSource {
+    shape: PanelShape,
+    style: Style,
+    filter: Filter,
+    transform: crate::core::objects::GlobalTransform,
+    opacity: f32,
+}
+
+impl PanelShaderSource {
+    pub(crate) fn describe(
+        world: &hecs::World,
+        entity: hecs::Entity,
+        draw: &Draw2D,
+    ) -> Option<Self> {
+        use crate::core::{
+            components::Simulation,
+            objects::{ProjectionSource, child_iter, local_transform},
+        };
+
+        if !std::ptr::fn_addr_eq(draw.on_draw, draw_panel as fn(_, _, _, _))
+            || child_iter(world, entity).next().is_some()
+            || world.get::<&ProjectionSource>(entity).is_ok()
+            || world.get::<&Simulation>(entity).is_ok()
+        {
+            return None;
+        }
+
+        Some(Self {
+            shape: (*world.get::<&PanelShape>(entity).ok()?).clone(),
+            style: (*world.get::<&Style>(entity).ok()?).clone(),
+            filter: (*world.get::<&Filter>(entity).ok()?).clone(),
+            transform: local_transform(world, entity),
+            opacity: draw.opacity,
+        })
     }
 }
 
