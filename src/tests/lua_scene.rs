@@ -2382,3 +2382,37 @@ end
         assert_eq!(solid, expected, "Paint at {time} seconds.");
     }
 }
+
+#[test]
+fn lua_opaque_drawing_skips_bounds_without_a_compositing_layer() {
+    use crate::core::components::Draw2D;
+
+    let scene = load(
+        r#"
+return function()
+    local white = k.color("white")
+    local drawing = k.object_2d("Opaque drawing", {
+        on_bounds = function() return k.rect(0, 0, 4, 4) end,
+        on_draw = function(_, ctx) ctx:rect(0, 0, 4, 4, white) end,
+    })
+    k.world_2d():add(drawing {id = "opaque"})
+end
+"#,
+    );
+    let entity = scene.entity("opaque").unwrap();
+    scene
+        .scene()
+        .world()
+        .get::<&mut Draw2D>(entity)
+        .unwrap()
+        .visual_bounds = |_, _| panic!("Unexpected bounds callback.");
+    let mut surface = skia_safe::surfaces::raster_n32_premul((8, 8)).unwrap();
+
+    scene.scene().draw(surface.canvas());
+
+    scene.scene().check_runtime().unwrap();
+    assert_eq!(
+        surface.peek_pixels().unwrap().get_color((2, 2)),
+        skia_safe::Color::WHITE
+    );
+}

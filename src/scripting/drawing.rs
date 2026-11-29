@@ -14,7 +14,8 @@ use crate::core::{
 use mlua::{Lua, Result, Table, UserData, UserDataMethods, Value};
 use std::{
     cell::{Cell, RefCell},
-    collections::BTreeMap,
+    collections::HashMap,
+    hash::{DefaultHasher, Hash, Hasher},
     rc::Rc,
     sync::{
         Arc, Weak,
@@ -54,20 +55,38 @@ impl UserData for Matrix {
     }
 }
 #[derive(Clone)]
-pub(super) struct PathHandle(pub skia_safe::PathBuilder);
+struct PathHandle {
+    builder: skia_safe::PathBuilder,
+    snapshot: std::cell::OnceCell<skia_safe::Path>,
+}
+
+impl PathHandle {
+    fn snapshot(&self) -> skia_safe::Path {
+        self.snapshot
+            .get_or_init(|| self.builder.snapshot())
+            .clone()
+    }
+
+    fn builder_mut(&mut self) -> &mut skia_safe::PathBuilder {
+        self.snapshot.take();
+
+        &mut self.builder
+    }
+}
+
 impl UserData for PathHandle {
     fn add_methods<M: UserDataMethods<Self>>(m: &mut M) {
         m.add_method_mut("move_to", |_, this, (x, y): (f32, f32)| {
             finite(&[x, y])?;
 
-            this.0.move_to((x, y));
+            this.builder_mut().move_to((x, y));
 
             Ok(())
         });
         m.add_method_mut("line_to", |_, this, (x, y): (f32, f32)| {
             finite(&[x, y])?;
 
-            this.0.line_to((x, y));
+            this.builder_mut().line_to((x, y));
 
             Ok(())
         });
@@ -76,7 +95,7 @@ impl UserData for PathHandle {
             |_, this, (x1, y1, x2, y2): (f32, f32, f32, f32)| {
                 finite(&[x1, y1, x2, y2])?;
 
-                this.0.quad_to((x1, y1), (x2, y2));
+                this.builder_mut().quad_to((x1, y1), (x2, y2));
 
                 Ok(())
             },
@@ -86,13 +105,13 @@ impl UserData for PathHandle {
             |_, this, (x1, y1, x2, y2, x3, y3): (f32, f32, f32, f32, f32, f32)| {
                 finite(&[x1, y1, x2, y2, x3, y3])?;
 
-                this.0.cubic_to((x1, y1), (x2, y2), (x3, y3));
+                this.builder_mut().cubic_to((x1, y1), (x2, y2), (x3, y3));
 
                 Ok(())
             },
         );
         m.add_method_mut("close", |_, this, ()| {
-            this.0.close();
+            this.builder_mut().close();
 
             Ok(())
         });
@@ -110,6 +129,7 @@ pub(super) struct MeshHandle(Arc<MeshData>);
 struct MeshData {
     id: u64,
     mesh: three_d::CpuMesh,
+    explicit_normals: bool,
 }
 impl std::fmt::Debug for MeshHandle {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -118,17 +138,109 @@ impl std::fmt::Debug for MeshHandle {
 }
 impl UserData for MeshHandle {}
 static NEXT_MESH: AtomicU64 = AtomicU64::new(1);
-thread_local! {static MESHES:RefCell<BTreeMap<String,Weak<MeshData>>>=RefCell::new(BTreeMap::new());}
+thread_local! {
+    static MESHES: RefCell<HashMap<u64, Vec<Weak<MeshData>>>> = RefCell::new(HashMap::new());
+}
+
+fn mesh_key(mesh: &three_d::CpuMesh) -> u64 {
+    let (three_d::Positions::F32(positions), three_d::Indices::U32(indices)) =
+        (&mesh.positions, &mesh.indices)
+    else {
+        unreachable!("Lua meshes use f32 positions and u32 indices.");
+    };
+    let mut hash = DefaultHasher::new();
+    let vec3_bits = |v: &three_d::Vec3| [v.x.to_bits(), v.y.to_bits(), v.z.to_bits()];
+
+    positions.len().hash(&mut hash);
+    for position in positions {
+        vec3_bits(position).hash(&mut hash);
+    }
+    indices.hash(&mut hash);
+    if let Some(normals) = &mesh.normals {
+        for normal in normals {
+            vec3_bits(normal).hash(&mut hash);
+        }
+    }
+    if let Some(uvs) = &mesh.uvs {
+        for uv in uvs {
+            [uv.x.to_bits(), uv.y.to_bits()].hash(&mut hash);
+        }
+    }
+    mesh.colors.hash(&mut hash);
+
+    hash.finish()
+}
+
+fn same_mesh(existing: &MeshData, b: &three_d::CpuMesh) -> bool {
+    let a = &existing.mesh;
+
+    matches!((&a.positions, &b.positions),
+        (three_d::Positions::F32(a), three_d::Positions::F32(b)) if a == b)
+        && matches!((&a.indices, &b.indices),
+            (three_d::Indices::U32(a), three_d::Indices::U32(b)) if a == b)
+        && existing.explicit_normals == b.normals.is_some()
+        && (!existing.explicit_normals || a.normals == b.normals)
+        && a.uvs == b.uvs
+        && a.colors == b.colors
+}
 thread_local! {
     static DRAWING_TYPEFACE: Option<skia_safe::Typeface> = skia_safe::FontMgr::default()
         .legacy_make_typeface(None, skia_safe::FontStyle::normal());
 }
 
+const TEXT_CACHE_SLOTS: usize = 256;
+
+struct CachedText {
+    text: String,
+    typeface: u32,
+    size: u32,
+    blob: skia_safe::TextBlob,
+}
+
+thread_local! {
+    static DRAWING_TEXT: RefCell<[Option<CachedText>; TEXT_CACHE_SLOTS]> =
+        const { RefCell::new([const { None }; TEXT_CACHE_SLOTS]) };
+}
+
+fn text_blob(text: String, font: &skia_safe::Font) -> Option<skia_safe::TextBlob> {
+    if text.len() > 1024 {
+        return skia_safe::TextBlob::from_str(text, font);
+    }
+
+    let typeface = font.typeface().unique_id();
+    let size = font.size().to_bits();
+    let mut hash = DefaultHasher::new();
+    (&text, typeface, size).hash(&mut hash);
+    let slot = hash.finish() as usize % TEXT_CACHE_SLOTS;
+
+    DRAWING_TEXT.with_borrow_mut(|cache| {
+        let cached = &mut cache[slot];
+        if let Some(cached) = cached
+            && cached.text == text
+            && cached.typeface == typeface
+            && cached.size == size
+        {
+            return Some(cached.blob.clone());
+        }
+
+        let blob = skia_safe::TextBlob::from_str(&text, font)?;
+        *cached = Some(CachedText {
+            text,
+            typeface,
+            size,
+            blob: blob.clone(),
+        });
+
+        Some(blob)
+    })
+}
+
 pub(super) fn release_unused() {
     MESHES.with(|cache| {
-        cache
-            .borrow_mut()
-            .retain(|_, value| value.strong_count() > 0)
+        cache.borrow_mut().retain(|_, meshes| {
+            meshes.retain(|mesh| mesh.strong_count() > 0);
+            !meshes.is_empty()
+        })
     });
 }
 
@@ -144,7 +256,12 @@ pub(super) fn register(lua: &Lua, api: &Table) -> Result<()> {
 
     api.set(
         "path",
-        lua.create_function(|_, ()| Ok(PathHandle(skia_safe::PathBuilder::new())))?,
+        lua.create_function(|_, ()| {
+            Ok(PathHandle {
+                builder: skia_safe::PathBuilder::new(),
+                snapshot: std::cell::OnceCell::new(),
+            })
+        })?,
     )?;
 
     api.set(
@@ -263,27 +380,38 @@ pub(super) fn register(lua: &Lua, api: &Table) -> Result<()> {
                 ..Default::default()
             };
 
-            if mesh.normals.is_none() {
-                mesh.compute_normals();
-            }
-
-            let key = format!("{mesh:?}");
+            let explicit_normals = mesh.normals.is_some();
+            let key = mesh_key(&mesh);
 
             Ok(MESHES.with(|cache| {
                 let mut cache = cache.borrow_mut();
 
-                cache.retain(|_, v| v.strong_count() > 0);
+                if cache.len().is_multiple_of(256) && !cache.contains_key(&key) {
+                    cache.retain(|_, meshes| meshes.iter().any(|mesh| mesh.strong_count() > 0));
+                }
 
-                if let Some(existing) = cache.get(&key).and_then(Weak::upgrade) {
+                let meshes = cache.entry(key).or_default();
+                meshes.retain(|mesh| mesh.strong_count() > 0);
+
+                if let Some(existing) = meshes
+                    .iter()
+                    .filter_map(Weak::upgrade)
+                    .find(|existing| same_mesh(existing, &mesh))
+                {
                     return MeshHandle(existing);
                 };
 
+                if !explicit_normals {
+                    mesh.compute_normals();
+                }
+
                 let data = Arc::new(MeshData {
+                    explicit_normals,
                     id: NEXT_MESH.fetch_add(1, Ordering::Relaxed),
                     mesh,
                 });
 
-                cache.insert(key, Arc::downgrade(&data));
+                meshes.push(Arc::downgrade(&data));
 
                 MeshHandle(data)
             }))
@@ -302,7 +430,9 @@ enum Command2D {
     Rotate(f32),
     Clip(skia_safe::Path),
     Path(skia_safe::Path, skia_safe::Paint),
-    Text(String, f32, f32, skia_safe::Font, skia_safe::Paint),
+    Rect(skia_safe::Rect, skia_safe::Paint),
+    Circle(skia_safe::Point, f32, skia_safe::Paint),
+    Text(Option<skia_safe::TextBlob>, f32, f32, skia_safe::Paint),
     Latex(Rc<FormulaGeometry>, f32, f32, f32, skia_safe::Paint),
     Image(skia_safe::Image, skia_safe::Rect),
 }
@@ -543,21 +673,18 @@ impl UserData for Context2D {
             this.push(Command2D::Rotate(r))
         });
         m.add_method("clip", |_, this, path: mlua::UserDataRef<PathHandle>| {
-            this.push(Command2D::Clip(path.0.snapshot()))
+            this.push(Command2D::Clip(path.snapshot()))
         });
         m.add_method(
             "fill",
             |_, this, (path, color): (mlua::UserDataRef<PathHandle>, Value)| {
-                this.push(Command2D::Path(path.0.snapshot(), paint(color, None)?))
+                this.push(Command2D::Path(path.snapshot(), paint(color, None)?))
             },
         );
         m.add_method(
             "stroke",
             |_, this, (path, color, width): (mlua::UserDataRef<PathHandle>, Value, f32)| {
-                this.push(Command2D::Path(
-                    path.0.snapshot(),
-                    paint(color, Some(width))?,
-                ))
+                this.push(Command2D::Path(path.snapshot(), paint(color, Some(width))?))
             },
         );
         m.add_method(
@@ -565,8 +692,8 @@ impl UserData for Context2D {
             |_, this, (x, y, w, h, color): (f32, f32, f32, f32, Value)| {
                 finite(&[x, y, w, h])?;
 
-                this.push(Command2D::Path(
-                    skia_safe::Path::rect(skia_safe::Rect::from_xywh(x, y, w, h), None),
+                this.push(Command2D::Rect(
+                    skia_safe::Rect::from_xywh(x, y, w, h).sorted(),
                     paint(color, None)?,
                 ))
             },
@@ -580,8 +707,9 @@ impl UserData for Context2D {
                     return Err(mlua::Error::runtime("Circle radius must be nonnegative."));
                 }
 
-                this.push(Command2D::Path(
-                    skia_safe::Path::circle((x, y), r, None),
+                this.push(Command2D::Circle(
+                    skia_safe::Point::new(x, y),
+                    r,
                     paint(color, None)?,
                 ))
             },
@@ -638,7 +766,12 @@ impl UserData for Context2D {
                     )
                 };
 
-                this.push(Command2D::Text(text, x, y, font, paint(color, None)?))
+                this.push(Command2D::Text(
+                    text_blob(text, &font),
+                    x,
+                    y,
+                    paint(color, None)?,
+                ))
             },
         );
         m.add_method(
@@ -811,6 +944,7 @@ pub(super) fn draw_2d(
         let result = runtime.draw_call(|| callback.call::<()>((receiver, context.clone())));
 
         context.active.set(false);
+        let commands = context.commands.take();
 
         result?;
 
@@ -820,7 +954,7 @@ pub(super) fn draw_2d(
 
         let save = canvas.save();
 
-        for command in context.commands.borrow().iter() {
+        for command in commands.iter() {
             match command {
                 Command2D::Save => {
                     canvas.save();
@@ -850,8 +984,16 @@ pub(super) fn draw_2d(
                 Command2D::Path(path, paint) => {
                     canvas.draw_path(path, paint);
                 }
-                Command2D::Text(text, x, y, font, paint) => {
-                    canvas.draw_str(text, (*x, *y), font, paint);
+                Command2D::Rect(rect, paint) => {
+                    canvas.draw_rect(rect, paint);
+                }
+                Command2D::Circle(center, radius, paint) => {
+                    canvas.draw_circle(*center, *radius, paint);
+                }
+                Command2D::Text(blob, x, y, paint) => {
+                    if let Some(blob) = blob {
+                        canvas.draw_text_blob(blob, (*x, *y), paint);
+                    }
                 }
                 Command2D::Latex(geometry, x, y, size, paint) => {
                     if *size == 0.0 {
@@ -863,16 +1005,18 @@ pub(super) fn draw_2d(
                     matrix.post_translate((*x, *y));
 
                     for part in &geometry.parts {
-                        let mut paint = paint.clone();
+                        let path = part.path.with_transform(&matrix);
 
                         if let Some(color) = part.color {
+                            let mut paint = paint.clone();
                             let [r, g, b, a] = color.rgba();
 
                             paint.set_shader(None);
                             paint.set_color4f(skia_safe::Color4f::new(r, g, b, a), None);
+                            canvas.draw_path(&path, &paint);
+                        } else {
+                            canvas.draw_path(&path, paint);
                         }
-
-                        canvas.draw_path(&part.path.with_transform(&matrix), &paint);
                     }
                 }
                 Command2D::Image(image, rect) => {
@@ -972,6 +1116,7 @@ pub(super) fn draw_3d(
         let result = runtime.draw_call(|| callback.call::<()>((receiver, context.clone())));
 
         context.active.set(false);
+        let commands = context.commands.take();
 
         result?;
 
@@ -980,7 +1125,7 @@ pub(super) fn draw_3d(
             .map_err(mlua::Error::external)?;
         let global = global_matrix3d(world, entity);
 
-        for (mesh, matrix) in context.commands.borrow().iter() {
+        for (mesh, matrix) in commands.iter() {
             render
                 .render_material(
                     GeometryKey::new::<MeshData>(mesh.0.id),
@@ -1004,4 +1149,82 @@ pub(super) fn draw_3d(
                 |runtime| runtime.diagnostic("Draw", entity, &error),
             )
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn lua_mesh_cache_distinguishes_vertex_positions() {
+        let lua = Lua::new();
+        let api = lua.create_table().unwrap();
+
+        register(&lua, &api).unwrap();
+        lua.globals().set("k", api).unwrap();
+
+        let (first, repeated, different) = lua
+            .load(
+                r#"
+local function mesh(x)
+    return k.mesh {
+        vertices = {{0, 0, 0}, {x, 0, 0}, {0, 1, 0}},
+        indices = {1, 2, 3},
+    }
+end
+return mesh(1), mesh(1), mesh(2)
+"#,
+            )
+            .eval::<(mlua::AnyUserData, mlua::AnyUserData, mlua::AnyUserData)>()
+            .unwrap();
+        let first = first.borrow::<MeshHandle>().unwrap();
+        let repeated = repeated.borrow::<MeshHandle>().unwrap();
+        let different = different.borrow::<MeshHandle>().unwrap();
+
+        assert!(Arc::ptr_eq(&first.0, &repeated.0));
+        assert!(!Arc::ptr_eq(&first.0, &different.0));
+    }
+
+    #[test]
+    fn cached_text_matches_direct_text_drawing() {
+        let Some(face) = DRAWING_TYPEFACE.with(Clone::clone) else {
+            return;
+        };
+        let font = skia_safe::Font::new(face, 18.0);
+        let mut paint = skia_safe::Paint::default();
+        paint.set_anti_alias(true);
+        let mut direct = skia_safe::surfaces::raster_n32_premul((120, 32)).unwrap();
+        let mut cached = skia_safe::surfaces::raster_n32_premul((120, 32)).unwrap();
+
+        let first = text_blob("AV Café".to_owned(), &font).unwrap();
+        let reused = text_blob("AV Café".to_owned(), &font).unwrap();
+        direct
+            .canvas()
+            .draw_str("AV Café", (2.5, 24.0), &font, &paint);
+        cached.canvas().draw_text_blob(&reused, (2.5, 24.0), &paint);
+
+        assert_eq!(first.unique_id(), reused.unique_id());
+        let direct = direct.peek_pixels().unwrap();
+        let cached = cached.peek_pixels().unwrap();
+        for y in 0..32 {
+            for x in 0..120 {
+                assert_eq!(direct.get_color((x, y)), cached.get_color((x, y)));
+            }
+        }
+    }
+
+    #[test]
+    fn path_snapshots_preserve_queued_geometry_after_edits() {
+        let mut path = PathHandle {
+            builder: skia_safe::PathBuilder::new(),
+            snapshot: std::cell::OnceCell::new(),
+        };
+        path.builder_mut().move_to((0.0, 0.0)).line_to((1.0, 1.0));
+
+        let queued = path.snapshot();
+        path.builder_mut().line_to((2.0, 2.0));
+
+        assert_eq!(queued.bounds().right, 1.0);
+        assert_eq!(path.snapshot().bounds().right, 2.0);
+    }
 }

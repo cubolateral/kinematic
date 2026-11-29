@@ -96,17 +96,6 @@ fn draw_entity_with_parent(
         return;
     }
 
-    let mixes_camera_spaces = follows_camera
-        && camera_base.is_some()
-        && (opacity < 1.0 || filtered)
-        && subtree_ignores_camera(world, entity);
-    let bounds = if mixes_camera_spaces {
-        None
-    } else if children.len() == 0 || opacity < 1.0 || filtered {
-        visual_bounds(world, entity, global, transform_matrix(global).invert())
-    } else {
-        None
-    };
     let composites = children.len() != 0 || world.get::<&Simulation>(entity).is_ok();
 
     if !filtered && (!composites || opacity >= 1.0) {
@@ -126,6 +115,14 @@ fn draw_entity_with_parent(
             );
         }
     } else {
+        let mixes_camera_spaces =
+            follows_camera && camera_base.is_some() && subtree_ignores_camera(world, entity);
+        let bounds = if mixes_camera_spaces {
+            None
+        } else {
+            visual_bounds(world, entity, global, transform_matrix(global).invert())
+        };
+
         let mut paint = skia_safe::Paint::default();
 
         paint.set_alpha_f(opacity);
@@ -525,9 +522,12 @@ fn logical_bounds_inner(
     }
 
     let draw = world.get::<&Draw2D>(entity).ok()?;
-    let size = (draw.box_size)(world, entity);
     let bounds = draw.logical_bounds.map_or_else(
-        || skia_safe::Rect::from_xywh(-size.x * 0.5, -size.y * 0.5, size.x, size.y),
+        || {
+            let size = (draw.box_size)(world, entity);
+
+            skia_safe::Rect::from_xywh(-size.x * 0.5, -size.y * 0.5, size.x, size.y)
+        },
         |bounds| bounds(world, entity),
     );
     let own = (!bounds.is_empty()).then_some(bounds);

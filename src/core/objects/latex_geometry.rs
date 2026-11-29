@@ -32,7 +32,8 @@ pub(crate) struct FormulaGeometry {
 #[derive(Default)]
 struct FormulaCache {
     fonts: HashMap<FontId, skia_safe::Font>,
-    formulas: HashMap<String, Rc<FormulaGeometry>>,
+    formulas: HashMap<String, (Rc<FormulaGeometry>, u64)>,
+    formula_access: u64,
 }
 
 impl FormulaCache {
@@ -175,7 +176,12 @@ pub(super) fn geometry(text: &str) -> Rc<FormulaGeometry> {
 
 pub(crate) fn try_geometry(text: &str) -> Result<Rc<FormulaGeometry>, String> {
     CACHE.with_borrow_mut(|cache| {
-        if let Some(geometry) = cache.formulas.get(text) {
+        cache.formula_access += 1;
+        let access = cache.formula_access;
+
+        if let Some((geometry, last_access)) = cache.formulas.get_mut(text) {
+            *last_access = access;
+
             return Ok(geometry.clone());
         }
 
@@ -304,11 +310,19 @@ pub(crate) fn try_geometry(text: &str) -> Result<Rc<FormulaGeometry>, String> {
 
         let geometry = Rc::new(geometry);
 
-        if cache.formulas.len() >= 128 {
-            cache.formulas.clear();
+        if cache.formulas.len() >= 256
+            && let Some(oldest) = cache
+                .formulas
+                .iter()
+                .min_by_key(|(_, (_, access))| *access)
+                .map(|(text, _)| text.clone())
+        {
+            cache.formulas.remove(&oldest);
         }
 
-        cache.formulas.insert(text.to_owned(), geometry.clone());
+        cache
+            .formulas
+            .insert(text.to_owned(), (geometry.clone(), access));
 
         Ok(geometry)
     })
