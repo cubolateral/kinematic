@@ -1,4 +1,6 @@
-use std::path::Path;
+use std::{io::ErrorKind, path::Path};
+
+use crate::core::{ProjectContext, atomic_write};
 
 use serde::{Deserialize, Serialize};
 
@@ -46,13 +48,13 @@ pub(crate) enum EditorMode {
 }
 
 impl EditorCache {
-    pub(super) fn load(context: &crate::core::ProjectContext) -> Self {
+    pub(super) fn load(context: &ProjectContext) -> Self {
         let Ok(path) = context.resolve(CACHE_PATH) else {
             return Self::default();
         };
 
-        match std::fs::read_to_string(&path) {
-            Ok(contents) => match ron::from_str(&contents) {
+        match std::fs::read(&path) {
+            Ok(contents) => match ron::de::from_bytes(&contents) {
                 Ok(cache) if Self::is_valid(&cache) => cache,
                 Ok(_) => {
                     eprintln!("Could not use {CACHE_PATH}: values must be finite and valid.");
@@ -60,13 +62,9 @@ impl EditorCache {
                     Self::default()
                 }
 
-                Err(error) => {
-                    eprintln!("Could not parse {CACHE_PATH}: {error}.");
-
-                    Self::default()
-                }
+                Err(_) => Self::default(),
             },
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Self::default(),
+            Err(error) if error.kind() == ErrorKind::NotFound => Self::default(),
             Err(error) => {
                 eprintln!("Could not read {CACHE_PATH}: {error}.");
 
@@ -75,19 +73,10 @@ impl EditorCache {
         }
     }
 
-    pub(super) fn save(&self, context: &crate::core::ProjectContext) {
+    pub(super) fn save(&self, context: &ProjectContext) {
         let Ok(path) = context.resolve(CACHE_PATH) else {
             return;
         };
-
-        if path.exists()
-            && std::fs::read_to_string(&path)
-                .ok()
-                .and_then(|text| ron::from_str::<Self>(&text).ok())
-                .is_none()
-        {
-            return;
-        }
 
         if let Err(error) = write(self, &path) {
             eprintln!("Could not write {CACHE_PATH}: {error}.");
@@ -215,13 +204,18 @@ fn default_axes_3d() -> [bool; 3] {
 }
 
 fn write(cache: &EditorCache, path: &Path) -> Result<(), Box<dyn std::error::Error>> {
-    if let Some(directory) = path.parent() {
-        std::fs::create_dir_all(directory)?;
-    }
-
+    let expected = match std::fs::read(path) {
+        Ok(contents) => Some(contents),
+        Err(error) if error.kind() == ErrorKind::NotFound => None,
+        Err(error) => return Err(error.into()),
+    };
     let contents = ron::ser::to_string_pretty(cache, ron::ser::PrettyConfig::default())?;
 
-    std::fs::write(path, format!("{contents}\n"))?;
+    atomic_write(
+        path,
+        format!("{contents}\n").as_bytes(),
+        expected.as_deref(),
+    )?;
 
     Ok(())
 }
@@ -269,13 +263,13 @@ mod tests {
     }
 
     #[test]
-    fn editor_cache_is_written_as_readable_ron() {
+    fn empty_editor_cache_uses_defaults_and_is_replaced_on_save() {
         let directory = std::env::temp_dir().join(format!(
             "kinematic-editor-cache-test-{}-{:?}",
             std::process::id(),
             std::thread::current().id()
         ));
-        let path = directory.join("editor.ron");
+        let path = directory.join(CACHE_PATH);
         let cache = EditorCache {
             preview_pan: [25.0, -30.0],
             preview_zoom: 1.75,
@@ -305,12 +299,17 @@ mod tests {
             focused_scene: Some("Main".to_owned()),
         };
 
-        write(&cache, &path).unwrap();
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, "").unwrap();
+        let context = ProjectContext::new(&directory).unwrap();
+
+        assert_eq!(EditorCache::load(&context), EditorCache::default());
+
+        cache.save(&context);
 
         let contents = std::fs::read_to_string(&path).unwrap();
-        let loaded: EditorCache = ron::from_str(&contents).unwrap();
 
-        assert_eq!(loaded, cache);
+        assert_eq!(EditorCache::load(&context), cache);
         assert!(contents.contains("timeline_time: 1.5"));
         assert!(contents.contains("focused_scene: Some(\"Main\")"));
 

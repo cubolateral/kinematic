@@ -27,45 +27,6 @@ Immutable axis-aligned 3D bounding box.
 
 Minimum x coordinate.
 
-<section class="api-method">
-
-## <code class="api-signature"><a class="api-type-name" href="Box.html">Box</a><span class="api-punctuation">:</span><span class="api-function">position</span><span class="api-punctuation">(</span><span class="api-punctuation">)</span><span class="api-punctuation">: </span><a class="api-type-name" href="Vec3.html">Vec3</a></code> {#box-position}
-
-<div class="api-description">
-
-Returns this box's minimum coordinates as a vec3.
-
-<section class="api-method">
-
-## <code class="api-signature"><a class="api-type-name" href="Box.html">Box</a><span class="api-punctuation">:</span><span class="api-function">size</span><span class="api-punctuation">(</span><span class="api-punctuation">)</span><span class="api-punctuation">: </span><a class="api-type-name" href="Vec3.html">Vec3</a></code> {#box-size}
-
-<div class="api-description">
-
-Returns this box's width, height, and depth as a vec3.
-
-</div>
-
-</section>
-
-
-</div>
-
-</section>
-
-
-<section class="api-method">
-
-## <code class="api-signature"><a class="api-type-name" href="Box.html">Box</a><span class="api-punctuation">:</span><span class="api-function">size</span><span class="api-punctuation">(</span><span class="api-punctuation">)</span><span class="api-punctuation">: </span><a class="api-type-name" href="Vec3.html">Vec3</a></code> {#box-size}
-
-<div class="api-description">
-
-Returns this box's width, height, and depth as a vec3.
-
-</div>
-
-</section>
-
-
 </div>
 
 </section>
@@ -77,45 +38,6 @@ Returns this box's width, height, and depth as a vec3.
 <div class="api-description">
 
 Minimum y coordinate.
-
-<section class="api-method">
-
-## <code class="api-signature"><a class="api-type-name" href="Box.html">Box</a><span class="api-punctuation">:</span><span class="api-function">position</span><span class="api-punctuation">(</span><span class="api-punctuation">)</span><span class="api-punctuation">: </span><a class="api-type-name" href="Vec3.html">Vec3</a></code> {#box-position}
-
-<div class="api-description">
-
-Returns this box's minimum coordinates as a vec3.
-
-<section class="api-method">
-
-## <code class="api-signature"><a class="api-type-name" href="Box.html">Box</a><span class="api-punctuation">:</span><span class="api-function">size</span><span class="api-punctuation">(</span><span class="api-punctuation">)</span><span class="api-punctuation">: </span><a class="api-type-name" href="Vec3.html">Vec3</a></code> {#box-size}
-
-<div class="api-description">
-
-Returns this box's width, height, and depth as a vec3.
-
-</div>
-
-</section>
-
-
-</div>
-
-</section>
-
-
-<section class="api-method">
-
-## <code class="api-signature"><a class="api-type-name" href="Box.html">Box</a><span class="api-punctuation">:</span><span class="api-function">size</span><span class="api-punctuation">(</span><span class="api-punctuation">)</span><span class="api-punctuation">: </span><a class="api-type-name" href="Vec3.html">Vec3</a></code> {#box-size}
-
-<div class="api-description">
-
-Returns this box's width, height, and depth as a vec3.
-
-</div>
-
-</section>
-
 
 </div>
 
@@ -129,45 +51,6 @@ Returns this box's width, height, and depth as a vec3.
 
 Minimum z coordinate.
 
-<section class="api-method">
-
-## <code class="api-signature"><a class="api-type-name" href="Box.html">Box</a><span class="api-punctuation">:</span><span class="api-function">position</span><span class="api-punctuation">(</span><span class="api-punctuation">)</span><span class="api-punctuation">: </span><a class="api-type-name" href="Vec3.html">Vec3</a></code> {#box-position}
-
-<div class="api-description">
-
-Returns this box's minimum coordinates as a vec3.
-
-<section class="api-method">
-
-## <code class="api-signature"><a class="api-type-name" href="Box.html">Box</a><span class="api-punctuation">:</span><span class="api-function">size</span><span class="api-punctuation">(</span><span class="api-punctuation">)</span><span class="api-punctuation">: </span><a class="api-type-name" href="Vec3.html">Vec3</a></code> {#box-size}
-
-<div class="api-description">
-
-Returns this box's width, height, and depth as a vec3.
-
-</div>
-
-</section>
-
-
-</div>
-
-</section>
-
-
-<section class="api-method">
-
-## <code class="api-signature"><a class="api-type-name" href="Box.html">Box</a><span class="api-punctuation">:</span><span class="api-function">size</span><span class="api-punctuation">(</span><span class="api-punctuation">)</span><span class="api-punctuation">: </span><a class="api-type-name" href="Vec3.html">Vec3</a></code> {#box-size}
-
-<div class="api-description">
-
-Returns this box's width, height, and depth as a vec3.
-
-</div>
-
-</section>
-
-
 </div>
 
 </section>
@@ -179,45 +62,6 @@ Returns this box's width, height, and depth as a vec3.
 <div class="api-description">
 
 Width in local coordinates.
-
-<section class="api-method">
-
-## <code class="api-signature"><a class="api-type-name" href="Box.html">Box</a><span class="api-punctuation">:</span><span class="api-function">position</span><span class="api-punctuation">(</span><span class="api-punctuation">)</span><span class="api-punctuation">: </span><a class="api-type-name" href="Vec3.html">Vec3</a></code> {#box-position}
-
-<div class="api-description">
-
-Returns this box's minimum coordinates as a vec3.
-
-<section class="api-method">
-
-## <code class="api-signature"><a class="api-type-name" href="Box.html">Box</a><span class="api-punctuation">:</span><span class="api-function">size</span><span class="api-punctuation">(</span><span class="api-punctuation">)</span><span class="api-punctuation">: </span><a class="api-type-name" href="Vec3.html">Vec3</a></code> {#box-size}
-
-<div class="api-description">
-
-Returns this box's width, height, and depth as a vec3.
-
-</div>
-
-</section>
-
-
-</div>
-
-</section>
-
-
-<section class="api-method">
-
-## <code class="api-signature"><a class="api-type-name" href="Box.html">Box</a><span class="api-punctuation">:</span><span class="api-function">size</span><span class="api-punctuation">(</span><span class="api-punctuation">)</span><span class="api-punctuation">: </span><a class="api-type-name" href="Vec3.html">Vec3</a></code> {#box-size}
-
-<div class="api-description">
-
-Returns this box's width, height, and depth as a vec3.
-
-</div>
-
-</section>
-
 
 </div>
 
@@ -231,45 +75,6 @@ Returns this box's width, height, and depth as a vec3.
 
 Height in local coordinates.
 
-<section class="api-method">
-
-## <code class="api-signature"><a class="api-type-name" href="Box.html">Box</a><span class="api-punctuation">:</span><span class="api-function">position</span><span class="api-punctuation">(</span><span class="api-punctuation">)</span><span class="api-punctuation">: </span><a class="api-type-name" href="Vec3.html">Vec3</a></code> {#box-position}
-
-<div class="api-description">
-
-Returns this box's minimum coordinates as a vec3.
-
-<section class="api-method">
-
-## <code class="api-signature"><a class="api-type-name" href="Box.html">Box</a><span class="api-punctuation">:</span><span class="api-function">size</span><span class="api-punctuation">(</span><span class="api-punctuation">)</span><span class="api-punctuation">: </span><a class="api-type-name" href="Vec3.html">Vec3</a></code> {#box-size}
-
-<div class="api-description">
-
-Returns this box's width, height, and depth as a vec3.
-
-</div>
-
-</section>
-
-
-</div>
-
-</section>
-
-
-<section class="api-method">
-
-## <code class="api-signature"><a class="api-type-name" href="Box.html">Box</a><span class="api-punctuation">:</span><span class="api-function">size</span><span class="api-punctuation">(</span><span class="api-punctuation">)</span><span class="api-punctuation">: </span><a class="api-type-name" href="Vec3.html">Vec3</a></code> {#box-size}
-
-<div class="api-description">
-
-Returns this box's width, height, and depth as a vec3.
-
-</div>
-
-</section>
-
-
 </div>
 
 </section>
@@ -282,87 +87,9 @@ Returns this box's width, height, and depth as a vec3.
 
 Depth in local coordinates.
 
-<section class="api-method">
-
-## <code class="api-signature"><a class="api-type-name" href="Box.html">Box</a><span class="api-punctuation">:</span><span class="api-function">position</span><span class="api-punctuation">(</span><span class="api-punctuation">)</span><span class="api-punctuation">: </span><a class="api-type-name" href="Vec3.html">Vec3</a></code> {#box-position}
-
-<div class="api-description">
-
-Returns this box's minimum coordinates as a vec3.
-
-<section class="api-method">
-
-## <code class="api-signature"><a class="api-type-name" href="Box.html">Box</a><span class="api-punctuation">:</span><span class="api-function">size</span><span class="api-punctuation">(</span><span class="api-punctuation">)</span><span class="api-punctuation">: </span><a class="api-type-name" href="Vec3.html">Vec3</a></code> {#box-size}
-
-<div class="api-description">
-
-Returns this box's width, height, and depth as a vec3.
-
 </div>
 
 </section>
-
-
-</div>
-
-</section>
-
-
-<section class="api-method">
-
-## <code class="api-signature"><a class="api-type-name" href="Box.html">Box</a><span class="api-punctuation">:</span><span class="api-function">size</span><span class="api-punctuation">(</span><span class="api-punctuation">)</span><span class="api-punctuation">: </span><a class="api-type-name" href="Vec3.html">Vec3</a></code> {#box-size}
-
-<div class="api-description">
-
-Returns this box's width, height, and depth as a vec3.
-
-</div>
-
-</section>
-
-
-</div>
-
-</section>
-
-<section class="api-method">
-
-## <code class="api-signature"><a class="api-type-name" href="Box.html">Box</a><span class="api-punctuation">:</span><span class="api-function">position</span><span class="api-punctuation">(</span><span class="api-punctuation">)</span><span class="api-punctuation">: </span><a class="api-type-name" href="Vec3.html">Vec3</a></code> {#box-position}
-
-<div class="api-description">
-
-Returns this box's minimum coordinates as a vec3.
-
-<section class="api-method">
-
-## <code class="api-signature"><a class="api-type-name" href="Box.html">Box</a><span class="api-punctuation">:</span><span class="api-function">size</span><span class="api-punctuation">(</span><span class="api-punctuation">)</span><span class="api-punctuation">: </span><a class="api-type-name" href="Vec3.html">Vec3</a></code> {#box-size}
-
-<div class="api-description">
-
-Returns this box's width, height, and depth as a vec3.
-
-</div>
-
-</section>
-
-
-</div>
-
-</section>
-
-
-<section class="api-method">
-
-## <code class="api-signature"><a class="api-type-name" href="Box.html">Box</a><span class="api-punctuation">:</span><span class="api-function">size</span><span class="api-punctuation">(</span><span class="api-punctuation">)</span><span class="api-punctuation">: </span><a class="api-type-name" href="Vec3.html">Vec3</a></code> {#box-size}
-
-<div class="api-description">
-
-Returns this box's width, height, and depth as a vec3.
-
-</div>
-
-</section>
-
 
 </div>
 
@@ -374,23 +101,9 @@ Returns this box's width, height, and depth as a vec3.
 
 Returns this box's minimum coordinates as a vec3.
 
-<section class="api-method">
-
-## <code class="api-signature"><a class="api-type-name" href="Box.html">Box</a><span class="api-punctuation">:</span><span class="api-function">size</span><span class="api-punctuation">(</span><span class="api-punctuation">)</span><span class="api-punctuation">: </span><a class="api-type-name" href="Vec3.html">Vec3</a></code> {#box-size}
-
-<div class="api-description">
-
-Returns this box's width, height, and depth as a vec3.
-
 </div>
 
 </section>
-
-
-</div>
-
-</section>
-
 
 <section class="api-method">
 
@@ -403,7 +116,6 @@ Returns this box's width, height, and depth as a vec3.
 </div>
 
 </section>
-
 
 </div>
 

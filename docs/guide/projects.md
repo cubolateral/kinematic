@@ -29,6 +29,8 @@ save. Previewing, applying, and saving are separate operations.
 The project root is the folder above `kinematic/`. Keep scenes in `scenes/`, assets in
 `assets/`, and modules wherever they make sense for your project. Exports go in
 `output/`. Editor caches and metadata are stored in `kinematic/`.
+If `kinematic/cache/editor.ron` is empty or malformed, the editor uses its default
+view settings and recreates the cache when you close the project.
 
 ```text
 my-project/
