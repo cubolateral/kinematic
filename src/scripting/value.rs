@@ -346,7 +346,7 @@ pub(crate) fn from_lua(
 
     if !compatible {
         return Err(mlua::Error::runtime(
-            "Property value has an incompatible Lua type.",
+            "Track value has an incompatible Lua type.",
         ));
     }
 
@@ -383,7 +383,7 @@ pub(crate) fn from_lua(
             };
 
             if std::mem::discriminant(&actual) != std::mem::discriminant(expected) {
-                return Err(mlua::Error::runtime("Incompatible property value type."));
+                return Err(mlua::Error::runtime("Incompatible track value type."));
             }
 
             actual

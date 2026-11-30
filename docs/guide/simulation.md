@@ -4,7 +4,7 @@ pageClass: guide-page
 
 # Simulation
 
-Ordinary animations are functions of time: Kinematic can evaluate a property at two
+Ordinary animations are functions of time: Kinematic can evaluate a track at two
 seconds without playing the preceding frames. A simulation is different. Its next
 state depends on what happened before, such as velocity, collisions, or an accumulated
 trail. It stores that history and replays fixed steps when you seek.
@@ -52,7 +52,7 @@ Seek to two seconds, back to zero, and then to two seconds again: the trail shou
 ## Declare dependencies
 
 `inputs` tells the engine which values influence the next state. Use local property
-names, property handles, or another simulation's copied state:
+names, tracks, or another simulation's copied state:
 
 ```lua
 inputs = {speed = "speed"},
@@ -61,9 +61,9 @@ inputs = {speed = "speed"},
 After creating an instance, `ball:inputs({speed = other.speed})` can bind it to another
 object's speed. Dependencies are evaluated before their dependents. Cycles are rejected.
 Omitting `inputs` conservatively includes the object's own properties. `inputs = {}`
-declares no property dependencies. Own properties are also available as evaluated values
+declares no track dependencies. Own tracks are also available as evaluated values
 on `self` when included in the declared inputs. With explicit inputs, declare every own
-property the update reads. State remains mutable through `self.state`.
+track the update reads. State remains mutable through `self.state`.
 
 Keep changing data in `state`. A mutable variable captured outside `on_update` would not
 be restored when seeking, so simulation callbacks reject such captures.

@@ -1,23 +1,24 @@
 use super::native;
-use crate::core::{Easing, Scene, TrackLimits, TrackTarget, TrackValue};
+use crate::core::{Easing, Scene, TrackLimits, TrackStorage, TrackValue};
 
 /// Generates LuaLS definitions from the same object metadata used by the runtime.
 pub fn definitions() -> String {
-    definitions_from_sources(include_str!("api.lua"), include_str!("property.lua"))
+    definitions_from_sources(include_str!("api.lua"), include_str!("track.lua"))
 }
 
-fn definitions_from_sources(api: &str, properties: &str) -> String {
+fn definitions_from_sources(api: &str, track_methods: &str) -> String {
     let api = api.replace("\r\n", "\n");
-    let properties = properties.replace("\r\n", "\n");
+    let track_methods = track_methods.replace("\r\n", "\n");
+    let track_methods = format!("{}\n\n", track_methods.trim_end());
     let (shared, restricted): (Vec<_>, Vec<_>) = api
         .split("\n\n")
         .partition(|block| restricted_method(block).is_none());
     let mut output = shared.join("\n\n");
 
     output.push('\n');
-    output.push_str(&properties);
+    output.push_str(&track_methods);
 
-    value_definitions(&mut output, &properties);
+    value_definitions(&mut output, &track_methods);
 
     let easing = Easing::ALL
         .into_iter()
@@ -49,7 +50,7 @@ fn definitions_from_sources(api: &str, properties: &str) -> String {
             .get::<&crate::core::components::Inspection>(entity)
             .unwrap();
         let class = inspection.object_name;
-        let fields = native::properties(&world, entity);
+        let fields = native::tracks(&world, entity);
         let new_class = classes.insert(class);
 
         if new_class {
@@ -103,7 +104,7 @@ fn definitions_from_sources(api: &str, properties: &str) -> String {
         }
 
         if custom {
-            output.push_str(&format!("--- Evaluated properties available to scripted callbacks.\n---@class Kinematic.{class}View\n---@field state table Simulation state; read-only during drawing and bounds.\n---@field uniforms table<string,number|Kinematic.Value> Evaluated shader uniforms.\n"));
+            output.push_str(&format!("--- Evaluated track values available to scripted callbacks.\n---@class Kinematic.{class}View\n---@field state table Simulation state; read-only during drawing and bounds.\n---@field uniforms table<string,number|Kinematic.Value> Evaluated shader uniforms.\n"));
             for field in &fields {
                 let value = field.get(&world, entity);
                 output.push_str(&format!(
@@ -123,7 +124,7 @@ fn definitions_from_sources(api: &str, properties: &str) -> String {
         };
 
         output.push_str(&format!(
-            "--- Initial properties and resources for {}.\n---@class Kinematic.{options_class}: Kinematic.ResourceOptions\n---@field id? string Stable identifier used to preserve object identity across reloads.\n---@field name? string Display name in the scene tree.\n", object.name
+            "--- Initial track values and resources for {}.\n---@class Kinematic.{options_class}: Kinematic.ResourceOptions\n---@field id? string Stable identifier used to preserve object identity across reloads.\n---@field name? string Display name in the scene tree.\n", object.name
         ));
 
         for field in &fields {
@@ -143,7 +144,7 @@ fn definitions_from_sources(api: &str, properties: &str) -> String {
             output.push_str(
                 "--- Creates an object in this scene; attach it to a group or canvas to activate it.\n",
             );
-            output.push_str(&format!("---@param options? Kinematic.{options_class} Initial properties, name, identifier, and resources.\n---@return Kinematic.{class}\nfunction k.{}(options) end\n\n",object.name));
+            output.push_str(&format!("---@param options? Kinematic.{options_class} Track initializers, name, identifier, and resources.\n---@return Kinematic.{class}\nfunction k.{}(options) end\n\n",object.name));
         }
     }
 
@@ -272,45 +273,43 @@ fn value_definitions(output: &mut String, methods: &str) {
             output.push_str("--- Returns the cross product.\n---@param other Kinematic.Vec3\n---@return Kinematic.Vec3\nfunction Vec3:cross(other) end\n\n");
         }
 
-        output.push_str(&format!("--- Animatable {class} property.\n---@class Kinematic.{class}Property: Kinematic.Property<Kinematic.{class}>\n"));
+        output.push_str(&format!("--- Animatable {class} track.\n---@class Kinematic.{class}Track: Kinematic.Track<Kinematic.{class}>\n"));
 
         if class != "Quaternion" {
             for channel in channels.chars() {
                 output.push_str(&format!(
-                    "---@field {channel} Kinematic.Property<number> Animatable {channel} component.\n"
+                    "---@field {channel} Kinematic.Track<number> Animatable {channel} component.\n"
                 ));
             }
         }
 
-        output.push_str(&format!("local {class}Property = {{}}\n\n"));
+        output.push_str(&format!("local {class}Track = {{}}\n\n"));
         output.push_str(
             &methods
                 .replace("---@generic T\n", "")
-                .replace(
-                    "Kinematic.Property<T>",
-                    &format!("Kinematic.{class}Property"),
-                )
+                .replace("Kinematic.Track<T>", &format!("Kinematic.{class}Track"))
+                .replace("TrackInput<T>", &format!("TrackInput<Kinematic.{class}>"))
                 .replace(" T\n", &format!(" Kinematic.{class}\n"))
                 .replace(" T[]\n", &format!(" Kinematic.{class}[]\n"))
-                .replace("function Property:", &format!("function {class}Property:")),
+                .replace("function Track:", &format!("function {class}Track:")),
         );
 
         if class == "Quaternion" {
-            output.push_str("--- Creates a quaternion rotation preserving full turns. Call :play to schedule it.\n---@param axis Kinematic.Vec3\n---@param radians number\n---@return Kinematic.Animation\nfunction QuaternionProperty:rotate(axis, radians) end\n");
+            output.push_str("--- Creates a quaternion rotation preserving full turns. Call :play to schedule it.\n---@param axis Kinematic.Vec3\n---@param radians number\n---@return Kinematic.Animation\nfunction QuaternionTrack:rotate(axis, radians) end\n");
         }
 
         output.push('\n');
     }
 }
 
-fn property_type(field: &TrackTarget, world: &hecs::World, entity: hecs::Entity) -> String {
+fn property_type(field: &TrackStorage, world: &hecs::World, entity: hecs::Entity) -> String {
     let value = field.get(world, entity);
     let ty = field_type(field, world, entity);
 
     if value.channels() > 1 || matches!(value, TrackValue::Quaternion(_)) {
-        format!("{ty}Property")
+        format!("{ty}Track")
     } else {
-        format!("Kinematic.Property<{ty}>")
+        format!("Kinematic.Track<{ty}>")
     }
 }
 
@@ -323,12 +322,12 @@ fn documentation(output: &mut String, text: &str) {
 }
 
 fn property_documentation(
-    field: &TrackTarget,
+    field: &TrackStorage,
     world: &hecs::World,
     entity: hecs::Entity,
 ) -> String {
     let mut text = match field {
-        TrackTarget::Property { info, .. } => info
+        TrackStorage::Native { info, .. } => info
             .documentation
             .split_whitespace()
             .collect::<Vec<_>>()
@@ -357,7 +356,7 @@ fn property_documentation(
 
     text.push_str(&format!(" Default: {default}."));
 
-    if let TrackTarget::Property { info, .. } = field {
+    if let TrackStorage::Native { info, .. } = field {
         let (min, max) = match info.limits {
             TrackLimits::None => (None, None),
             TrackLimits::F32 { min, max } => {
@@ -401,11 +400,11 @@ fn value_type(value: &TrackValue) -> &'static str {
 }
 
 fn field_type(
-    field: &crate::core::TrackTarget,
+    field: &crate::core::TrackStorage,
     world: &hecs::World,
     entity: hecs::Entity,
 ) -> String {
-    if let crate::core::TrackTarget::Property { info, .. } = field {
+    if let crate::core::TrackStorage::Native { info, .. } = field {
         if let crate::core::TrackChoices::Enum(choices) = info.choices {
             return choices
                 .iter()
@@ -419,24 +418,28 @@ fn field_type(
 }
 
 fn builder_type(
-    field: &crate::core::TrackTarget,
+    field: &crate::core::TrackStorage,
     world: &hecs::World,
     entity: hecs::Entity,
 ) -> String {
     let channels = match field.get(world, entity) {
-        TrackValue::Vector2(_) => Some("{x?:number,y?:number}"),
-        TrackValue::Vector3(_) => Some("{x?:number,y?:number,z?:number}"),
-        TrackValue::Color(_) | TrackValue::Paint(_) => {
-            Some("{r?:number,g?:number,b?:number,a?:number}")
+        TrackValue::Vector2(_) => {
+            Some("{x?:Kinematic.TrackInput<number>,y?:Kinematic.TrackInput<number>}")
         }
-        TrackValue::Quad(_) => Some("{a?:number,b?:number,c?:number,d?:number}"),
+        TrackValue::Vector3(_) => Some(
+            "{x?:Kinematic.TrackInput<number>,y?:Kinematic.TrackInput<number>,z?:Kinematic.TrackInput<number>}",
+        ),
+        TrackValue::Color(_) | TrackValue::Paint(_) => Some(
+            "{r?:Kinematic.TrackInput<number>,g?:Kinematic.TrackInput<number>,b?:Kinematic.TrackInput<number>,a?:Kinematic.TrackInput<number>}",
+        ),
+        TrackValue::Quad(_) => Some(
+            "{a?:Kinematic.TrackInput<number>,b?:Kinematic.TrackInput<number>,c?:Kinematic.TrackInput<number>,d?:Kinematic.TrackInput<number>}",
+        ),
         _ => None,
     };
 
-    channels.map_or_else(
-        || field_type(field, world, entity),
-        |channels| format!("{}|{channels}", field_type(field, world, entity)),
-    )
+    let input = format!("Kinematic.TrackInput<{}>", field_type(field, world, entity));
+    channels.map_or_else(|| input.clone(), |channels| format!("{input}|{channels}"))
 }
 
 #[cfg(test)]
@@ -446,7 +449,7 @@ mod tests {
     #[test]
     fn definitions_are_independent_of_source_line_endings() {
         let api = include_str!("api.lua").replace("\r\n", "\n");
-        let properties = include_str!("property.lua").replace("\r\n", "\n");
+        let properties = include_str!("track.lua").replace("\r\n", "\n");
         let expected = definitions_from_sources(&api, &properties);
         let windows = definitions_from_sources(
             &api.replace('\n', "\r\n"),
@@ -457,7 +460,7 @@ mod tests {
         assert!(!windows.contains('\r'));
         assert!(windows.contains("---@class Kinematic.CodeRange\n"));
         assert!(windows.contains("function Canvas3D:focus_camera("));
-        assert!(windows.contains("---@return Kinematic.Vec2\nfunction Vec2Property:get()"));
+        assert!(windows.contains("---@return Kinematic.Vec2\nfunction Vec2Track:get()"));
     }
 
     #[test]
@@ -480,8 +483,8 @@ mod tests {
 
             let world = scene.world();
 
-            for field in native::properties(&world, entity) {
-                if let TrackTarget::Property { info, .. } = &field {
+            for field in native::tracks(&world, entity) {
+                if let TrackStorage::Native { info, .. } = &field {
                     assert!(
                         !info.documentation.trim().is_empty(),
                         "{}.{}",

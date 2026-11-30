@@ -677,14 +677,14 @@ end
 
     let world = scene.scene().world();
     let animation = world
-        .get::<&crate::core::components::Animation>(entity)
+        .get::<&crate::core::components::Tracks>(entity)
         .unwrap();
 
     assert!(
         !animation
             .tracks
             .iter()
-            .any(|t| t.track.target.name() == "position" && t.track.target.channel() == Some(1))
+            .any(|t| t.storage.name() == "position" && t.curve(1).is_some())
     );
 }
 
@@ -1342,7 +1342,7 @@ end
     let entity = mesh.entity("cube").unwrap();
     let inspection = world.get::<&Inspection>(entity).unwrap();
     let (_, targets) = inspection
-        .property_groups(&world, entity)
+        .track_groups(&world, entity)
         .into_iter()
         .find(|(name, _)| name == "Shader Uniforms")
         .unwrap();
@@ -1383,7 +1383,7 @@ end
     );
     assert_eq!(
         world
-            .get::<&crate::core::Properties>(entity)
+            .get::<&crate::core::CustomTracks>(entity)
             .unwrap()
             .fields["pulse"]
             .1,
@@ -2102,7 +2102,7 @@ end
     let inspection = world
         .get::<&crate::core::components::Inspection>(entity)
         .unwrap();
-    let groups = inspection.property_groups(&world, entity);
+    let groups = inspection.track_groups(&world, entity);
     let progress = groups.iter().find(|(name, _)| name == "Progress").unwrap();
 
     assert!(groups.iter().any(|(name, _)| name == "Transform 2D"));

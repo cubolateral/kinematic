@@ -220,7 +220,7 @@ cube.rotation:rotate(k.vec3(0, 1, 0), math.pi * 2):play(2, "linear")
 ```
 
 See [Quaternion](../api/Quaternion.md) and
-[QuaternionProperty](../api/QuaternionProperty.md).
+[QuaternionTrack](../api/QuaternionTrack.md).
 
 ## Text, LaTeX, and images
 

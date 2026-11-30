@@ -2,8 +2,8 @@ use kinematic_macros::Trackable;
 use std::{any::Any, sync::Arc};
 
 use crate::core::{
-    Trackable,
-    components::{Animation, RenderContext3D},
+    SceneRuntime, TrackAddress, TrackStorage, TrackValue, Trackable,
+    components::{RenderContext3D, TrackSampler},
     frame_dt,
     objects::global_matrix3d,
 };
@@ -35,6 +35,7 @@ pub trait SimulationState: Clone + Send + Sync + 'static {
 pub struct SimulationContext<'a> {
     pub(crate) update_index: usize,
     world: &'a hecs::World,
+    runtime: Option<&'a dyn SceneRuntime>,
     entity: hecs::Entity,
     /// Absolute project time of this simulation step.
     pub time: f32,
@@ -47,16 +48,10 @@ pub struct SimulationContext<'a> {
 impl SimulationContext<'_> {
     pub(crate) fn sample(
         &self,
-        entity: hecs::Entity,
-        target: &crate::core::TrackTarget,
-    ) -> crate::core::TrackValue {
-        let base = target.get(self.world, entity);
-
-        self.world
-            .get::<&Animation>(entity)
-            .ok()
-            .and_then(|a| a.sample_target(target, self.time, base.clone()))
-            .unwrap_or(base)
+        address: &TrackAddress,
+        channel: Option<u8>,
+    ) -> Result<TrackValue, String> {
+        TrackSampler::new(self.world, self.runtime).sample(address, channel, self.time)
     }
 
     pub(crate) fn state<S: SimulationState>(&self, entity: hecs::Entity) -> Result<S, String> {
@@ -77,21 +72,19 @@ impl SimulationContext<'_> {
             .get::<&T>(self.entity)
             .unwrap_or_else(|_| panic!("Simulation entity must contain the requested component.")))
         .clone();
-        let Ok(animation) = self.world.get::<&Animation>(self.entity) else {
-            return component;
-        };
         let mut snapshot = hecs::World::new();
         let entity = snapshot.spawn((component,));
 
         for track in (T::info().get)() {
-            if let Some(value) = animation.sample(
-                std::any::TypeId::of::<T>(),
-                track,
-                self.time,
-                (track.get)(&snapshot, entity),
-            ) {
-                (track.set)(&snapshot, entity, value);
-            }
+            let address = TrackAddress {
+                entity: self.entity,
+                storage: TrackStorage::native(std::any::TypeId::of::<T>(), track),
+            };
+            let value = self
+                .sample(&address, None)
+                .unwrap_or_else(|error| panic!("{error}"));
+
+            (track.set)(&snapshot, entity, value);
         }
 
         snapshot.remove_one::<T>(entity).unwrap()
@@ -473,7 +466,7 @@ impl Simulation {
         target_frame: u64,
         fps: u32,
         start_time: f32,
-        auto_update_at: impl FnMut(f32) -> bool,
+        mut auto_update_at: impl FnMut(f32) -> bool,
     ) -> Result<(), String> {
         self.seek_slice(
             world,
@@ -481,7 +474,8 @@ impl Simulation {
             target_frame,
             fps,
             start_time,
-            auto_update_at,
+            |time| Ok(auto_update_at(time)),
+            None,
             None,
             &mut |_| Ok(true),
         )
@@ -495,7 +489,8 @@ impl Simulation {
         target_frame: u64,
         fps: u32,
         start_time: f32,
-        mut auto_update_at: impl FnMut(f32) -> bool,
+        mut auto_update_at: impl FnMut(f32) -> Result<bool, String>,
+        runtime: Option<&dyn SceneRuntime>,
         deadline: Option<std::time::Instant>,
         before_step: &mut dyn FnMut(f32) -> Result<bool, String>,
     ) -> Result<bool, String> {
@@ -526,8 +521,9 @@ impl Simulation {
 
             self.run_frame(
                 self.frame_operations(0, dt, start_time),
-                auto_update_at(start_time),
+                auto_update_at(start_time)?,
                 SimulationContext {
+                    runtime,
                     world,
                     entity,
                     time: start_time,
@@ -555,8 +551,9 @@ impl Simulation {
 
             self.run_frame(
                 self.frame_operations(self.current_frame, dt, start_time),
-                auto_update_at(time),
+                auto_update_at(time)?,
                 SimulationContext {
+                    runtime,
                     world,
                     entity,
                     time,
@@ -580,6 +577,7 @@ impl Simulation {
         time: f32,
         fps: u32,
         deadline: Option<std::time::Instant>,
+        runtime: Option<&dyn SceneRuntime>,
     ) -> Result<bool, String> {
         let node = world
             .get::<&super::TreeNode>(entity)
@@ -607,8 +605,14 @@ impl Simulation {
             simulation
         };
         let dependencies = simulation.dependencies.clone();
-        let fallback = simulation.auto_update;
-        let track = <Self as Trackable>::track(0);
+        let address = TrackAddress {
+            entity,
+            storage: TrackStorage::native(
+                std::any::TypeId::of::<Self>(),
+                <Self as Trackable>::track(0),
+            ),
+        };
+        let sampler = TrackSampler::new(world, runtime);
         let result = simulation.seek_slice(
             world,
             entity,
@@ -616,25 +620,17 @@ impl Simulation {
             fps,
             start,
             |time| {
-                world
-                    .get::<&Animation>(entity)
-                    .ok()
-                    .and_then(|animation| {
-                        animation.sample(
-                            std::any::TypeId::of::<Self>(),
-                            track,
-                            time,
-                            crate::core::TrackValue::Bool(fallback),
-                        )
-                    })
-                    .and_then(<bool as crate::core::TrackValueType>::from_track_value)
-                    .unwrap_or(fallback)
+                let TrackValue::Bool(value) = sampler.sample(&address, None, time)? else {
+                    unreachable!("Auto update must be a boolean track.");
+                };
+                Ok(value)
             },
+            runtime,
             deadline,
             &mut |time| {
                 for dependency in dependencies.iter() {
                     // A dependency step completes before publishing its dependent's step.
-                    if !Self::seek_entity(world, *dependency, time, fps, deadline)? {
+                    if !Self::seek_entity(world, *dependency, time, fps, deadline, runtime)? {
                         return Ok(false);
                     }
                 }
@@ -902,7 +898,7 @@ mod tests {
         auto_update_at: impl FnMut(f32) -> bool,
     ) {
         let mut world = hecs::World::new();
-        let entity = world.spawn((Animation::default(),));
+        let entity = world.spawn((crate::core::components::Tracks::default(),));
 
         simulation
             .seek(&world, entity, target_frame, fps, 0.0, auto_update_at)

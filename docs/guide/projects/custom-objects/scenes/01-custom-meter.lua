@@ -1,6 +1,6 @@
-local progress = k.component("Progress", {
-	value = { default = 0, min = 0, max = 1 },
-})
+local progress = k.component("Progress", function()
+	return { value = k.track { default = 0, min = 0, max = 1 } }
+end)
 
 local meter = k.object_2d("Meter", {
 	components = { progress },

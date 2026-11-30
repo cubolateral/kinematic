@@ -15,7 +15,7 @@ return function()
     world:add(orbit)
     world:add(dot)
 
-    local phase = k.track(0, "phase")
+    local phase = k.track(0)
     local orbit_signal = dot.position:signal(function(position)
         local angle = phase:get()
         position:set(k.vec2(math.cos(angle) * 170, math.sin(angle) * 170))

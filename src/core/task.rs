@@ -1,7 +1,4 @@
-use crate::core::{
-    Easing, TrackInfo, TrackValue,
-    types::{Quaternion, Vector3},
-};
+use crate::core::{Easing, TrackAddress, TrackExpression, TrackValue, types::Vector3};
 
 /// A unit of work in a [`Scene`](crate::core::Scene) timeline.
 ///
@@ -10,12 +7,11 @@ use crate::core::{
 /// [`Self::Repeat`] loops a finite cycle without advancing the containing timeline.
 #[derive(Clone)]
 pub enum Task {
-    /// Interpolates a runtime property using the shared animation scheduler.
+    /// Interpolates a scene track.
     #[doc(hidden)]
-    RuntimeTween {
+    TrackTween {
         rotation: Option<(Vector3, f32)>,
-        entity: hecs::Entity,
-        target: crate::core::TrackTarget,
+        address: TrackAddress,
         from: TrackValue,
         to: TrackValue,
         duration: f32,
@@ -25,76 +21,12 @@ pub enum Task {
         implicit: bool,
     },
 
-    /// Interpolates one tracked component field over a duration.
-    Tween {
-        entity: hecs::Entity,
-        type_id: std::any::TypeId,
-        track_info: &'static TrackInfo,
-        from: TrackValue,
-        to: TrackValue,
-        duration: f32,
-        easing: Easing,
-    },
-
     #[doc(hidden)]
-    PropertyTween {
-        entity: hecs::Entity,
-        type_id: std::any::TypeId,
-        track_info: &'static TrackInfo,
-        from: TrackValue,
-        to: TrackValue,
-        duration: f32,
-        easing: Easing,
+    SetTrack {
+        address: TrackAddress,
         mask: u8,
-        relative: u8,
-        implicit: bool,
-    },
-
-    /// Interpolates one builder-defined shader uniform.
-    #[doc(hidden)]
-    UniformTween {
-        entity: hecs::Entity,
-        name: String,
-        from: TrackValue,
-        to: TrackValue,
-        duration: f32,
-        easing: Easing,
-    },
-
-    #[doc(hidden)]
-    UniformPropertyTween {
-        entity: hecs::Entity,
-        name: String,
-        from: TrackValue,
-        to: TrackValue,
-        duration: f32,
-        easing: Easing,
-        implicit: bool,
-    },
-
-    /// Rotates a quaternion through an axis-angle path without losing full turns.
-    #[doc(hidden)]
-    RotationTween {
-        entity: hecs::Entity,
-        type_id: std::any::TypeId,
-        track_info: &'static TrackInfo,
-        from: Quaternion,
-        axis: Vector3,
-        angle: f32,
-        duration: f32,
-        easing: Easing,
-    },
-
-    #[doc(hidden)]
-    RotationPropertyTween {
-        entity: hecs::Entity,
-        type_id: std::any::TypeId,
-        track_info: &'static TrackInfo,
-        from: Quaternion,
-        axis: Vector3,
-        angle: f32,
-        duration: f32,
-        easing: Easing,
+        input: TrackInput,
+        initialize: bool,
     },
 
     /// Advances the timeline without changing scene state.
@@ -109,6 +41,12 @@ pub enum Task {
     /// Loops a finite, positive-duration sequence without advancing the timeline.
     /// Nested repeats and concurrent writes to the same property are rejected.
     Repeat(Vec<Task>),
+}
+
+#[derive(Clone)]
+pub(crate) enum TrackInput {
+    Value(TrackValue),
+    Expression(TrackExpression),
 }
 
 impl Task {

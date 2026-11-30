@@ -11,7 +11,7 @@ outline: 2
 
 [API index](index.md) · [Guides](../guide/start.md) · [Examples](../examples/index.md)
 
-Source: [shared declarations](https://github.com/cubolateral/kinematic/blob/main/src/scripting/api.lua), [properties](https://github.com/cubolateral/kinematic/blob/main/src/scripting/property.lua) and [Rust metadata](https://github.com/cubolateral/kinematic/tree/main/src/core).
+Source: [shared declarations](https://github.com/cubolateral/kinematic/blob/main/src/scripting/api.lua), [tracks](https://github.com/cubolateral/kinematic/blob/main/src/scripting/track.lua) and [Rust metadata](https://github.com/cubolateral/kinematic/tree/main/src/core).
 
 Shared scripted object declaration metadata.
 
@@ -45,11 +45,11 @@ Initial state copied independently for each instance.
 
 <section class="api-member">
 
-### <code class="api-signature"><span class="api-name">inputs</span><span class="api-punctuation">?</span><span class="api-punctuation">: </span><span class="api-type-name">table</span><span class="api-punctuation">&lt;</span><span class="api-type-name">string</span><span class="api-punctuation">,</span> <a class="api-type-name" href="Property.html">Property</a> <span class="api-punctuation">|</span> <a class="api-type-name" href="Object.html">Object</a> <span class="api-punctuation">|</span> <a class="api-type-name" href="Audio.html">Audio</a> <span class="api-punctuation">|</span> <span class="api-type-name">string</span><span class="api-punctuation">&gt;</span></code> {#property-inputs}
+### <code class="api-signature"><span class="api-name">inputs</span><span class="api-punctuation">?</span><span class="api-punctuation">: </span><span class="api-type-name">table</span><span class="api-punctuation">&lt;</span><span class="api-type-name">string</span><span class="api-punctuation">,</span> <a class="api-type-name" href="Track.html">Track</a> <span class="api-punctuation">|</span> <a class="api-type-name" href="Object.html">Object</a> <span class="api-punctuation">|</span> <a class="api-type-name" href="Audio.html">Audio</a> <span class="api-punctuation">|</span> <span class="api-type-name">string</span><span class="api-punctuation">&gt;</span></code> {#property-inputs}
 
 <div class="api-description">
 
-Declared simulation dependencies; omitted inputs use own properties.
+Declared simulation dependencies; omitted inputs use own tracks.
 
 </div>
 

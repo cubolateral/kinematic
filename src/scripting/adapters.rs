@@ -4,12 +4,12 @@ use super::{
     runtime::{ObjectHandle, engine},
     value::ValueHandle,
 };
-use crate::core::{TrackValue, components::*, objects::*};
+use crate::core::{TrackAddress, TrackValue, components::*, objects::*};
 use mlua::{Result, UserData, UserDataMethods};
 use std::rc::Weak;
 
 struct SnapshotHandle {
-    value: Vec<(crate::core::TrackTarget, TrackValue)>,
+    value: Vec<(crate::core::TrackStorage, TrackValue)>,
     object: ObjectHandle,
 }
 impl UserData for SnapshotHandle {}
@@ -22,22 +22,39 @@ fn proxy(object: &ObjectHandle) -> Result<Script2DHandler> {
         runtime.animator.borrow().clone(),
     ))
 }
-fn snapshot_values(object: &ObjectHandle) -> Result<Vec<(crate::core::TrackTarget, TrackValue)>> {
+fn snapshot_values(object: &ObjectHandle) -> Result<Vec<(crate::core::TrackStorage, TrackValue)>> {
     let runtime = object.runtime()?;
+    let world_handle = runtime.world.borrow();
+    let world = world_handle.borrow();
+    let tracks = super::native::tracks(&world, object.entity);
+    if !runtime.building.get() {
+        return Ok(tracks
+            .into_iter()
+            .map(|storage| {
+                let value = storage.get(&world, object.entity);
+                (storage, value)
+            })
+            .collect());
+    }
 
-    super::native::properties(&runtime.world.borrow().borrow(), object.entity)
-        .into_iter()
-        .map(|target| {
-            let value = super::runtime::PropertyHandle {
-                object: object.clone(),
-                target: target.clone(),
-                channel: None,
-            }
-            .value()?;
-
-            Ok((target, value))
+    let values = runtime
+        .animator
+        .borrow()
+        .with_scheduled_sampler(&world, runtime.as_ref(), |sampler, time| {
+            tracks
+                .into_iter()
+                .map(|storage| {
+                    let address = TrackAddress {
+                        entity: object.entity,
+                        storage,
+                    };
+                    let value = sampler.sample(&address, None, time)?;
+                    Ok((address.storage, value))
+                })
+                .collect()
         })
-        .collect()
+        .map_err(mlua::Error::runtime)?;
+    Ok(values)
 }
 
 fn two_d(object: &ObjectHandle) -> Result<Script2DHandler> {
@@ -154,6 +171,25 @@ pub(super) fn object_methods<M: UserDataMethods<ObjectHandle>>(m: &mut M) {
         runtime.construction()?;
 
         let values = engine(|| snapshot_destinations(&runtime.world.borrow(), this.entity, true))?;
+        let world_handle = runtime.world.borrow();
+        let world = world_handle.borrow();
+        let values = runtime
+            .animator
+            .borrow()
+            .with_scheduled_sampler(&world, runtime.as_ref(), |sampler, _| {
+                values
+                    .into_iter()
+                    .map(|(storage, value)| {
+                        let address = TrackAddress {
+                            entity: this.entity,
+                            storage,
+                        };
+                        let value = sampler.initial(&address, value)?;
+                        Ok((address.storage, value))
+                    })
+                    .collect()
+            })
+            .map_err(mlua::Error::runtime)?;
 
         Ok(AnimationDefinition::destinations(this.clone(), values))
     });

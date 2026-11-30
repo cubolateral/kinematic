@@ -1,10 +1,14 @@
+use std::{
+    cell::{Cell, RefCell},
+    collections::HashMap,
+};
+
 use crate::core::{
-    Easing, Scene, SignalContext, SignalFrame, SignalHandle, Task, TrackInfo, TrackTarget,
-    TrackValue,
-    components::Animation,
-    normalized_quaternion,
+    Easing, Scene, SceneRuntime, SignalContext, SignalFrame, SignalHandle, Task, TrackAddress,
+    TrackInfo, TrackInput, TrackValue,
+    components::{BeforeTrackRead, TrackHistories, TrackSampler, Tracks},
     track::TrackRepeat,
-    types::{Quaternion, Vector3},
+    types::Vector3,
 };
 
 #[doc(hidden)]
@@ -58,35 +62,92 @@ impl Scheduling {
 pub(crate) struct Schedule {
     pub(crate) duration: f32,
     pub(crate) parallel: bool,
-    tweens: Vec<ScheduledTween>,
+    changes: Vec<ScheduledChange>,
     repeats: Vec<ScheduledRepeat>,
 }
 
+#[derive(Clone)]
 struct ScheduledRepeat {
     start: f32,
     duration: f32,
-    tweens: Vec<ScheduledTween>,
+    changes: Vec<ScheduledChange>,
+}
+
+impl ScheduledRepeat {
+    fn append_changes(&self, output: &mut Vec<ScheduledChange>, finite_count: usize) {
+        let mut changes = self.changes.clone();
+        changes.sort_by(|a, b| a.start.total_cmp(&b.start));
+        let mut initialized = HashMap::<TrackAddress, u8>::new();
+
+        for mut change in changes {
+            let address = &change.address;
+            let initialized = initialized.entry(address.clone()).or_default();
+            let new_channels = change.mask & !*initialized;
+            if new_channels != 0 {
+                assert!(
+                    !output[..finite_count].iter().any(|other| {
+                        other.start > self.start
+                            && other.address == *address
+                            && other.mask & new_channels != 0
+                    }),
+                    "Repeat overlaps another animation on track '{}'.",
+                    address.storage.name()
+                );
+                let fallback = match &change.action {
+                    TrackAction::Tween { from, .. } => Some(from.clone()),
+                    _ => None,
+                };
+                output.push(ScheduledChange {
+                    start: self.start,
+                    address: address.clone(),
+                    mask: new_channels,
+                    action: TrackAction::BeginRepeat {
+                        repeat: TrackRepeat {
+                            start: self.start,
+                            duration: self.duration,
+                        },
+                        fallback,
+                    },
+                });
+                *initialized |= new_channels;
+            }
+
+            change.start += self.start;
+            output.push(change);
+        }
+    }
 }
 
 #[derive(Clone)]
-struct ScheduledTween {
+struct ScheduledChange {
     start: f32,
-    entity: hecs::Entity,
-    target: TrackTarget,
-    from: TrackValue,
-    to: TrackValue,
-    duration: f32,
-    easing: Easing,
-    rotation: Option<(Vector3, f32)>,
+    address: TrackAddress,
     mask: u8,
-    relative: u8,
-    implicit: bool,
+    action: TrackAction,
 }
 
-impl ScheduledTween {
+#[derive(Clone)]
+enum TrackAction {
+    Set(TrackInput, bool),
+    BeginRepeat {
+        repeat: TrackRepeat,
+        fallback: Option<TrackValue>,
+    },
+    Tween {
+        from: TrackValue,
+        to: TrackValue,
+        duration: f32,
+        easing: Easing,
+        rotation: Option<(Vector3, f32)>,
+        relative: u8,
+        implicit: bool,
+    },
+}
+
+impl ScheduledChange {
     fn redundant(
         &self,
-        animation: &Animation,
+        tracks: &Tracks,
         world: &hecs::World,
         later: &[Self],
         repeats: &[ScheduledRepeat],
@@ -95,105 +156,290 @@ impl ScheduledTween {
             return true;
         }
 
-        if self.rotation.is_some() || self.from != self.to || self.mask.count_ones() != 1 {
+        let TrackAction::Tween {
+            from,
+            to,
+            duration,
+            rotation,
+            ..
+        } = &self.action
+        else {
+            return false;
+        };
+
+        if rotation.is_some() || from != to || self.mask.count_ones() != 1 {
             return false;
         }
 
         let channel = self.mask.trailing_zeros() as u8;
-        let target = if self.from.channels() == 1 {
-            self.target.clone()
-        } else {
-            self.target.clone().component(channel)
-        };
-        let same_value = |left: &TrackValue, right: &TrackValue| {
-            if self.from.channels() == 1 {
-                left == right
-            } else {
-                left.same_channel(right, channel)
-            }
-        };
-        let next = later.iter().find(|tween| {
-            tween.entity == self.entity
-                && tween.target.same_field(&self.target)
-                && tween.mask & self.mask != 0
-        });
+        let same_value = |left: &TrackValue, right: &TrackValue| left.same_channel(right, channel);
+        let overlaps =
+            |change: &&Self| change.address == self.address && change.mask & self.mask != 0;
+        let next = later.iter().find(overlaps);
 
-        if next.is_some_and(|next| next.start < self.start + self.duration)
-            || repeats.iter().any(|repeat| {
-                repeat.tweens.iter().any(|tween| {
-                    tween.entity == self.entity
-                        && tween.target.same_field(&self.target)
-                        && tween.mask & self.mask != 0
-                })
-            })
+        if next.is_some_and(|next| next.start < self.start + duration)
+            || repeats
+                .iter()
+                .any(|repeat| repeat.changes.iter().any(|change| overlaps(&change)))
         {
             return false;
         }
 
-        if let Some(track) = animation
-            .tracks
-            .iter()
-            .find(|track| track.track.target.same(&target))
+        if let Some(curve) = tracks
+            .find(&self.address.storage)
+            .and_then(|track| track.curve(channel))
         {
-            return track.track.repeat.is_none()
-                && track.track.keyframes.last().is_some_and(|last| {
-                    last.time <= self.start && same_value(&last.value, &self.from)
-                });
+            return curve.binding(self.start).is_none()
+                && curve.repeat.is_none()
+                && curve
+                    .keyframes
+                    .last()
+                    .is_some_and(|last| last.time <= self.start && same_value(&last.value, from));
         }
 
-        next.map_or_else(
-            || same_value(&target.get(world, self.entity), &self.from),
-            |next| same_value(&next.from, &self.from),
-        )
+        match next {
+            Some(Self {
+                action: TrackAction::Tween { from: next, .. },
+                ..
+            }) => same_value(next, from),
+            _ => same_value(&self.address.storage.get(world, self.address.entity), from),
+        }
     }
 
-    fn append(self, animation: &mut Animation, offset: f32) {
-        let start = offset + self.start;
+    fn apply(
+        &self,
+        world: &hecs::World,
+        pending: &TrackHistories,
+        runtime: Option<&dyn SceneRuntime>,
+        before_read: Option<&BeforeTrackRead<'_>>,
+    ) -> Result<(), String> {
+        let TrackAddress { entity, storage } = &self.address;
+        let (base, recorded) = {
+            let pending = pending.borrow();
+            let current = pending[entity].find(storage);
+            if let Some(track) = current {
+                let mask = track
+                    .curves
+                    .iter()
+                    .fold(0, |mask, (channel, _)| mask | (1 << channel));
+                (track.base.clone(), mask)
+            } else {
+                (storage.get(world, *entity), 0)
+            }
+        };
+        let mut starts = Vec::new();
+        let implicit_start = match &self.action {
+            TrackAction::Tween {
+                from,
+                implicit: true,
+                ..
+            } => Some(from),
+            TrackAction::BeginRepeat { fallback, .. } => Some(fallback.as_ref().unwrap_or(&base)),
+            _ => None,
+        };
 
-        for channel in 0..self.from.channels() {
+        if let Some(from) = implicit_start {
+            let mut sampler = TrackSampler::new(world, runtime);
+            sampler.pending = Some(pending);
+            sampler.before_read = before_read;
+
+            for channel in 0..base.channels() {
+                if self.mask & (1 << channel) != 0 {
+                    let value = if recorded & (1 << channel) != 0 {
+                        sampler.sample(&self.address, Some(channel), self.start)?
+                    } else {
+                        from.clone()
+                    };
+
+                    starts.push((channel, value));
+                }
+            }
+        }
+
+        let mut pending = pending.borrow_mut();
+        let track = pending
+            .get_mut(entity)
+            .unwrap()
+            .get_or_insert(storage.clone(), base.clone());
+
+        for channel in 0..base.channels() {
             let bit = 1 << channel;
 
             if self.mask & bit == 0 {
                 continue;
             }
 
-            let target = if self.from.channels() == 1 {
-                self.target.clone()
-            } else {
-                self.target.clone().component(channel)
-            };
-            let track = animation.target_mut(target);
-            let from = if self.implicit {
-                track.sample(start).unwrap_or_else(|| self.from.clone())
-            } else {
-                self.from.clone()
-            };
-            let to = if self.relative & bit != 0 {
-                from.add_difference(&self.from, &self.to)
-            } else {
-                self.to.clone()
-            };
+            let curve = track.curve_mut(channel);
+            match &self.action {
+                TrackAction::Set(TrackInput::Expression(expression), initialize) => {
+                    curve.bind(self.start, *expression, &base, *initialize);
+                }
+                TrackAction::Set(TrackInput::Value(value), _) => {
+                    let previous = curve.sample(self.start).unwrap_or_else(|| base.clone());
+                    curve.add_tween(self.start, previous, value.clone(), 0.0, Easing::Linear);
+                }
+                TrackAction::BeginRepeat { repeat, .. } => {
+                    assert!(
+                        curve.repeat.is_none()
+                            && curve
+                                .keyframes
+                                .last()
+                                .is_none_or(|frame| frame.time <= self.start),
+                        "Repeat overlaps another animation on track '{}'.",
+                        storage.name()
+                    );
+                    let value = starts
+                        .iter()
+                        .find(|(index, _)| *index == channel)
+                        .unwrap()
+                        .1
+                        .clone();
+                    curve.add_tween(self.start, value.clone(), value, 0.0, Easing::Linear);
+                    curve.repeat = Some(*repeat);
+                }
+                TrackAction::Tween {
+                    from,
+                    to,
+                    duration,
+                    easing,
+                    rotation,
+                    relative,
+                    implicit,
+                } => {
+                    let start = if *implicit {
+                        starts
+                            .iter()
+                            .find(|(index, _)| *index == channel)
+                            .unwrap()
+                            .1
+                            .clone()
+                    } else {
+                        from.clone()
+                    };
+                    let mut finish = if relative & bit != 0 {
+                        let value = start.add_difference(from, to);
+                        if let Some(runtime) = runtime {
+                            runtime.validate_track(&self.address, &value)?;
+                        }
+                        value
+                    } else {
+                        to.clone()
+                    };
 
-            if let Some((axis, angle)) = self.rotation {
-                let TrackValue::Quaternion(from) = from else {
-                    unreachable!("Rotation must have a quaternion starting value.");
-                };
+                    if self.mask & (1 << TrackValue::PAINT_GRADIENT_CHANNEL) != 0
+                        && let (TrackValue::Paint(from), TrackValue::Paint(to)) =
+                            (&start, &mut finish)
+                        && to.gradient.is_some()
+                    {
+                        to.color = from.color;
+                    }
 
-                track.add_rotation_tween(start, from, axis, angle, self.duration, self.easing);
-            } else {
-                track.add_tween(start, from, to, self.duration, self.easing);
+                    if let Some((axis, angle)) = rotation {
+                        let TrackValue::Quaternion(start) = start else {
+                            unreachable!("Rotation must have a quaternion starting value.");
+                        };
+                        curve.add_rotation_tween(
+                            self.start, start, *axis, *angle, *duration, *easing,
+                        );
+                    } else {
+                        curve.add_tween(self.start, start, finish, *duration, *easing);
+                    }
+                }
             }
         }
+
+        Ok(())
+    }
+}
+
+struct ScheduledBatch<'a> {
+    changes: &'a [ScheduledChange],
+    following: &'a [ScheduledChange],
+    repeats: &'a [ScheduledRepeat],
+    by_track: HashMap<&'a TrackAddress, Vec<usize>>,
+    state: Vec<Cell<BatchState>>,
+    pending: &'a TrackHistories,
+    world: &'a hecs::World,
+    runtime: Option<&'a dyn SceneRuntime>,
+    compact: bool,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum BatchState {
+    Pending,
+    Applying,
+    Applied,
+}
+
+impl ScheduledBatch<'_> {
+    fn apply(&self, index: usize) -> Result<(), String> {
+        if self.state[index].get() != BatchState::Pending {
+            return Ok(());
+        }
+
+        self.state[index].set(BatchState::Applying);
+        let change = &self.changes[index];
+        let writes = &self.by_track[&change.address];
+        let previous = writes.partition_point(|&other| other < index);
+        if previous > 0 {
+            self.apply(writes[previous - 1])?;
+        }
+
+        {
+            let mut pending = self.pending.borrow_mut();
+            let tracks = pending.entry(change.address.entity).or_insert_with(|| {
+                self.world
+                    .get::<&Tracks>(change.address.entity)
+                    .map_or_else(|_| Tracks::default(), |tracks| (*tracks).clone())
+            });
+            if self.compact
+                && change.redundant(
+                    tracks,
+                    self.world,
+                    &self.following[index + 1..],
+                    self.repeats,
+                )
+            {
+                self.state[index].set(BatchState::Applied);
+                return Ok(());
+            }
+        }
+
+        change.apply(
+            self.world,
+            self.pending,
+            self.runtime,
+            Some(&|dependency, channel| {
+                if *dependency != change.address
+                    && let Some(indices) = self.by_track.get(dependency)
+                    && indices
+                        .iter()
+                        .all(|&index| self.state[index].get() != BatchState::Applying)
+                {
+                    for &index in indices {
+                        if channel
+                            .is_none_or(|channel| self.changes[index].mask & (1 << channel) != 0)
+                        {
+                            self.apply(index)?;
+                        }
+                    }
+                }
+
+                Ok(())
+            }),
+        )?;
+        self.state[index].set(BatchState::Applied);
+
+        Ok(())
     }
 }
 
 impl Schedule {
     fn from_task(task: Task) -> Self {
         match task {
-            Task::RuntimeTween {
+            Task::TrackTween {
                 rotation,
-                entity,
-                target,
+                address,
                 from,
                 to,
                 duration,
@@ -201,177 +447,42 @@ impl Schedule {
                 mask,
                 relative,
                 implicit,
-            } => Self::tween(ScheduledTween {
-                start: 0.0,
-                entity,
-                target,
-                from,
-                to,
-                duration,
-                easing,
-                mask,
-                relative,
-                implicit,
-                rotation,
-            }),
-            Task::Tween {
-                entity,
-                type_id,
-                track_info,
-                from,
-                to,
-                duration,
-                easing,
-            } => Self::tween(ScheduledTween {
-                start: 0.0,
-                entity,
-                target: TrackTarget::property(type_id, track_info),
-                mask: (1 << from.channels()) - 1,
-                from,
-                to,
-                duration,
-                easing,
-                rotation: None,
-                relative: 0,
-                implicit: false,
-            }),
-            Task::PropertyTween {
-                entity,
-                type_id,
-                track_info,
-                from,
-                to,
-                duration,
-                easing,
-                mask,
-                relative,
-                implicit,
-            } => Self::tween(ScheduledTween {
-                start: 0.0,
-                entity,
-                target: TrackTarget::property(type_id, track_info),
-                from,
-                to,
-                duration,
-                easing,
-                rotation: None,
-                mask,
-                relative,
-                implicit,
-            }),
-            Task::UniformTween {
-                entity,
-                name,
-                from,
-                to,
-                duration,
-                easing,
-            } => Self::tween(ScheduledTween {
-                start: 0.0,
-                entity,
-                target: TrackTarget::uniform(name),
-                mask: (1 << from.channels()) - 1,
-                from,
-                to,
-                duration,
-                easing,
-                rotation: None,
-                relative: 0,
-                implicit: false,
-            }),
-            Task::UniformPropertyTween {
-                entity,
-                name,
-                from,
-                to,
-                duration,
-                easing,
-                implicit,
-            } => Self::tween(ScheduledTween {
-                start: 0.0,
-                entity,
-                target: TrackTarget::uniform(name),
-                mask: if implicit {
-                    from.changed_channels(&to)
-                } else {
-                    (1 << from.channels()) - 1
-                },
-                from,
-                to,
-                duration,
-                easing,
-                rotation: None,
-                relative: 0,
-                implicit,
-            }),
-            Task::RotationTween {
-                entity,
-                type_id,
-                track_info,
-                from,
-                axis,
-                angle,
-                duration,
-                easing,
             } => {
-                assert!(
-                    axis.is_finite() && axis.length_squared() > f32::EPSILON,
-                    "Rotation axis must be finite and non-zero."
-                );
-                assert!(angle.is_finite(), "Rotation angle must be finite.");
+                validate_duration(duration);
 
-                let axis = axis.normalize();
-                let from = normalized_quaternion(from);
-                let to = normalized_quaternion(from * Quaternion::from_axis_angle(axis, angle));
-
-                Self::tween(ScheduledTween {
-                    start: 0.0,
-                    entity,
-                    target: TrackTarget::property(type_id, track_info),
-                    from: TrackValue::Quaternion(from),
-                    to: TrackValue::Quaternion(to),
+                Self {
                     duration,
-                    easing,
-                    rotation: Some((axis, angle)),
-                    mask: 1,
-                    relative: 0,
-                    implicit: false,
-                })
+                    changes: vec![ScheduledChange {
+                        start: 0.0,
+                        address,
+                        mask,
+                        action: TrackAction::Tween {
+                            from,
+                            to,
+                            duration,
+                            easing,
+                            rotation,
+                            relative,
+                            implicit,
+                        },
+                    }],
+                    ..Self::default()
+                }
             }
-            Task::RotationPropertyTween {
-                entity,
-                type_id,
-                track_info,
-                from,
-                axis,
-                angle,
-                duration,
-                easing,
-            } => {
-                assert!(
-                    axis.is_finite() && axis.length_squared() > f32::EPSILON,
-                    "Rotation axis must be finite and non-zero."
-                );
-                assert!(angle.is_finite(), "Rotation angle must be finite.");
-
-                let axis = axis.normalize();
-                let from = normalized_quaternion(from);
-                let to = normalized_quaternion(from * Quaternion::from_axis_angle(axis, angle));
-
-                Self::tween(ScheduledTween {
+            Task::SetTrack {
+                address,
+                mask,
+                input,
+                initialize,
+            } => Self {
+                changes: vec![ScheduledChange {
                     start: 0.0,
-                    entity,
-                    target: TrackTarget::property(type_id, track_info),
-                    from: TrackValue::Quaternion(from),
-                    to: TrackValue::Quaternion(to),
-                    duration,
-                    easing,
-                    rotation: Some((axis, angle)),
-                    mask: 1,
-                    relative: 0,
-                    implicit: true,
-                })
-            }
+                    address,
+                    mask,
+                    action: TrackAction::Set(input, initialize),
+                }],
+                ..Self::default()
+            },
             Task::Wait(duration) => {
                 validate_duration(duration);
 
@@ -383,23 +494,6 @@ impl Schedule {
             Task::Chain(tasks) => Self::group(tasks, Scheduling::Sequential),
             Task::All(tasks) => Self::group(tasks, Scheduling::Parallel),
             Task::Repeat(tasks) => Self::group(tasks, Scheduling::Sequential).repeated(),
-        }
-    }
-
-    fn tween(mut tween: ScheduledTween) -> Self {
-        if let (TrackValue::Paint(from), TrackValue::Paint(to)) = (&tween.from, &mut tween.to)
-            && to.gradient.is_some()
-            && tween.mask & (1 << TrackValue::PAINT_GRADIENT_CHANNEL) != 0
-        {
-            to.color = from.color;
-        }
-
-        validate_duration(tween.duration);
-
-        Self {
-            duration: tween.duration,
-            tweens: vec![tween],
-            ..Self::default()
         }
     }
 
@@ -422,15 +516,15 @@ impl Schedule {
 
         validate_duration(self.duration);
 
-        for tween in &mut child.tweens {
-            tween.start += offset;
+        for change in &mut child.changes {
+            change.start += offset;
         }
 
         for repeat in &mut child.repeats {
             repeat.start += offset;
         }
 
-        self.tweens.extend(child.tweens);
+        self.changes.extend(child.changes);
         self.repeats.extend(child.repeats);
     }
 
@@ -444,110 +538,94 @@ impl Schedule {
             "Repeat cycles must have a finite, positive duration."
         );
         assert!(
-            !self.tweens.is_empty(),
+            !self.changes.is_empty(),
             "Repeat cycles must contain an animation."
         );
 
         Self {
             duration: 0.0,
             parallel: false,
-            tweens: vec![],
+            changes: vec![],
             repeats: vec![ScheduledRepeat {
                 start: 0.0,
                 duration: self.duration,
-                tweens: self
-                    .tweens
+                changes: self
+                    .changes
                     .into_iter()
-                    .map(|mut tween| {
-                        if tween.mask == 0 {
-                            tween.mask = (1 << tween.from.channels()) - 1;
+                    .map(|mut change| {
+                        if change.mask == 0
+                            && let TrackAction::Tween { from, .. } = &change.action
+                        {
+                            change.mask = (1 << from.channels()) - 1;
                         }
 
-                        tween
+                        change
                     })
                     .collect(),
             }],
         }
     }
 
-    pub(crate) fn compile(mut self, scene: &Scene) -> f32 {
-        // Stable ordering preserves instantaneous changes at shared endpoints.
-        self.tweens.sort_by(|a, b| a.start.total_cmp(&b.start));
-
+    pub(crate) fn compile(self, scene: &Scene) -> f32 {
         let world = scene.world();
-        let mut tweens = self.tweens.into_iter();
+        let duration = self.duration;
+        let histories = self
+            .materialize(&world, scene.track_runtime(), true)
+            .unwrap_or_else(|error| panic!("{error}"));
 
-        while let Some(tween) = tweens.next() {
-            let mut animation = world.get::<&mut Animation>(tween.entity).unwrap();
-
-            if !tween.redundant(&animation, &world, tweens.as_slice(), &self.repeats) {
-                tween.append(&mut animation, 0.0);
-            }
-        }
-
-        for mut repeat in self.repeats {
-            repeat.tweens.sort_by(|a, b| a.start.total_cmp(&b.start));
-
-            let mut initialized: Vec<(hecs::Entity, TrackTarget)> = Vec::new();
-
-            for tween in repeat.tweens {
-                let mut animation = world.get::<&mut Animation>(tween.entity).unwrap();
-
-                for channel in 0..tween.from.channels() {
-                    if tween.mask & (1 << channel) == 0 {
-                        continue;
-                    }
-
-                    let target = if tween.from.channels() == 1 {
-                        tween.target.clone()
-                    } else {
-                        tween.target.clone().component(channel)
-                    };
-
-                    if initialized.iter().any(|(entity, initialized)| {
-                        *entity == tween.entity && initialized.same(&target)
-                    }) {
-                        continue;
-                    }
-
-                    initialized.push((tween.entity, target.clone()));
-
-                    let name = target.name().to_owned();
-                    let track = animation.target_mut(target);
-
-                    assert!(
-                        track.repeat.is_none()
-                            && track
-                                .keyframes
-                                .last()
-                                .is_none_or(|last| last.time <= repeat.start),
-                        "Repeat overlaps another animation on property '{}'.",
-                        name
-                    );
-
-                    track.add_tween(
-                        repeat.start,
-                        tween.from.clone(),
-                        tween.from.clone(),
-                        0.0,
-                        Easing::Linear,
-                    );
-
-                    track.repeat = Some(TrackRepeat {
-                        start: repeat.start,
-                        duration: repeat.duration,
-                    });
-                }
-
-                tween.append(&mut animation, repeat.start);
-            }
+        for (entity, tracks) in histories {
+            *world.get::<&mut Tracks>(entity).unwrap() = tracks;
         }
 
         drop(world);
-
         scene.compile_runtime();
 
-        self.duration
+        duration
+    }
+
+    fn materialize(
+        mut self,
+        world: &hecs::World,
+        runtime: Option<&dyn SceneRuntime>,
+        compact: bool,
+    ) -> Result<HashMap<hecs::Entity, Tracks>, String> {
+        let finite_count = self.changes.len();
+        for repeat in &self.repeats {
+            repeat.append_changes(&mut self.changes, finite_count);
+        }
+
+        // Stable ordering preserves successive writes to the same track.
+        self.changes.sort_by(|a, b| a.start.total_cmp(&b.start));
+
+        let pending = RefCell::new(HashMap::new());
+        let mut rest = self.changes.as_slice();
+        while let Some(first) = rest.first() {
+            let end = rest.partition_point(|change| change.start == first.start);
+            let changes = &rest[..end];
+            let mut by_track = HashMap::<_, Vec<_>>::new();
+            for (index, change) in changes.iter().enumerate() {
+                by_track.entry(&change.address).or_default().push(index);
+            }
+
+            let batch = ScheduledBatch {
+                changes,
+                following: rest,
+                repeats: &self.repeats,
+                by_track,
+                state: vec![Cell::new(BatchState::Pending); end],
+                pending: &pending,
+                world,
+                runtime,
+                compact,
+            };
+            for index in 0..end {
+                batch.apply(index)?;
+            }
+
+            rest = &rest[end..];
+        }
+
+        Ok(pending.into_inner())
     }
 }
 
@@ -734,90 +812,50 @@ impl AnimatorHandle {
     pub(crate) fn sample_scheduled(
         &self,
         world: &hecs::World,
-        entity: hecs::Entity,
-        target: &TrackTarget,
-    ) -> TrackValue {
-        fn append(state: &AnimatorState, entity: hecs::Entity, animation: &mut Animation) {
+        address: &TrackAddress,
+        channel: Option<u8>,
+        runtime: &dyn SceneRuntime,
+    ) -> Result<TrackValue, String> {
+        self.with_scheduled_sampler(world, runtime, |sampler, time| {
+            sampler.sample(address, channel, time)
+        })
+    }
+
+    pub(crate) fn with_scheduled_sampler<T>(
+        &self,
+        world: &hecs::World,
+        runtime: &dyn SceneRuntime,
+        sample: impl FnOnce(&TrackSampler<'_>, f32) -> Result<T, String>,
+    ) -> Result<T, String> {
+        fn collect(state: &AnimatorState, pending: &mut Schedule) {
             if let Some(parent) = state.parent.as_ref().and_then(|parent| parent.upgrade()) {
-                append(&parent.borrow(), entity, animation);
+                collect(&parent.borrow(), pending);
             }
 
-            let mut tweens = state
-                .schedule
-                .tweens
-                .iter()
-                .filter(|t| t.entity == entity)
-                .cloned()
-                .collect::<Vec<_>>();
-
-            tweens.sort_by(|a, b| a.start.total_cmp(&b.start));
-
-            for tween in tweens {
-                tween.append(animation, state.start_time);
-            }
-
-            for repeat in &state.schedule.repeats {
-                let mut initialized: Vec<TrackTarget> = Vec::new();
-                let mut tweens = repeat
-                    .tweens
-                    .iter()
-                    .filter(|t| t.entity == entity)
-                    .cloned()
-                    .collect::<Vec<_>>();
-
-                tweens.sort_by(|a, b| a.start.total_cmp(&b.start));
-
-                for tween in tweens {
-                    for channel in 0..tween.from.channels() {
-                        if tween.mask & (1 << channel) == 0 {
-                            continue;
-                        }
-
-                        let target = if tween.from.channels() == 1 {
-                            tween.target.clone()
-                        } else {
-                            tween.target.clone().component(channel)
-                        };
-
-                        if initialized.iter().any(|previous| previous.same(&target)) {
-                            continue;
-                        }
-
-                        initialized.push(target.clone());
-
-                        let track = animation.target_mut(target);
-                        let start = state.start_time + repeat.start;
-
-                        track.add_tween(
-                            start,
-                            tween.from.clone(),
-                            tween.from.clone(),
-                            0.0,
-                            Easing::Linear,
-                        );
-
-                        track.repeat = Some(TrackRepeat {
-                            start,
-                            duration: repeat.duration,
-                        });
-                    }
-
-                    tween.append(animation, state.start_time + repeat.start);
-                }
-            }
+            pending
+                .changes
+                .extend(state.schedule.changes.iter().cloned().map(|mut change| {
+                    change.start += state.start_time;
+                    change
+                }));
+            pending
+                .repeats
+                .extend(state.schedule.repeats.iter().cloned().map(|mut repeat| {
+                    repeat.start += state.start_time;
+                    repeat
+                }));
         }
 
+        let mut schedule = Schedule::default();
         let active = self.active();
         let state = active.state.borrow();
-        let mut animation = Animation::default();
+        collect(&state, &mut schedule);
+        let time = state.time();
 
-        append(&state, entity, &mut animation);
-
-        let base = target.get(world, entity);
-
-        animation
-            .sample_target(target, state.time(), base.clone())
-            .unwrap_or(base)
+        let pending = RefCell::new(schedule.materialize(world, Some(runtime), false)?);
+        let mut sampler = TrackSampler::new(world, Some(runtime));
+        sampler.pending = Some(&pending);
+        sample(&sampler, time)
     }
 
     pub(crate) fn play(&self, task: Task) {

@@ -3,7 +3,7 @@ editLink: false
 outline: 2
 ---
 
-# PropertyDefinition
+# TrackDefinition
 
 ::: v-pre
 
@@ -11,7 +11,9 @@ outline: 2
 
 [API index](index.md) · [Guides](../guide/start.md) · [Examples](../examples/index.md)
 
-Source: [shared declarations](https://github.com/cubolateral/kinematic/blob/main/src/scripting/api.lua), [properties](https://github.com/cubolateral/kinematic/blob/main/src/scripting/property.lua) and [Rust metadata](https://github.com/cubolateral/kinematic/tree/main/src/core).
+Source: [shared declarations](https://github.com/cubolateral/kinematic/blob/main/src/scripting/api.lua), [tracks](https://github.com/cubolateral/kinematic/blob/main/src/scripting/track.lua) and [Rust metadata](https://github.com/cubolateral/kinematic/tree/main/src/core).
+
+A track schema, with its type determined by the required default.
 
 ## Properties
 
@@ -23,7 +25,7 @@ Source: [shared declarations](https://github.com/cubolateral/kinematic/blob/main
 
 <div class="api-description">
 
-Required initial value; determines the property type.
+Required initial value.
 
 </div>
 
@@ -35,7 +37,7 @@ Required initial value; determines the property type.
 
 <div class="api-description">
 
-Optional lower bound for a numeric property.
+Optional lower bound for a numeric track.
 
 </div>
 
@@ -47,7 +49,7 @@ Optional lower bound for a numeric property.
 
 <div class="api-description">
 
-Optional upper bound for a numeric property.
+Optional upper bound for a numeric track.
 
 </div>
 
@@ -59,7 +61,7 @@ Optional upper bound for a numeric property.
 
 <div class="api-description">
 
-Allowed snake_case values for a string property.
+Allowed snake_case values for a string track.
 
 </div>
 

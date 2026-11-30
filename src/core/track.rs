@@ -1,6 +1,9 @@
+use std::hash::{Hash, Hasher};
+
 use crate::core::{
-    AnimatorHandle, Easing, SceneWorld, SignalFrame, SignalHandle, Tween,
-    components::{Animation, Inspection, TreeNode},
+    AnimatorHandle, CustomTracks, Easing, SceneWorld, SignalFrame, SignalHandle, TrackSchema,
+    Tween,
+    components::{Inspection, Name, Tracks, TreeNode},
     objects::HandlerContext,
     types::{CodeRanges, Color, LatexSelection, Paint, Quad, Quaternion, Vector2, Vector3},
 };
@@ -14,111 +17,95 @@ pub type TrackId = u32;
 
 #[derive(Clone, Debug)]
 #[doc(hidden)]
-pub enum TrackTarget {
-    Property {
+pub enum TrackStorage {
+    Native {
         type_id: std::any::TypeId,
         info: &'static TrackInfo,
     },
 
     Uniform(String),
-    Dynamic(std::sync::Arc<crate::core::PropertySchema>),
-    Component {
-        target: Box<TrackTarget>,
-        channel: u8,
-    },
+    Custom(std::sync::Arc<crate::core::TrackSchema>),
 }
 
-impl TrackTarget {
-    pub(crate) fn property(type_id: std::any::TypeId, info: &'static TrackInfo) -> Self {
-        Self::Property { type_id, info }
+impl TrackStorage {
+    pub(crate) fn native(type_id: std::any::TypeId, info: &'static TrackInfo) -> Self {
+        Self::Native { type_id, info }
     }
 
     pub(crate) fn uniform(name: impl Into<String>) -> Self {
         Self::Uniform(name.into())
     }
 
-    pub(crate) fn component(self, channel: u8) -> Self {
-        Self::Component {
-            target: Box::new(self),
-            channel,
-        }
-    }
-
-    pub(crate) fn same_field(&self, other: &Self) -> bool {
-        match self {
-            Self::Component { target, .. } => target.same_field(other),
-            _ => match other {
-                Self::Component { target, .. } => self.same_field(target),
-                _ => self.same(other),
-            },
-        }
-    }
-
-    pub(crate) fn channel(&self) -> Option<u8> {
-        match self {
-            Self::Component { channel, .. } => Some(*channel),
-            _ => None,
-        }
-    }
-
     pub(crate) fn same(&self, other: &Self) -> bool {
+        self == other
+    }
+}
+
+impl PartialEq for TrackStorage {
+    fn eq(&self, other: &Self) -> bool {
         match (self, other) {
             (
-                Self::Property {
+                Self::Native {
                     type_id: left_type,
                     info: left_info,
                 },
-                Self::Property {
+                Self::Native {
                     type_id: right_type,
                     info: right_info,
                 },
             ) => left_type == right_type && left_info.id == right_info.id,
             (Self::Uniform(left), Self::Uniform(right)) => left == right,
-            (Self::Dynamic(left), Self::Dynamic(right)) => left == right,
-            (
-                Self::Component {
-                    target: left,
-                    channel: left_channel,
-                },
-                Self::Component {
-                    target: right,
-                    channel: right_channel,
-                },
-            ) => left_channel == right_channel && left.same(right),
+            (Self::Custom(left), Self::Custom(right)) => left.name == right.name,
             _ => false,
         }
     }
+}
 
+impl Eq for TrackStorage {}
+
+impl Hash for TrackStorage {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        std::mem::discriminant(self).hash(state);
+        match self {
+            Self::Native { type_id, info } => {
+                type_id.hash(state);
+                info.id.hash(state);
+            }
+            Self::Uniform(name) => name.hash(state),
+            Self::Custom(schema) => schema.name.hash(state),
+        }
+    }
+}
+
+impl TrackStorage {
     pub(crate) fn name(&self) -> &str {
         match self {
-            Self::Property { info, .. } => info.name,
+            Self::Native { info, .. } => info.name,
             Self::Uniform(name) => name,
-            Self::Dynamic(schema) => &schema.name,
-            Self::Component { target, .. } => target.name(),
+            Self::Custom(schema) => &schema.name,
         }
     }
 
     pub(crate) fn get(&self, world: &hecs::World, entity: hecs::Entity) -> TrackValue {
         match self {
-            Self::Property { info, .. } => (info.get)(world, entity),
-            Self::Dynamic(schema) => world
-                .get::<&crate::core::Properties>(entity)
+            Self::Native { info, .. } => (info.get)(world, entity),
+            Self::Custom(schema) => world
+                .get::<&crate::core::CustomTracks>(entity)
                 .unwrap()
                 .fields[&schema.name]
                 .1
                 .clone(),
             Self::Uniform(name) => crate::core::objects::shader_uniform(world, entity, name)
                 .unwrap_or_else(|error| panic!("{error}")),
-            Self::Component { target, .. } => target.get(world, entity),
         }
     }
 
     pub(crate) fn set(&self, world: &hecs::World, entity: hecs::Entity, value: TrackValue) {
         match self {
-            Self::Property { info, .. } => (info.set)(world, entity, value),
-            Self::Dynamic(schema) => {
+            Self::Native { info, .. } => (info.set)(world, entity, value),
+            Self::Custom(schema) => {
                 world
-                    .get::<&mut crate::core::Properties>(entity)
+                    .get::<&mut crate::core::CustomTracks>(entity)
                     .unwrap()
                     .fields
                     .get_mut(&schema.name)
@@ -129,33 +116,65 @@ impl TrackTarget {
                 crate::core::objects::set_shader_uniform(world, entity, name, value)
                     .unwrap_or_else(|error| panic!("{error}"));
             }
-            Self::Component { target, channel } => {
-                let current = target.get(world, entity);
+        }
+    }
 
-                target.set(world, entity, current.with_channel(&value, *channel));
-            }
+    pub(crate) fn limits(&self) -> &TrackLimits {
+        match self {
+            Self::Native { info, .. } => &info.limits,
+            Self::Custom(schema) => &schema.limits,
+            Self::Uniform(_) => &TrackLimits::None,
         }
     }
 
     pub(crate) fn clamp(&self, value: TrackValue) -> TrackValue {
+        self.limits().clamp(value)
+    }
+
+    pub(crate) fn choices(&self) -> TrackChoices {
         match self {
-            Self::Property { info, .. } => info.clamp(value),
-            Self::Uniform(_) => value,
-            Self::Dynamic(schema) => schema.clamp(value),
-            Self::Component { target, .. } => target.clamp(value),
+            Self::Native { info, .. } => info.choices,
+            _ => TrackChoices::None,
         }
+    }
+
+    pub(crate) fn validate(&self, value: &TrackValue) -> Result<(), String> {
+        if let Self::Custom(schema) = self {
+            return schema.validate(value);
+        }
+
+        value.validate()?;
+        if self.clamp(value.clone()) != *value {
+            return Err(format!(
+                "Track '{}' is outside its allowed range.",
+                self.name()
+            ));
+        }
+
+        Ok(())
     }
 
     pub(crate) fn uniform_name(&self) -> Option<&str> {
         match self {
             Self::Uniform(name) => Some(name),
-            Self::Property { .. } | Self::Dynamic(_) => None,
-            Self::Component { target, .. } => target.uniform_name(),
+            Self::Native { .. } | Self::Custom(_) => None,
         }
     }
 }
 
-#[derive(Debug)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(crate) struct TrackExpression {
+    pub(crate) revision: u64,
+    pub(crate) index: usize,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub(crate) struct TrackAddress {
+    pub(crate) entity: hecs::Entity,
+    pub(crate) storage: TrackStorage,
+}
+
+#[derive(Clone, Debug)]
 pub(crate) struct Keyframe {
     pub time: f32,
     pub value: TrackValue,
@@ -187,80 +206,78 @@ impl TrackRepeat {
     }
 }
 
-#[derive(Debug)]
-pub(crate) struct Track {
-    pub(crate) target: TrackTarget,
+#[derive(Clone, Debug)]
+pub(crate) struct TrackCurve {
+    limits: TrackLimits,
+    bindings: Vec<(f32, Option<TrackExpression>)>,
+    pub(crate) initial_binding: Option<(f32, TrackExpression)>,
     pub keyframes: Vec<Keyframe>,
     pub repeat: Option<TrackRepeat>,
-    current_tween_range: (f32, f32),
-    current_tween_start: usize,
 }
 
-impl Track {
+impl TrackCurve {
     /// Creates an empty track for a single component field.
     #[cfg(test)]
     pub fn new(info: &'static TrackInfo) -> Self {
-        Self::property(std::any::TypeId::of::<()>(), info)
+        Self::new_curve(*TrackStorage::native(std::any::TypeId::of::<()>(), info).limits())
     }
 
-    #[cfg(test)]
-    pub(crate) fn property(type_id: std::any::TypeId, info: &'static TrackInfo) -> Self {
-        Self::for_target(TrackTarget::property(type_id, info))
-    }
-
-    pub(crate) fn for_target(target: TrackTarget) -> Self {
+    pub(crate) fn new_curve(limits: TrackLimits) -> Self {
         Self {
-            target,
+            limits,
+            bindings: Vec::new(),
+            initial_binding: None,
             keyframes: vec![],
             repeat: None,
-            current_tween_range: (0.0, 0.0),
-            current_tween_start: 0,
         }
     }
 
-    pub(crate) fn name(&self) -> String {
-        let Some(channel) = self.target.channel() else {
-            return self.target.name().to_owned();
-        };
-        let suffix = match self.keyframes.first().map(|frame| &frame.value) {
-            Some(TrackValue::Color(_)) => ["r", "g", "b", "a"][channel as usize],
-            Some(TrackValue::Paint(_)) => ["r", "g", "b", "a", "gradient"][channel as usize],
-            Some(TrackValue::Quad(_)) => ["a", "b", "c", "d"][channel as usize],
-            _ => ["x", "y", "z", "w"][channel as usize],
-        };
-
-        format!("{}.{}", self.target.name(), suffix)
+    pub(crate) fn has_bindings(&self) -> bool {
+        !self.bindings.is_empty()
     }
 
-    pub(crate) fn display_value(&self, value: &TrackValue) -> String {
-        match self.target.channel() {
-            Some(TrackValue::PAINT_GRADIENT_CHANNEL) => value.to_string(),
-            Some(channel) => format!("{:.2}", value.channel(channel)),
-            None => value.to_string(),
-        }
-    }
-
-    pub fn update(&mut self, world: &hecs::World, entity: hecs::Entity, time: f32) {
+    pub(crate) fn binding(&self, time: f32) -> Option<TrackExpression> {
         let time = self.repeat.map_or(time, |repeat| repeat.local_time(time));
-        let (left, right) = self.find_keyframes(time);
+        let index = self.bindings.partition_point(|(at, _)| *at <= time);
 
-        if let Some(value) =
-            Self::sample_keyframes(left, right, time).map(|value| self.target.clamp(value))
+        index.checked_sub(1).and_then(|i| self.bindings[i].1)
+    }
+
+    pub(crate) fn bind(
+        &mut self,
+        time: f32,
+        expression: TrackExpression,
+        base: &TrackValue,
+        initialize: bool,
+    ) {
+        self.truncate_at(time);
+
+        if self.keyframes.is_empty() {
+            self.set_keyframe(0.0, base.clone(), None);
+        }
+
+        self.bindings.push((time, Some(expression)));
+        if initialize {
+            self.initial_binding = Some((time, expression));
+        }
+    }
+
+    fn end_binding(&mut self, time: f32) {
+        if self
+            .bindings
+            .last()
+            .is_some_and(|(_, binding)| binding.is_some())
         {
-            self.target.set(world, entity, value);
+            self.bindings.push((time, None));
         }
     }
 
     /// Evaluates this track at `time` without writing the result to the ECS world.
     pub fn sample(&self, time: f32) -> Option<TrackValue> {
         let time = self.repeat.map_or(time, |repeat| repeat.local_time(time));
-        let right = self
-            .keyframes
-            .partition_point(|keyframe| keyframe.time <= time);
-        let left = right.checked_sub(1).map(|index| &self.keyframes[index]);
-        let right = self.keyframes.get(right);
+        let (left, right) = self.find_keyframes(time);
 
-        Self::sample_keyframes(left, right, time).map(|value| self.target.clamp(value))
+        Self::sample_keyframes(left, right, time).map(|value| self.limits.clamp(value))
     }
 
     fn sample_keyframes(
@@ -337,6 +354,7 @@ impl Track {
         easing: Easing,
     ) {
         self.truncate_at(start_time);
+        self.end_binding(start_time);
 
         if duration == 0.0 {
             // Preserve the value before a standalone instant change. If another
@@ -370,6 +388,7 @@ impl Track {
         easing: Easing,
     ) {
         self.truncate_at(start_time);
+        self.end_binding(start_time);
 
         let from = normalized_quaternion(from);
         let to = normalized_quaternion(from * Quaternion::from_axis_angle(axis, angle));
@@ -448,9 +467,7 @@ impl Track {
         easing: Option<Easing>,
         interpolation: TrackInterpolation,
     ) {
-        self.clear_current_tween_range();
-
-        let value = self.target.clamp(value);
+        let value = self.limits.clamp(value);
 
         if let Some(last) = self.keyframes.last_mut() {
             // Keyframes are appended in time order because runtime lookup assumes
@@ -481,61 +498,13 @@ impl Track {
         });
     }
 
-    fn find_keyframes(&mut self, time: f32) -> (Option<&Keyframe>, Option<&Keyframe>) {
-        if self.keyframes.is_empty() {
-            return (None, None);
-        }
-
-        let (start, end) = self.current_tween_range;
-
-        if start < end && start <= time && time < end {
-            if start == 0.0 && end == self.keyframes[0].time {
-                return (None, self.keyframes.first());
-            }
-
-            if start == self.keyframes.last().unwrap().time && end == f32::INFINITY {
-                return (self.keyframes.last(), None);
-            }
-
-            let left = &self.keyframes[self.current_tween_start];
-            let right = &self.keyframes[self.current_tween_start + 1];
-
-            return (Some(left), Some(right));
-        }
-
-        self.clear_current_tween_range();
-
-        let left = self
-            .keyframes
-            .partition_point(|keyframe| keyframe.time <= time);
-        let left_index = left.checked_sub(1);
-        let right_index = (left < self.keyframes.len()).then_some(left);
-
-        match (left_index, right_index) {
-            (None, Some(right)) if time >= 0.0 && self.keyframes[right].time > 0.0 => {
-                self.current_tween_range = (0.0, self.keyframes[right].time);
-            }
-            (Some(left), None) if self.keyframes[left].time < f32::INFINITY => {
-                self.current_tween_range = (self.keyframes[left].time, f32::INFINITY);
-            }
-            (Some(left), Some(right))
-                if self.keyframes[left].easing.is_some()
-                    && self.keyframes[left].time < self.keyframes[right].time =>
-            {
-                self.current_tween_range = (self.keyframes[left].time, self.keyframes[right].time);
-                self.current_tween_start = left;
-            }
-            _ => {}
-        }
+    fn find_keyframes(&self, time: f32) -> (Option<&Keyframe>, Option<&Keyframe>) {
+        let right = self.keyframes.partition_point(|frame| frame.time <= time);
 
         (
-            left_index.map(|index| &self.keyframes[index]),
-            right_index.map(|index| &self.keyframes[index]),
+            right.checked_sub(1).map(|left| &self.keyframes[left]),
+            self.keyframes.get(right),
         )
-    }
-
-    fn clear_current_tween_range(&mut self) {
-        self.current_tween_range = (0.0, 0.0);
     }
 }
 
@@ -641,8 +610,21 @@ impl TrackValue {
 
                 Self::Paint(result)
             }
+            _ if index == 0 && self.channels() == 1 && value.channels() == 1 => value.clone(),
             _ => panic!("Track values must have the same composite type."),
         }
+    }
+
+    pub(crate) fn with_channels(&self, value: &Self, mask: u8) -> Self {
+        let mut result = self.clone();
+
+        for channel in 0..self.channels() {
+            if mask & (1 << channel) != 0 {
+                result = result.with_channel(value, channel);
+            }
+        }
+
+        result
     }
 
     pub(crate) fn changed_channels(&self, to: &Self) -> u8 {
@@ -656,6 +638,10 @@ impl TrackValue {
     }
 
     pub(crate) fn same_channel(&self, to: &Self, index: u8) -> bool {
+        if self.channels() == 1 {
+            return self == to;
+        }
+
         if let (Self::Paint(a), Self::Paint(b), Self::PAINT_GRADIENT_CHANNEL) = (self, to, index) {
             a.gradient == b.gradient
         } else {
@@ -880,94 +866,86 @@ pub struct TrackHandle<T: TrackValueType> {
     animator: AnimatorHandle,
 }
 
-struct StandaloneTrackValue(TrackValue);
-
-static STANDALONE_TRACK_INFO: TrackInfo = TrackInfo {
-    id: 0,
-    name: "value",
-    documentation: "Tracked value.",
-    limits: TrackLimits::None,
-    choices: TrackChoices::None,
-    get: |world, entity| {
-        world
-            .get::<&StandaloneTrackValue>(entity)
-            .expect("Standalone track must contain its value.")
-            .0
-            .clone()
-    },
-    set: |world, entity, value| {
-        world
-            .get::<&mut StandaloneTrackValue>(entity)
-            .expect("Standalone track must contain its value.")
-            .0 = value;
-    },
-};
-
-static STANDALONE_TRACKABLE_INFO: TrackableInfo = TrackableInfo {
-    name: "Standalone Track",
-    type_id: || std::any::TypeId::of::<StandaloneTrackValue>(),
-    get: || std::slice::from_ref(&STANDALONE_TRACK_INFO),
-};
-
-fn standalone_trackables(_: &hecs::World, _: hecs::Entity) -> &'static [TrackableInfo] {
-    std::slice::from_ref(&STANDALONE_TRACKABLE_INFO)
-}
-
-pub(crate) fn standalone_value(
+pub(crate) fn spawn_standalone_track(
     world: &SceneWorld,
-    animator: &AnimatorHandle,
-    initial: TrackValue,
-    entity: Option<hecs::Entity>,
-) -> (hecs::Entity, TrackTarget) {
-    animator.assert_finite_scope();
-
-    let mut node = TreeNode::default();
-
-    node.activate(0.0);
-
-    let bundle = (
-        StandaloneTrackValue(initial),
-        Animation::default(),
-        Inspection::new("StandaloneTrack", standalone_trackables),
-        node,
+    entity: hecs::Entity,
+    name: String,
+    schema: std::sync::Arc<TrackSchema>,
+) {
+    let mut values = CustomTracks::default();
+    values.fields.insert(
+        schema.name.clone(),
+        (schema.clone(), schema.default.clone()),
     );
-    let entity = if let Some(entity) = entity {
-        world.borrow_mut().spawn_at(entity, bundle);
-
-        entity
-    } else {
-        world.borrow_mut().spawn(bundle)
-    };
-
-    (
+    let mut node = TreeNode::default();
+    node.activate(0.0);
+    world.borrow_mut().spawn_at(
         entity,
-        TrackTarget::property(
-            std::any::TypeId::of::<StandaloneTrackValue>(),
-            &STANDALONE_TRACK_INFO,
+        (
+            values,
+            Tracks::default(),
+            Inspection::new("StandaloneTrack", |_, _| &[]),
+            Name::new(name),
+            node,
         ),
-    )
+    );
 }
 
+#[cfg(test)]
 pub(crate) fn standalone_track<T: TrackValueType>(
     world: SceneWorld,
     animator: AnimatorHandle,
     initial: T,
 ) -> TrackHandle<T> {
-    let (entity, _) = standalone_value(&world, &animator, initial.into_track_value(), None);
+    static INFO: TrackInfo = TrackInfo {
+        id: 0,
+        name: "value",
+        documentation: "Tracked value.",
+        limits: TrackLimits::None,
+        choices: TrackChoices::None,
+        get: |world, entity| {
+            world.get::<&CustomTracks>(entity).unwrap().fields["value"]
+                .1
+                .clone()
+        },
+        set: |world, entity, value| {
+            world
+                .get::<&mut CustomTracks>(entity)
+                .unwrap()
+                .fields
+                .get_mut("value")
+                .unwrap()
+                .1 = value;
+        },
+    };
+
+    animator.assert_finite_scope();
+    let entity = world.borrow_mut().reserve_entity();
+    let schema = TrackSchema {
+        name: INFO.name.to_owned(),
+        default: initial.into_track_value(),
+        limits: INFO.limits,
+        choices: Vec::new(),
+    };
+    spawn_standalone_track(
+        &world,
+        entity,
+        "Track".to_owned(),
+        std::sync::Arc::new(schema),
+    );
 
     TrackHandle::new(
         world,
         entity,
-        std::any::TypeId::of::<StandaloneTrackValue>(),
-        &STANDALONE_TRACK_INFO,
+        std::any::TypeId::of::<CustomTracks>(),
+        &INFO,
         |world, entity| {
-            T::from_track_value((STANDALONE_TRACK_INFO.get)(world, entity))
+            T::from_track_value((INFO.get)(world, entity))
                 .expect("Standalone track value type must remain consistent.")
         },
         |world, entity, value| {
-            let old = (STANDALONE_TRACK_INFO.get)(world, entity);
-
-            (STANDALONE_TRACK_INFO.set)(world, entity, value.into_track_value());
+            let old = (INFO.get)(world, entity);
+            (INFO.set)(world, entity, value.into_track_value());
 
             T::from_track_value(old).expect("Standalone track value type must remain consistent.")
         },
@@ -1197,14 +1175,14 @@ impl TrackHandle<Quaternion> {
 
 /// Describes a typed trackable property that can be animated on a compatible object.
 #[derive(Clone, Copy)]
-pub struct TrackProperty<T: TrackValueType> {
+pub struct TrackField<T: TrackValueType> {
     type_id: std::any::TypeId,
     info: &'static TrackInfo,
     get: fn(&hecs::World, hecs::Entity) -> T,
     replace: fn(&mut hecs::World, hecs::Entity, T) -> T,
 }
 
-impl<T: TrackValueType> TrackProperty<T> {
+impl<T: TrackValueType> TrackField<T> {
     /// Creates metadata for a typed trackable property.
     pub const fn new(
         type_id: std::any::TypeId,
@@ -1311,7 +1289,7 @@ mod tests {
 
     #[test]
     fn bounded_track_clamps_endpoints_and_interpolation_overshoot() {
-        let mut track = Track::new(&BOUNDED_TRACK_INFO);
+        let mut track = TrackCurve::new(&BOUNDED_TRACK_INFO);
 
         track.add_tween(
             0.0,
@@ -1327,72 +1305,8 @@ mod tests {
     }
 
     #[test]
-    fn caches_the_current_tween_range() {
-        let mut track = tween_track();
-        let _ = track.find_keyframes(5.0);
-
-        assert_eq!(track.current_tween_range, (0.0, 10.0));
-
-        let _ = track.find_keyframes(8.0);
-
-        assert_eq!(track.current_tween_range, (0.0, 10.0));
-
-        let _ = track.find_keyframes(15.0);
-
-        assert_eq!(track.current_tween_range, (10.0, 20.0));
-
-        let _ = track.find_keyframes(5.0);
-
-        assert_eq!(track.current_tween_range, (0.0, 10.0));
-    }
-
-    #[test]
-    fn caches_the_range_before_the_first_keyframe() {
-        let mut track = offset_tween_track();
-        let (left, right) = track.find_keyframes(1.0);
-
-        assert!(left.is_none());
-        assert_eq!(right.unwrap().time, 3.0);
-        assert_eq!(track.current_tween_range, (0.0, 3.0));
-
-        let (left, right) = track.find_keyframes(2.0);
-
-        assert!(left.is_none());
-        assert_eq!(right.unwrap().time, 3.0);
-        assert_eq!(track.current_tween_range, (0.0, 3.0));
-    }
-
-    #[test]
-    fn caches_the_range_after_the_last_keyframe() {
-        let mut track = tween_track();
-        let (left, right) = track.find_keyframes(25.0);
-
-        assert_eq!(left.unwrap().time, 20.0);
-        assert!(right.is_none());
-        assert_eq!(track.current_tween_range, (20.0, f32::INFINITY));
-
-        let (left, right) = track.find_keyframes(30.0);
-
-        assert_eq!(left.unwrap().time, 20.0);
-        assert!(right.is_none());
-        assert_eq!(track.current_tween_range, (20.0, f32::INFINITY));
-    }
-
-    #[test]
-    fn invalidates_the_cached_tween_range_when_adding_a_keyframe() {
-        let mut track = tween_track();
-        let _ = track.find_keyframes(5.0);
-
-        assert_eq!(track.current_tween_range, (0.0, 10.0));
-
-        track.set_keyframe(30.0, TrackValue::F32(30.0), None);
-
-        assert_eq!(track.current_tween_range, (0.0, 0.0));
-    }
-
-    #[test]
     fn instant_keyframe_preserves_the_tween_ending_at_the_same_time() {
-        let mut track = Track::new(&TEST_TRACK_INFO);
+        let mut track = TrackCurve::new(&TEST_TRACK_INFO);
 
         track.add_tween(
             0.0,
@@ -1526,21 +1440,12 @@ mod tests {
         assert_eq!(from.lerp(&to, 1.0), to);
     }
 
-    fn tween_track() -> Track {
-        let mut track = Track::new(&TEST_TRACK_INFO);
+    fn tween_track() -> TrackCurve {
+        let mut track = TrackCurve::new(&TEST_TRACK_INFO);
 
         track.set_keyframe(0.0, TrackValue::F32(0.0), Some(Easing::Linear));
         track.set_keyframe(10.0, TrackValue::F32(10.0), Some(Easing::Linear));
         track.set_keyframe(20.0, TrackValue::F32(20.0), None);
-
-        track
-    }
-
-    fn offset_tween_track() -> Track {
-        let mut track = Track::new(&TEST_TRACK_INFO);
-
-        track.set_keyframe(3.0, TrackValue::F32(3.0), Some(Easing::Linear));
-        track.set_keyframe(10.0, TrackValue::F32(10.0), None);
 
         track
     }

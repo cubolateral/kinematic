@@ -799,7 +799,7 @@ fn arguments(
     let props = runtime.lua.create_table()?;
     let uniforms = runtime.lua.create_table()?;
 
-    for target in super::native::properties(world, entity) {
+    for target in super::native::tracks(world, entity) {
         let fields = if target.uniform_name().is_some() {
             &uniforms
         } else {
@@ -807,12 +807,19 @@ fn arguments(
         };
 
         let value = if runtime.building.get() {
-            super::runtime::engine(|| {
-                runtime
-                    .animator
-                    .borrow()
-                    .sample_scheduled(world, entity, &target)
-            })?
+            runtime
+                .animator
+                .borrow()
+                .sample_scheduled(
+                    world,
+                    &crate::core::TrackAddress {
+                        entity,
+                        storage: target.clone(),
+                    },
+                    None,
+                    runtime,
+                )
+                .map_err(mlua::Error::runtime)?
         } else {
             target.get(world, entity)
         };

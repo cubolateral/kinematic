@@ -11,9 +11,7 @@ outline: 2
 
 [API index](index.md) · [Guides](../guide/start.md) · [Examples](../examples/index.md)
 
-Source: [shared declarations](https://github.com/cubolateral/kinematic/blob/main/src/scripting/api.lua), [properties](https://github.com/cubolateral/kinematic/blob/main/src/scripting/property.lua) and [Rust metadata](https://github.com/cubolateral/kinematic/tree/main/src/core).
-
-<section class="api-method">
+Source: [shared declarations](https://github.com/cubolateral/kinematic/blob/main/src/scripting/api.lua), [tracks](https://github.com/cubolateral/kinematic/blob/main/src/scripting/track.lua) and [Rust metadata](https://github.com/cubolateral/kinematic/tree/main/src/core).
 
 <section class="api-method">
 
@@ -27,6 +25,7 @@ Project safe area in centered scene coordinates, with margins applied.
 
 </section>
 
+<section class="api-method">
 
 ## <code class="api-signature"><a class="api-type-name" href="k.html">k</a><span class="api-punctuation">.</span><span class="api-function">audio</span><span class="api-punctuation">(</span><span class="api-parameter">options</span><span class="api-punctuation">: </span><a class="api-type-name" href="AudioOptions.html">AudioOptions</a><span class="api-punctuation">)</span><span class="api-punctuation">: </span><a class="api-type-name" href="Audio.html">Audio</a></code> {#k-audio-options}
 
@@ -236,7 +235,8 @@ Creates a three-dimensional value with x, y, and z components.
 
 Creates a color from RGB/RGBA channels, a hex string, or a named color.
 Channels accept integers or decimals from 0 to 1; omitted alpha defaults to 1.
-Named colors are case-insensitive: transparent, red, green, blue, yellow, orange, purple, pink, cyan, magenta, black, white, gray, grey, maroon, olive, lime, teal, navy, aqua, fuchsia, silver, coral, tomato, salmon, gold, khaki, turquoise, violet, indigo, brown, chocolate, beige, ivory, lavender, plum, orchid, crimson, rebeccapurple, dark_red, dark_green, dark_blue, light_blue, sky_blue, steel_blue, royal_blue, forest_green, sea_green, and slate_gray.
+Named colors are case-insensitive: transparent, red, green, blue, yellow, orange, purple, pink, cyan, magenta, black, white, gray, grey, maroon, olive, lime, teal, and navy.
+Additional names: aqua, fuchsia, silver, coral, tomato, salmon, gold, khaki, turquoise, violet, indigo, brown, chocolate, beige, ivory, lavender, plum, orchid, crimson, rebeccapurple, dark_red, dark_green, dark_blue, light_blue, sky_blue, steel_blue, royal_blue, forest_green, sea_green, and slate_gray.
 Examples: k.color("#60A5FA"), k.color("red"):set_a(0.5), or k.color(0, 0, 0, 0.5).
 
 </div>
@@ -258,28 +258,29 @@ Use k.axis_angle for an axis and an angle in radians.
 
 <section class="api-method">
 
-## <code class="api-signature"><a class="api-type-name" href="k.html">k</a><span class="api-punctuation">.</span><span class="api-function">track</span><span class="api-punctuation">(</span><span class="api-parameter">initial</span><span class="api-punctuation">: </span><span class="api-type-name">T</span><span class="api-punctuation">, </span><span class="api-parameter">id</span><span class="api-punctuation">?</span><span class="api-punctuation">: </span><span class="api-type-name">string</span><span class="api-punctuation">)</span><span class="api-punctuation">: </span><a class="api-type-name" href="Property.html">Property</a><span class="api-punctuation">&lt;</span><span class="api-type-name">T</span><span class="api-punctuation">&gt;</span></code> {#k-track-initial-id}
+## <code class="api-signature"><a class="api-type-name" href="k.html">k</a><span class="api-punctuation">.</span><span class="api-function">track</span><span class="api-punctuation">(</span><span class="api-parameter">initial</span><span class="api-punctuation">: </span><span class="api-type-name">T</span><span class="api-punctuation">)</span><span class="api-punctuation">: </span><a class="api-type-name" href="Track.html">Track</a><span class="api-punctuation">&lt;</span><span class="api-type-name">T</span><span class="api-punctuation">&gt;</span></code> {#k-track-initial}
 
 <div class="api-description">
 
-Creates a standalone animatable property from an initial value.
-An optional stable id preserves object identity across reloads. Supports get, set, to, by, from, and signal.
+Creates an independent scene track.
 
 **Type parameter:** <code class="api-signature"><span class="api-type-name">T</span></code>
 
 **Overloads**
 
-<code class="api-signature"><span class="api-keyword">fun</span><span class="api-punctuation">(</span><span class="api-parameter">initial</span><span class="api-punctuation">:</span> <a class="api-type-name" href="Vec2.html">Vec2</a><span class="api-punctuation">,</span> <span class="api-parameter">id</span><span class="api-punctuation">?</span><span class="api-punctuation">:</span> <span class="api-type-name">string</span><span class="api-punctuation">)</span><span class="api-punctuation">:</span> <a class="api-type-name" href="Vec2Property.html">Vec2Property</a></code>
+<code class="api-signature"><span class="api-keyword">fun</span><span class="api-punctuation">(</span><span class="api-parameter">initial</span><span class="api-punctuation">:</span> <a class="api-type-name" href="TrackDefinition.html">TrackDefinition</a><span class="api-punctuation">)</span><span class="api-punctuation">:</span> <a class="api-type-name" href="Track.html">Track</a></code>
 
-<code class="api-signature"><span class="api-keyword">fun</span><span class="api-punctuation">(</span><span class="api-parameter">initial</span><span class="api-punctuation">:</span> <a class="api-type-name" href="Vec3.html">Vec3</a><span class="api-punctuation">,</span> <span class="api-parameter">id</span><span class="api-punctuation">?</span><span class="api-punctuation">:</span> <span class="api-type-name">string</span><span class="api-punctuation">)</span><span class="api-punctuation">:</span> <a class="api-type-name" href="Vec3Property.html">Vec3Property</a></code>
+<code class="api-signature"><span class="api-keyword">fun</span><span class="api-punctuation">(</span><span class="api-parameter">initial</span><span class="api-punctuation">:</span> <a class="api-type-name" href="Vec2.html">Vec2</a><span class="api-punctuation">)</span><span class="api-punctuation">:</span> <a class="api-type-name" href="Vec2Track.html">Vec2Track</a></code>
 
-<code class="api-signature"><span class="api-keyword">fun</span><span class="api-punctuation">(</span><span class="api-parameter">initial</span><span class="api-punctuation">:</span> <a class="api-type-name" href="Color.html">Color</a><span class="api-punctuation">,</span> <span class="api-parameter">id</span><span class="api-punctuation">?</span><span class="api-punctuation">:</span> <span class="api-type-name">string</span><span class="api-punctuation">)</span><span class="api-punctuation">:</span> <a class="api-type-name" href="ColorProperty.html">ColorProperty</a></code>
+<code class="api-signature"><span class="api-keyword">fun</span><span class="api-punctuation">(</span><span class="api-parameter">initial</span><span class="api-punctuation">:</span> <a class="api-type-name" href="Vec3.html">Vec3</a><span class="api-punctuation">)</span><span class="api-punctuation">:</span> <a class="api-type-name" href="Vec3Track.html">Vec3Track</a></code>
 
-<code class="api-signature"><span class="api-keyword">fun</span><span class="api-punctuation">(</span><span class="api-parameter">initial</span><span class="api-punctuation">:</span> <a class="api-type-name" href="Gradient.html">Gradient</a><span class="api-punctuation">,</span> <span class="api-parameter">id</span><span class="api-punctuation">?</span><span class="api-punctuation">:</span> <span class="api-type-name">string</span><span class="api-punctuation">)</span><span class="api-punctuation">:</span> <a class="api-type-name" href="PaintProperty.html">PaintProperty</a></code>
+<code class="api-signature"><span class="api-keyword">fun</span><span class="api-punctuation">(</span><span class="api-parameter">initial</span><span class="api-punctuation">:</span> <a class="api-type-name" href="Color.html">Color</a><span class="api-punctuation">)</span><span class="api-punctuation">:</span> <a class="api-type-name" href="ColorTrack.html">ColorTrack</a></code>
 
-<code class="api-signature"><span class="api-keyword">fun</span><span class="api-punctuation">(</span><span class="api-parameter">initial</span><span class="api-punctuation">:</span> <a class="api-type-name" href="Quaternion.html">Quaternion</a><span class="api-punctuation">,</span> <span class="api-parameter">id</span><span class="api-punctuation">?</span><span class="api-punctuation">:</span> <span class="api-type-name">string</span><span class="api-punctuation">)</span><span class="api-punctuation">:</span> <a class="api-type-name" href="QuaternionProperty.html">QuaternionProperty</a></code>
+<code class="api-signature"><span class="api-keyword">fun</span><span class="api-punctuation">(</span><span class="api-parameter">initial</span><span class="api-punctuation">:</span> <a class="api-type-name" href="Gradient.html">Gradient</a><span class="api-punctuation">)</span><span class="api-punctuation">:</span> <a class="api-type-name" href="PaintTrack.html">PaintTrack</a></code>
 
-<code class="api-signature"><span class="api-keyword">fun</span><span class="api-punctuation">(</span><span class="api-parameter">initial</span><span class="api-punctuation">:</span> <a class="api-type-name" href="Quad.html">Quad</a><span class="api-punctuation">,</span> <span class="api-parameter">id</span><span class="api-punctuation">?</span><span class="api-punctuation">:</span> <span class="api-type-name">string</span><span class="api-punctuation">)</span><span class="api-punctuation">:</span> <a class="api-type-name" href="QuadProperty.html">QuadProperty</a></code>
+<code class="api-signature"><span class="api-keyword">fun</span><span class="api-punctuation">(</span><span class="api-parameter">initial</span><span class="api-punctuation">:</span> <a class="api-type-name" href="Quaternion.html">Quaternion</a><span class="api-punctuation">)</span><span class="api-punctuation">:</span> <a class="api-type-name" href="QuaternionTrack.html">QuaternionTrack</a></code>
+
+<code class="api-signature"><span class="api-keyword">fun</span><span class="api-punctuation">(</span><span class="api-parameter">initial</span><span class="api-punctuation">:</span> <a class="api-type-name" href="Quad.html">Quad</a><span class="api-punctuation">)</span><span class="api-punctuation">:</span> <a class="api-type-name" href="QuadTrack.html">QuadTrack</a></code>
 
 </div>
 
@@ -287,17 +288,17 @@ An optional stable id preserves object identity across reloads. Supports get, se
 
 <section class="api-method">
 
-## <code class="api-signature"><a class="api-type-name" href="k.html">k</a><span class="api-punctuation">.</span><span class="api-function">component</span><span class="api-punctuation">(</span><span class="api-parameter">name</span><span class="api-punctuation">: </span><span class="api-type-name">string</span><span class="api-punctuation">, </span><span class="api-parameter">fields</span><span class="api-punctuation">: </span><span class="api-type-name">table</span><span class="api-punctuation">&lt;</span><span class="api-type-name">string</span><span class="api-punctuation">,</span> <a class="api-type-name" href="PropertyDefinition.html">PropertyDefinition</a><span class="api-punctuation">&gt;</span><span class="api-punctuation">)</span><span class="api-punctuation">: </span><a class="api-type-name" href="Component.html">Component</a></code> {#k-component-name-fields}
+## <code class="api-signature"><a class="api-type-name" href="k.html">k</a><span class="api-punctuation">.</span><span class="api-function">component</span><span class="api-punctuation">(</span><span class="api-parameter">name</span><span class="api-punctuation">: </span><span class="api-type-name">string</span><span class="api-punctuation">, </span><span class="api-parameter">fields</span><span class="api-punctuation">: </span><span class="api-punctuation">(</span><span class="api-keyword">fun</span><span class="api-punctuation">(</span><span class="api-punctuation">)</span><span class="api-punctuation">:</span> <span class="api-type-name">table</span><span class="api-punctuation">&lt;</span><span class="api-type-name">string</span><span class="api-punctuation">,</span> <a class="api-type-name" href="Track.html">Track</a><span class="api-punctuation">&gt;</span><span class="api-punctuation">)</span> <span class="api-punctuation">|</span> <span class="api-type-name">table</span><span class="api-punctuation">&lt;</span><span class="api-type-name">string</span><span class="api-punctuation">,</span> <a class="api-type-name" href="TrackDefinition.html">TrackDefinition</a><span class="api-punctuation">&gt;</span><span class="api-punctuation">)</span><span class="api-punctuation">: </span><a class="api-type-name" href="Component.html">Component</a></code> {#k-component-name-fields}
 
 <div class="api-description">
 
-Custom property schema; the required default value determines its type.
-Declares a named component; its fields form a group in the Inspector.
-Use capitalized words separated by spaces, such as "Motion 2D".
+Declares a named component, whose tracks form a group in the Inspector.
+The factory runs once per object instance and returns tracks created for that instance.
 
 <div class="api-arguments">
 
-- <span class="api-parameter">name</span>: Component display name, such as "Progress".
+- <span class="api-parameter">name</span>: Display name in capitalized words, such as "Motion 2D".
+- <span class="api-parameter">fields</span>: Track factory or schema table.
 
 </div>
 
@@ -545,7 +546,7 @@ Creates an object in this scene; attach it to a group or canvas to activate it.
 
 <div class="api-arguments">
 
-- <span class="api-parameter">options</span>: Initial properties, name, identifier, and resources.
+- <span class="api-parameter">options</span>: Track initializers, name, identifier, and resources.
 
 </div>
 
@@ -564,7 +565,7 @@ Creates an object in this scene; attach it to a group or canvas to activate it.
 
 <div class="api-arguments">
 
-- <span class="api-parameter">options</span>: Initial properties, name, identifier, and resources.
+- <span class="api-parameter">options</span>: Track initializers, name, identifier, and resources.
 
 </div>
 
@@ -583,7 +584,7 @@ Creates an object in this scene; attach it to a group or canvas to activate it.
 
 <div class="api-arguments">
 
-- <span class="api-parameter">options</span>: Initial properties, name, identifier, and resources.
+- <span class="api-parameter">options</span>: Track initializers, name, identifier, and resources.
 
 </div>
 
@@ -602,7 +603,7 @@ Creates an object in this scene; attach it to a group or canvas to activate it.
 
 <div class="api-arguments">
 
-- <span class="api-parameter">options</span>: Initial properties, name, identifier, and resources.
+- <span class="api-parameter">options</span>: Track initializers, name, identifier, and resources.
 
 </div>
 
@@ -621,7 +622,7 @@ Creates an object in this scene; attach it to a group or canvas to activate it.
 
 <div class="api-arguments">
 
-- <span class="api-parameter">options</span>: Initial properties, name, identifier, and resources.
+- <span class="api-parameter">options</span>: Track initializers, name, identifier, and resources.
 
 </div>
 
@@ -640,7 +641,7 @@ Creates an object in this scene; attach it to a group or canvas to activate it.
 
 <div class="api-arguments">
 
-- <span class="api-parameter">options</span>: Initial properties, name, identifier, and resources.
+- <span class="api-parameter">options</span>: Track initializers, name, identifier, and resources.
 
 </div>
 
@@ -659,7 +660,7 @@ Creates an object in this scene; attach it to a group or canvas to activate it.
 
 <div class="api-arguments">
 
-- <span class="api-parameter">options</span>: Initial properties, name, identifier, and resources.
+- <span class="api-parameter">options</span>: Track initializers, name, identifier, and resources.
 
 </div>
 
@@ -683,7 +684,7 @@ Creates an object in this scene; attach it to a group or canvas to activate it.
 
 <div class="api-arguments">
 
-- <span class="api-parameter">options</span>: Initial properties, name, identifier, and resources.
+- <span class="api-parameter">options</span>: Track initializers, name, identifier, and resources.
 
 </div>
 
@@ -702,7 +703,7 @@ Creates an object in this scene; attach it to a group or canvas to activate it.
 
 <div class="api-arguments">
 
-- <span class="api-parameter">options</span>: Initial properties, name, identifier, and resources.
+- <span class="api-parameter">options</span>: Track initializers, name, identifier, and resources.
 
 </div>
 
@@ -724,7 +725,7 @@ Creates an object in this scene; attach it to a group or canvas to activate it.
 
 <div class="api-arguments">
 
-- <span class="api-parameter">options</span>: Initial properties, name, identifier, and resources.
+- <span class="api-parameter">options</span>: Track initializers, name, identifier, and resources.
 
 </div>
 
@@ -743,7 +744,7 @@ Creates an object in this scene; attach it to a group or canvas to activate it.
 
 <div class="api-arguments">
 
-- <span class="api-parameter">options</span>: Initial properties, name, identifier, and resources.
+- <span class="api-parameter">options</span>: Track initializers, name, identifier, and resources.
 
 </div>
 
@@ -762,7 +763,7 @@ Creates an object in this scene; attach it to a group or canvas to activate it.
 
 <div class="api-arguments">
 
-- <span class="api-parameter">options</span>: Initial properties, name, identifier, and resources.
+- <span class="api-parameter">options</span>: Track initializers, name, identifier, and resources.
 
 </div>
 
@@ -781,7 +782,7 @@ Creates an object in this scene; attach it to a group or canvas to activate it.
 
 <div class="api-arguments">
 
-- <span class="api-parameter">options</span>: Initial properties, name, identifier, and resources.
+- <span class="api-parameter">options</span>: Track initializers, name, identifier, and resources.
 
 </div>
 
@@ -800,7 +801,7 @@ Creates an object in this scene; attach it to a group or canvas to activate it.
 
 <div class="api-arguments">
 
-- <span class="api-parameter">options</span>: Initial properties, name, identifier, and resources.
+- <span class="api-parameter">options</span>: Track initializers, name, identifier, and resources.
 
 </div>
 
@@ -819,7 +820,7 @@ Creates an object in this scene; attach it to a group or canvas to activate it.
 
 <div class="api-arguments">
 
-- <span class="api-parameter">options</span>: Initial properties, name, identifier, and resources.
+- <span class="api-parameter">options</span>: Track initializers, name, identifier, and resources.
 
 </div>
 
@@ -838,7 +839,7 @@ Creates an object in this scene; attach it to a group or canvas to activate it.
 
 <div class="api-arguments">
 
-- <span class="api-parameter">options</span>: Initial properties, name, identifier, and resources.
+- <span class="api-parameter">options</span>: Track initializers, name, identifier, and resources.
 
 </div>
 
@@ -857,7 +858,7 @@ Creates an object in this scene; attach it to a group or canvas to activate it.
 
 <div class="api-arguments">
 
-- <span class="api-parameter">options</span>: Initial properties, name, identifier, and resources.
+- <span class="api-parameter">options</span>: Track initializers, name, identifier, and resources.
 
 </div>
 
@@ -876,7 +877,7 @@ Creates an object in this scene; attach it to a group or canvas to activate it.
 
 <div class="api-arguments">
 
-- <span class="api-parameter">options</span>: Initial properties, name, identifier, and resources.
+- <span class="api-parameter">options</span>: Track initializers, name, identifier, and resources.
 
 </div>
 
@@ -895,7 +896,7 @@ Creates an object in this scene; attach it to a group or canvas to activate it.
 
 <div class="api-arguments">
 
-- <span class="api-parameter">options</span>: Initial properties, name, identifier, and resources.
+- <span class="api-parameter">options</span>: Track initializers, name, identifier, and resources.
 
 </div>
 
@@ -914,7 +915,7 @@ Creates an object in this scene; attach it to a group or canvas to activate it.
 
 <div class="api-arguments">
 
-- <span class="api-parameter">options</span>: Initial properties, name, identifier, and resources.
+- <span class="api-parameter">options</span>: Track initializers, name, identifier, and resources.
 
 </div>
 
@@ -933,7 +934,7 @@ Creates an object in this scene; attach it to a group or canvas to activate it.
 
 <div class="api-arguments">
 
-- <span class="api-parameter">options</span>: Initial properties, name, identifier, and resources.
+- <span class="api-parameter">options</span>: Track initializers, name, identifier, and resources.
 
 </div>
 
@@ -952,7 +953,7 @@ Creates an object in this scene; attach it to a group or canvas to activate it.
 
 <div class="api-arguments">
 
-- <span class="api-parameter">options</span>: Initial properties, name, identifier, and resources.
+- <span class="api-parameter">options</span>: Track initializers, name, identifier, and resources.
 
 </div>
 
@@ -971,7 +972,7 @@ Creates an object in this scene; attach it to a group or canvas to activate it.
 
 <div class="api-arguments">
 
-- <span class="api-parameter">options</span>: Initial properties, name, identifier, and resources.
+- <span class="api-parameter">options</span>: Track initializers, name, identifier, and resources.
 
 </div>
 
@@ -993,7 +994,7 @@ Creates an object in this scene; attach it to a group or canvas to activate it.
 
 <div class="api-arguments">
 
-- <span class="api-parameter">options</span>: Initial properties, name, identifier, and resources.
+- <span class="api-parameter">options</span>: Track initializers, name, identifier, and resources.
 
 </div>
 
@@ -1012,7 +1013,7 @@ Creates an object in this scene; attach it to a group or canvas to activate it.
 
 <div class="api-arguments">
 
-- <span class="api-parameter">options</span>: Initial properties, name, identifier, and resources.
+- <span class="api-parameter">options</span>: Track initializers, name, identifier, and resources.
 
 </div>
 
@@ -1031,7 +1032,7 @@ Creates an object in this scene; attach it to a group or canvas to activate it.
 
 <div class="api-arguments">
 
-- <span class="api-parameter">options</span>: Initial properties, name, identifier, and resources.
+- <span class="api-parameter">options</span>: Track initializers, name, identifier, and resources.
 
 </div>
 
@@ -1050,7 +1051,7 @@ Creates an object in this scene; attach it to a group or canvas to activate it.
 
 <div class="api-arguments">
 
-- <span class="api-parameter">options</span>: Initial properties, name, identifier, and resources.
+- <span class="api-parameter">options</span>: Track initializers, name, identifier, and resources.
 
 </div>
 
@@ -1069,7 +1070,7 @@ Creates an object in this scene; attach it to a group or canvas to activate it.
 
 <div class="api-arguments">
 
-- <span class="api-parameter">options</span>: Initial properties, name, identifier, and resources.
+- <span class="api-parameter">options</span>: Track initializers, name, identifier, and resources.
 
 </div>
 
@@ -1088,7 +1089,7 @@ Creates an object in this scene; attach it to a group or canvas to activate it.
 
 <div class="api-arguments">
 
-- <span class="api-parameter">options</span>: Initial properties, name, identifier, and resources.
+- <span class="api-parameter">options</span>: Track initializers, name, identifier, and resources.
 
 </div>
 
@@ -1107,7 +1108,7 @@ Creates an object in this scene; attach it to a group or canvas to activate it.
 
 <div class="api-arguments">
 
-- <span class="api-parameter">options</span>: Initial properties, name, identifier, and resources.
+- <span class="api-parameter">options</span>: Track initializers, name, identifier, and resources.
 
 </div>
 
@@ -1126,7 +1127,7 @@ Creates an object in this scene; attach it to a group or canvas to activate it.
 
 <div class="api-arguments">
 
-- <span class="api-parameter">options</span>: Initial properties, name, identifier, and resources.
+- <span class="api-parameter">options</span>: Track initializers, name, identifier, and resources.
 
 </div>
 
@@ -1145,7 +1146,7 @@ Creates an object in this scene; attach it to a group or canvas to activate it.
 
 <div class="api-arguments">
 
-- <span class="api-parameter">options</span>: Initial properties, name, identifier, and resources.
+- <span class="api-parameter">options</span>: Track initializers, name, identifier, and resources.
 
 </div>
 
@@ -1164,7 +1165,7 @@ Creates an object in this scene; attach it to a group or canvas to activate it.
 
 <div class="api-arguments">
 
-- <span class="api-parameter">options</span>: Initial properties, name, identifier, and resources.
+- <span class="api-parameter">options</span>: Track initializers, name, identifier, and resources.
 
 </div>
 
@@ -1183,7 +1184,7 @@ Creates an object in this scene; attach it to a group or canvas to activate it.
 
 <div class="api-arguments">
 
-- <span class="api-parameter">options</span>: Initial properties, name, identifier, and resources.
+- <span class="api-parameter">options</span>: Track initializers, name, identifier, and resources.
 
 </div>
 
@@ -1202,7 +1203,7 @@ Creates an object in this scene; attach it to a group or canvas to activate it.
 
 <div class="api-arguments">
 
-- <span class="api-parameter">options</span>: Initial properties, name, identifier, and resources.
+- <span class="api-parameter">options</span>: Track initializers, name, identifier, and resources.
 
 </div>
 
@@ -1221,7 +1222,7 @@ Creates an object in this scene; attach it to a group or canvas to activate it.
 
 <div class="api-arguments">
 
-- <span class="api-parameter">options</span>: Initial properties, name, identifier, and resources.
+- <span class="api-parameter">options</span>: Track initializers, name, identifier, and resources.
 
 </div>
 
@@ -1240,7 +1241,7 @@ Creates an object in this scene; attach it to a group or canvas to activate it.
 
 <div class="api-arguments">
 
-- <span class="api-parameter">options</span>: Initial properties, name, identifier, and resources.
+- <span class="api-parameter">options</span>: Track initializers, name, identifier, and resources.
 
 </div>
 
@@ -1259,7 +1260,7 @@ Creates an object in this scene; attach it to a group or canvas to activate it.
 
 <div class="api-arguments">
 
-- <span class="api-parameter">options</span>: Initial properties, name, identifier, and resources.
+- <span class="api-parameter">options</span>: Track initializers, name, identifier, and resources.
 
 </div>
 
@@ -1278,7 +1279,7 @@ Creates an object in this scene; attach it to a group or canvas to activate it.
 
 <div class="api-arguments">
 
-- <span class="api-parameter">options</span>: Initial properties, name, identifier, and resources.
+- <span class="api-parameter">options</span>: Track initializers, name, identifier, and resources.
 
 </div>
 

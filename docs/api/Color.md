@@ -11,7 +11,7 @@ outline: 2
 
 [API index](index.md) · [Guides](../guide/start.md) · [Examples](../examples/index.md)
 
-Source: [shared declarations](https://github.com/cubolateral/kinematic/blob/main/src/scripting/api.lua), [properties](https://github.com/cubolateral/kinematic/blob/main/src/scripting/property.lua) and [Rust metadata](https://github.com/cubolateral/kinematic/tree/main/src/core).
+Source: [shared declarations](https://github.com/cubolateral/kinematic/blob/main/src/scripting/api.lua), [tracks](https://github.com/cubolateral/kinematic/blob/main/src/scripting/track.lua) and [Rust metadata](https://github.com/cubolateral/kinematic/tree/main/src/core).
 
 Immutable Color value.
 
@@ -109,7 +109,7 @@ Returns a copy with the r channel replaced.
 
 <div class="api-arguments">
 
-- value: Channel value from 0 to 1.
+- <span class="api-parameter">value</span>: Channel value from 0 to 1.
 
 </div>
 
@@ -127,7 +127,7 @@ Returns a copy with the g channel replaced.
 
 <div class="api-arguments">
 
-- value: Channel value from 0 to 1.
+- <span class="api-parameter">value</span>: Channel value from 0 to 1.
 
 </div>
 
@@ -145,7 +145,7 @@ Returns a copy with the b channel replaced.
 
 <div class="api-arguments">
 
-- value: Channel value from 0 to 1.
+- <span class="api-parameter">value</span>: Channel value from 0 to 1.
 
 </div>
 
@@ -163,7 +163,7 @@ Returns a copy with the a channel replaced.
 
 <div class="api-arguments">
 
-- value: Channel value from 0 to 1.
+- <span class="api-parameter">value</span>: Channel value from 0 to 1.
 
 </div>
 

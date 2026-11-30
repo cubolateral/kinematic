@@ -1,6 +1,6 @@
 use super::{animation::AnimationDefinition, runtime::ObjectHandle, value::latex_selection};
 use crate::core::{
-    Task, TrackTarget, TrackValue, Trackable,
+    Task, TrackAddress, TrackStorage, TrackValue, Trackable,
     objects::{
         Latex2DHandler, Latex2DShape, Latex3DHandler, Latex3DShape, ObjectHandler, Text2DHandler,
         Text3DHandler, Text3DShape, TextFade, TextShape,
@@ -31,7 +31,7 @@ const LATEX_SELECT: LuaMethod = LuaMethod {
 
         AnimationDefinition::target(
             object.clone(),
-            object.property("selection")?.target,
+            object.track("selection")?.target,
             TrackValue::LatexSelection(selection),
         )
         .into_lua(lua)
@@ -109,9 +109,11 @@ pub(super) fn text_transition<T: Trackable + 'static>(
     morph: bool,
     group: bool,
 ) -> Task {
-    let tween = |target, from, to, duration, implicit| Task::RuntimeTween {
-        entity,
-        target,
+    let tween = |target, from, to, duration, implicit| Task::TrackTween {
+        address: TrackAddress {
+            entity,
+            storage: target,
+        },
         from,
         to,
         duration,
@@ -124,42 +126,42 @@ pub(super) fn text_transition<T: Trackable + 'static>(
 
     Task::All(vec![
         tween(
-            TrackTarget::property(std::any::TypeId::of::<TextFade>(), TextFade::track(4)),
+            TrackStorage::native(std::any::TypeId::of::<TextFade>(), TextFade::track(4)),
             TrackValue::Bool(group),
             TrackValue::Bool(group),
             0.0,
             false,
         ),
         tween(
-            TrackTarget::property(std::any::TypeId::of::<TextFade>(), TextFade::track(3)),
+            TrackStorage::native(std::any::TypeId::of::<TextFade>(), TextFade::track(3)),
             TrackValue::Bool(morph),
             TrackValue::Bool(morph),
             0.0,
             false,
         ),
         tween(
-            TrackTarget::property(std::any::TypeId::of::<T>(), T::track(0)),
+            TrackStorage::native(std::any::TypeId::of::<T>(), T::track(0)),
             TrackValue::String(text.clone()),
             TrackValue::String(text.clone()),
             1.0,
             true,
         ),
         tween(
-            TrackTarget::property(std::any::TypeId::of::<TextFade>(), TextFade::track(0)),
+            TrackStorage::native(std::any::TypeId::of::<TextFade>(), TextFade::track(0)),
             TrackValue::String(text.clone()),
             TrackValue::String(text),
             0.0,
             false,
         ),
         tween(
-            TrackTarget::property(std::any::TypeId::of::<TextFade>(), TextFade::track(1)),
+            TrackStorage::native(std::any::TypeId::of::<TextFade>(), TextFade::track(1)),
             TrackValue::F32(0.0),
             TrackValue::F32(1.0),
             1.0,
             false,
         ),
         tween(
-            TrackTarget::property(std::any::TypeId::of::<TextFade>(), TextFade::track(2)),
+            TrackStorage::native(std::any::TypeId::of::<TextFade>(), TextFade::track(2)),
             TrackValue::Bool(true),
             TrackValue::Bool(false),
             1.0,

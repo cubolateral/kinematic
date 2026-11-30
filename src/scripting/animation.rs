@@ -1,5 +1,5 @@
-use super::runtime::{ObjectHandle, PropertyHandle, duration, engine, parse_easing};
-use crate::core::{Task, TrackValue, types::Color};
+use super::runtime::{LuaTrack, ObjectHandle, duration, engine, parse_easing};
+use crate::core::{Task, TrackValue};
 use mlua::{Lua, Result, Table, UserData, UserDataMethods, Value};
 
 #[derive(Clone, Copy, PartialEq)]
@@ -11,13 +11,65 @@ pub(super) enum Operation {
 
 #[derive(Clone)]
 struct Destination {
-    property: PropertyHandle,
+    property: LuaTrack,
     start: Option<TrackValue>,
     finish: TrackValue,
     operation: Operation,
     mask: u8,
     instant: bool,
     rotation: Option<(glam::Vec3, f32)>,
+}
+
+impl Destination {
+    fn parse(
+        lua: &Lua,
+        property: LuaTrack,
+        from: Option<Value>,
+        to: Value,
+        operation: Operation,
+    ) -> Result<Self> {
+        let start = from
+            .map(|value| property.parse_value(lua, value, true))
+            .transpose()?;
+        let finish = property.parse_value(lua, to, operation != Operation::By)?;
+        let mut mask = property.mask()?;
+
+        if operation == Operation::By {
+            match &finish {
+                TrackValue::Paint(paint) => {
+                    if paint.gradient.is_some() && property.channel.is_none() {
+                        return Err(mlua::Error::runtime(
+                            "By requires a solid color or numeric channel.",
+                        ));
+                    }
+
+                    mask &= (1 << TrackValue::PAINT_GRADIENT_CHANNEL) - 1;
+                }
+                TrackValue::F32(_)
+                | TrackValue::I32(_)
+                | TrackValue::U32(_)
+                | TrackValue::Vector2(_)
+                | TrackValue::Vector3(_)
+                | TrackValue::Color(_)
+                | TrackValue::Quad(_) => (),
+                _ => {
+                    return Err(mlua::Error::runtime(
+                        "By requires a numeric track or channel.",
+                    ));
+                }
+            }
+        }
+
+        Ok(Self {
+            property,
+            start,
+            finish,
+            operation,
+            mask,
+            instant: false,
+            rotation: None,
+        })
+    }
 }
 
 #[derive(Clone)]
@@ -52,7 +104,7 @@ fn properties(
     object: &ObjectHandle,
     table: Table,
     uniforms: bool,
-) -> Result<Vec<(PropertyHandle, Value)>> {
+) -> Result<Vec<(LuaTrack, Value)>> {
     let mut result = Vec::new();
 
     for pair in table.pairs::<String, Value>() {
@@ -71,7 +123,7 @@ fn properties(
         let property = if uniforms {
             object.uniform(&name)?
         } else {
-            object.property(&name)?
+            object.track(&name)?
         };
 
         if let Value::Table(table) = &value
@@ -83,32 +135,26 @@ fn properties(
         {
             for pair in table.clone().pairs::<String, Value>() {
                 let (name, value) = pair?;
-                let channel = channel(&property.value()?, &name)?;
+                let channel = channel(&property.expected()?, &name)?;
 
-                result.push((
-                    PropertyHandle {
-                        channel: Some(channel),
-                        ..property.clone()
-                    },
-                    value,
-                ));
+                result.push((property.clone().with_channel(channel), value));
             }
         } else {
             result.push((property, value));
         }
     }
 
-    let mut masks: Vec<(crate::core::TrackTarget, u8)> = Vec::new();
+    let mut masks: Vec<(crate::core::TrackStorage, u8)> = Vec::new();
 
     for (property, _) in &result {
         let mask = binding_mask(property)?;
 
         if masks
             .iter()
-            .any(|(target, previous)| target.same_field(&property.target) && previous & mask != 0)
+            .any(|(target, previous)| target.same(&property.target) && previous & mask != 0)
         {
             return Err(mlua::Error::runtime(
-                "Overlapping property or channel declarations.",
+                "Overlapping track or channel declarations.",
             ));
         }
 
@@ -118,11 +164,8 @@ fn properties(
     Ok(result)
 }
 
-fn binding_mask(property: &PropertyHandle) -> Result<u8> {
-    Ok(match property.channel {
-        Some(channel) => 1 << channel,
-        None => (1 << property.value()?.channels()) - 1,
-    })
+fn binding_mask(property: &LuaTrack) -> Result<u8> {
+    property.mask()
 }
 
 pub(super) fn configure(lua: &Lua, object: &ObjectHandle, options: &Table) -> Result<()> {
@@ -139,7 +182,7 @@ pub(super) fn configure(lua: &Lua, object: &ObjectHandle, options: &Table) -> Re
     let resolved = properties(object, fields, false)?;
 
     for (property, value) in resolved {
-        property.set(lua, value)?;
+        property.initialize(lua, value)?;
     }
 
     let runtime = object.runtime()?;
@@ -214,76 +257,16 @@ impl AnimationDefinition {
         let mut result = Self::new(object);
 
         for (property, value) in properties(&result.object, table, false)? {
-            let mut mask = binding_mask(&property)?;
-            let (start, mut finish) = if operation == Operation::From {
-                let (start, finish) = pair(value)?;
-
-                (
-                    Some(property.parse_value(lua, start, true)?),
-                    property.parse_value(lua, finish, true)?,
-                )
+            let (start, value) = if operation == Operation::From {
+                let (start, value) = pair(value)?;
+                (Some(start), value)
             } else {
-                (
-                    None,
-                    property.parse_value(lua, value, operation != Operation::By)?,
-                )
+                (None, value)
             };
 
-            if operation == Operation::By
-                && let TrackValue::Paint(paint) = &finish
-            {
-                if paint.gradient.is_some() && property.channel.is_none() {
-                    return Err(mlua::Error::runtime(
-                        "By requires a solid color or numeric channel.",
-                    ));
-                }
-
-                mask &= (1 << TrackValue::PAINT_GRADIENT_CHANNEL) - 1;
-            }
-
-            if operation == Operation::By
-                && !matches!(
-                    finish,
-                    TrackValue::F32(_)
-                        | TrackValue::I32(_)
-                        | TrackValue::U32(_)
-                        | TrackValue::Vector2(_)
-                        | TrackValue::Vector3(_)
-                        | TrackValue::Color(_)
-                        | TrackValue::Paint(_)
-                        | TrackValue::Quad(_)
-                )
-            {
-                return Err(mlua::Error::runtime(
-                    "By requires a numeric property or channel.",
-                ));
-            }
-
-            if operation == Operation::By && property.channel.is_some() {
-                let selected = property.channel.unwrap();
-                let zero = match &finish {
-                    TrackValue::Vector2(_) => TrackValue::Vector2(glam::Vec2::ZERO),
-                    TrackValue::Vector3(_) => TrackValue::Vector3(glam::Vec3::ZERO),
-                    TrackValue::Color(_) => TrackValue::Color([0.0; 4].into()),
-                    TrackValue::Paint(_) => TrackValue::Paint(Color::TRANSPARENT.into()),
-                    TrackValue::Quad(_) => {
-                        TrackValue::Quad(crate::core::types::Quad::new(0.0, 0.0, 0.0, 0.0))
-                    }
-                    _ => return Err(mlua::Error::runtime("Unsupported relative channel.")),
-                };
-
-                finish = zero.with_channel(&finish, selected);
-            }
-
-            result.destinations.push(Destination {
-                property,
-                start,
-                finish,
-                operation,
-                mask,
-                instant: false,
-                rotation: None,
-            });
+            result
+                .destinations
+                .push(Destination::parse(lua, property, start, value, operation)?);
         }
 
         Ok(result)
@@ -291,54 +274,20 @@ impl AnimationDefinition {
 
     pub(super) fn property(
         lua: &Lua,
-        property: PropertyHandle,
+        property: LuaTrack,
         from: Option<Value>,
         value: Value,
         operation: Operation,
     ) -> Result<Self> {
         property.object.runtime()?.construction()?;
 
-        let (start, finish) = if let Some(from) = from {
-            (
-                Some(property.parse_value(lua, from, true)?),
-                property.parse_value(lua, value, true)?,
-            )
-        } else {
-            (
-                None,
-                property.parse_value(lua, value, operation != Operation::By)?,
-            )
-        };
+        let object = property.object.clone();
+        let mut result = Self::new(object);
+        result
+            .destinations
+            .push(Destination::parse(lua, property, from, value, operation)?);
 
-        if operation == Operation::By
-            && !matches!(
-                finish,
-                TrackValue::F32(_) | TrackValue::Vector2(_) | TrackValue::Vector3(_)
-            )
-        {
-            return Err(mlua::Error::runtime(
-                "Property increments require numbers or vectors.",
-            ));
-        }
-
-        let mask = property
-            .channel
-            .map_or((1 << finish.channels()) - 1, |c| 1 << c);
-
-        Ok(Self {
-            delay: 0.0,
-            code_action: None,
-            object: property.object.clone(),
-            destinations: vec![Destination {
-                property,
-                start,
-                finish,
-                operation,
-                mask,
-                instant: false,
-                rotation: None,
-            }],
-        })
+        Ok(result)
     }
 
     pub(super) fn play(&self, seconds: Option<f32>, ease: Option<String>) -> Result<()> {
@@ -385,13 +334,7 @@ impl AnimationDefinition {
             .destinations
             .iter()
             .map(|d| {
-                let current = engine(|| {
-                    runtime.animator.borrow().sample_scheduled(
-                        &runtime.world.borrow().borrow(),
-                        self.object.entity,
-                        &d.property.target,
-                    )
-                })?;
+                let current = d.property.expected()?;
                 let from = d.start.clone().unwrap_or(current);
                 let mut to = d.finish.clone();
 
@@ -411,13 +354,10 @@ impl AnimationDefinition {
 
                         value
                     };
-
-                    d.property.validate(&to)?;
                 }
 
-                Ok(Task::RuntimeTween {
-                    entity: self.object.entity,
-                    target: d.property.target.clone(),
+                Ok(Task::TrackTween {
+                    address: d.property.address(),
                     from,
                     to,
                     rotation: d.rotation,
@@ -450,14 +390,8 @@ impl AnimationDefinition {
                 "camera_near",
                 "camera_far",
             ] {
-                let property = self.object.property(name)?;
-                let value = engine(|| {
-                    runtime.animator.borrow().sample_scheduled(
-                        &runtime.world.borrow().borrow(),
-                        self.object.entity,
-                        &property.target,
-                    )
-                })?;
+                let property = self.object.track(name)?;
+                let value = property.value()?;
 
                 camera_value(&mut camera, name, &value);
             }
@@ -465,12 +399,12 @@ impl AnimationDefinition {
             let mut initial = camera.clone();
 
             for task in &tasks {
-                if let Task::RuntimeTween {
-                    target, from, to, ..
+                if let Task::TrackTween {
+                    address, from, to, ..
                 } = task
                 {
-                    camera_value(&mut initial, target.name(), from);
-                    camera_value(&mut camera, target.name(), to);
+                    camera_value(&mut initial, address.storage.name(), from);
+                    camera_value(&mut camera, address.storage.name(), to);
                 }
             }
 
@@ -491,7 +425,7 @@ impl AnimationDefinition {
 
     pub(crate) fn target(
         object: ObjectHandle,
-        target: crate::core::TrackTarget,
+        target: crate::core::TrackStorage,
         finish: TrackValue,
     ) -> Self {
         let mask = (1 << finish.channels()) - 1;
@@ -501,11 +435,7 @@ impl AnimationDefinition {
             delay: 0.0,
             code_action: None,
             destinations: vec![Destination {
-                property: PropertyHandle {
-                    object,
-                    target,
-                    channel: None,
-                },
+                property: LuaTrack::new(object, target),
                 start: None,
                 finish,
                 operation: Operation::To,
@@ -527,8 +457,8 @@ impl AnimationDefinition {
                         .extend(Self::from_task(object.clone(), task)?.destinations);
                 }
             }
-            Task::RuntimeTween {
-                target,
+            Task::TrackTween {
+                address,
                 from,
                 to,
                 implicit,
@@ -537,11 +467,7 @@ impl AnimationDefinition {
                 duration,
                 ..
             } => {
-                let property = PropertyHandle {
-                    object,
-                    target,
-                    channel: None,
-                };
+                let property = LuaTrack::new(object, address.storage);
 
                 property.validate(&from)?;
                 property.validate(&to)?;
@@ -568,7 +494,7 @@ impl AnimationDefinition {
 
     pub(super) fn destinations(
         object: ObjectHandle,
-        values: Vec<(crate::core::TrackTarget, TrackValue)>,
+        values: Vec<(crate::core::TrackStorage, TrackValue)>,
     ) -> Self {
         let mut result = Self::new(object.clone());
 

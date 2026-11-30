@@ -251,7 +251,7 @@ pub fn derive_trackable(input: proc_macro::TokenStream) -> proc_macro::TokenStre
     let trackable_trait = quote!(crate::core::Trackable);
     let track_value_type_trait = quote!(crate::core::TrackValueType);
     let tween_type = quote!(crate::core::Tween);
-    let track_property_type = quote!(crate::core::TrackProperty);
+    let track_property_type = quote!(crate::core::TrackField);
     let vector3_type = quote!(crate::core::types::Vector3);
     let fields = match &input.data {
         Data::Struct(data) => match &data.fields {

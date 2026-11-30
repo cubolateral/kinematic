@@ -11,7 +11,7 @@ outline: 2
 
 [API index](index.md) · [Guides](../guide/start.md) · [Examples](../examples/index.md)
 
-Source: [shared declarations](https://github.com/cubolateral/kinematic/blob/main/src/scripting/api.lua), [properties](https://github.com/cubolateral/kinematic/blob/main/src/scripting/property.lua) and [Rust metadata](https://github.com/cubolateral/kinematic/tree/main/src/core).
+Source: [shared declarations](https://github.com/cubolateral/kinematic/blob/main/src/scripting/api.lua), [tracks](https://github.com/cubolateral/kinematic/blob/main/src/scripting/track.lua) and [Rust metadata](https://github.com/cubolateral/kinematic/tree/main/src/core).
 
 Optional resource configuration shared by native object constructors.
 
@@ -57,11 +57,11 @@ Image or mesh shader resource.
 
 <section class="api-member">
 
-### <code class="api-signature"><span class="api-name">uniforms</span><span class="api-punctuation">?</span><span class="api-punctuation">: </span><span class="api-type-name">table</span><span class="api-punctuation">&lt;</span><span class="api-type-name">string</span><span class="api-punctuation">,</span> <span class="api-type-name">boolean</span> <span class="api-punctuation">|</span> <span class="api-type-name">number</span> <span class="api-punctuation">|</span> <span class="api-type-name">Value</span><span class="api-punctuation">&gt;</span></code> {#property-uniforms}
+### <code class="api-signature"><span class="api-name">uniforms</span><span class="api-punctuation">?</span><span class="api-punctuation">: </span><span class="api-type-name">table</span><span class="api-punctuation">&lt;</span><span class="api-type-name">string</span><span class="api-punctuation">,</span> <span class="api-type-name">TrackInput</span><span class="api-punctuation">&lt;</span><span class="api-type-name">boolean</span> <span class="api-punctuation">|</span> <span class="api-type-name">number</span> <span class="api-punctuation">|</span> <span class="api-type-name">Value</span><span class="api-punctuation">&gt;</span><span class="api-punctuation">&gt;</span></code> {#property-uniforms}
 
 <div class="api-description">
 
-Initial typed overrides for shader uniforms. Requires a shader. Omitted uniforms keep their GLSL defaults. Color matches GLSL `vec3` (RGB, alpha ignored) or `vec4` (RGBA).
+Initial values or bindings for shader uniform tracks. Requires a shader. Omitted uniforms keep their GLSL defaults. Color matches GLSL vec3 (RGB, alpha ignored) or vec4 (RGBA).
 
 </div>
 

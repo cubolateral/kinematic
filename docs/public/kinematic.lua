@@ -47,39 +47,42 @@ function Animation:delay(seconds) end
 ---@param easing? Kinematic.Easing
 function Animation:play(duration, easing) end
 
---- Typed handle to an animatable property or one of its scalar channels.
----@class Kinematic.Property<T>
-local Property = {}
+--- A typed scene track or one of its scalar channels.
+---@class Kinematic.Track<T>
+local Track = {}
 
---- Scene object exposing properties, hierarchy operations, animations, and signals.
+--- A concrete value, a source track, or a read-only expression evaluated at the sampled time.
+---@alias Kinematic.TrackInput<T> T|Kinematic.Track<T>|(fun(): T)
+
+--- Scene object exposing tracks, hierarchy operations, animations, and signals.
 ---@class Kinematic.Object
 local Object = {}
 
---- Reads a named property value.
---- Names may include scalar channels, such as position.x. Use :prop to obtain a property handle instead.
+--- Reads the current value of a named track.
+--- Names may include scalar channels, such as position.x.
 ---@param name string
 ---@return any
 function Object:get(name) end
 
---- Returns a named property handle, including names that collide with methods.
---- Accepts channels such as position.x; the handle supports get, set, animation, and signals.
+--- Returns the track with the given name, including names that collide with methods.
+--- Accepts channels such as position.x and uniform names such as uniforms.gain.
 ---@param name string
----@return Kinematic.Property
-function Object:prop(name) end
+---@return Kinematic.Track
+function Object:track(name) end
 
---- Creates an animation toward absolute property destinations.
+--- Creates an animation toward concrete track destinations.
 --- Accepts partial channels such as {position={x=100}}. Preparation leaves the timeline unchanged; call :play to schedule it.
 ---@param fields table
 ---@return Kinematic.Animation
 function Object:to(fields) end
 
---- Creates an animation adding relative property increments.
+--- Creates an animation adding relative track increments.
 --- Omitted channels remain unchanged. Each :play resolves its starting values at its own scheduled time.
 ---@param fields table
 ---@return Kinematic.Animation
 function Object:by(fields) end
 
---- Creates an animation with explicit start and finish pairs for each property or channel.
+--- Creates an animation with explicit start and finish pairs for each track or channel.
 --- Example: object:from {opacity={0,1}}:play(1). Overlapping destinations are errors.
 ---@param fields table
 ---@return Kinematic.Animation
@@ -186,17 +189,17 @@ function k.parallel(schedule) end
 ---@param schedule fun()
 function k.loop(schedule) end
 
---- Returns the built-in 2D canvas.
+--- Returns the built-in 2D canvas. Available in callbacks and imported modules for the current scene.
 --- Attach 2D objects with k.world_2d():add(object).
 ---@return Kinematic.Canvas2D
 function k.world_2d() end
 
---- Returns the built-in 3D canvas.
+--- Returns the built-in 3D canvas. Available in callbacks and imported modules for the current scene.
 --- Attach 3D objects with k.world_3d():add(object).
 ---@return Kinematic.Canvas3D
 function k.world_3d() end
 
---- Returns the internal root container shared by all scene contents.
+--- Returns the internal root container shared by all scene contents. Available in callbacks and imported modules for the current scene.
 --- Attach additional canvases here; use k.world_2d() and k.world_3d() for ordinary world objects.
 ---@return Kinematic.Object
 function k.root() end
@@ -267,7 +270,7 @@ function Signal:stop() end
 ---@return Kinematic.Snapshot
 function Object:snapshot() end
 
---- Pushes current property values onto this object snapshot stack.
+--- Pushes the current track values onto this object snapshot stack.
 --- A later :restore() without an argument pops the saved values.
 function Object:save() end
 
@@ -277,7 +280,7 @@ function Object:save() end
 ---@return Kinematic.Animation
 function Object:restore(snapshot) end
 
---- Creates an animation toward the initial property values.
+--- Creates an animation toward the initial track values. Initial links and expressions are sampled at construction time.
 --- Call :play to schedule the reset.
 ---@return Kinematic.Animation
 function Object:reset() end
@@ -341,39 +344,39 @@ function Object:on_bounds() end
 ---@return Kinematic.Matrix
 function Object:global_matrix() end
 
---- Returns a shader uniform property handle by name.
+--- Returns a shader uniform track by name.
 --- Active scalar and floating-point vector uniforms are available from the shader declaration. They start at the GLSL default unless the object supplies an override.
 ---@param name string
----@return Kinematic.Property
+---@return Kinematic.Track
 function Object:uniform(name) end
 
---- Creates a standalone animatable property from an initial value.
---- An optional stable id preserves object identity across reloads. Supports get, set, to, by, from, and signal.
----@overload fun(initial:Kinematic.Vec2, id?:string):Kinematic.Vec2Property
----@overload fun(initial:Kinematic.Vec3, id?:string):Kinematic.Vec3Property
----@overload fun(initial:Kinematic.Color, id?:string):Kinematic.ColorProperty
----@overload fun(initial:Kinematic.Gradient, id?:string):Kinematic.PaintProperty
----@overload fun(initial:Kinematic.Quaternion, id?:string):Kinematic.QuaternionProperty
----@overload fun(initial:Kinematic.Quad, id?:string):Kinematic.QuadProperty
+--- Creates an independent scene track.
+---@overload fun(initial:Kinematic.TrackDefinition):Kinematic.Track
+---@overload fun(initial:Kinematic.Vec2):Kinematic.Vec2Track
+---@overload fun(initial:Kinematic.Vec3):Kinematic.Vec3Track
+---@overload fun(initial:Kinematic.Color):Kinematic.ColorTrack
+---@overload fun(initial:Kinematic.Gradient):Kinematic.PaintTrack
+---@overload fun(initial:Kinematic.Quaternion):Kinematic.QuaternionTrack
+---@overload fun(initial:Kinematic.Quad):Kinematic.QuadTrack
 ---@generic T
 ---@param initial T
----@param id? string
----@return Kinematic.Property<T>
-function k.track(initial, id) end
+---@return Kinematic.Track<T>
+function k.track(initial) end
 
---- Reusable declaration of named custom tracked fields.
+--- Reusable declaration of named custom tracks.
 ---@class Kinematic.Component
 
---- Custom property schema; the required default value determines its type.
----@class Kinematic.PropertyDefinition
----@field default boolean|number|string|Kinematic.Value|Kinematic.Gradient Required initial value; determines the property type.
----@field min? number Optional lower bound for a numeric property.
----@field max? number Optional upper bound for a numeric property.
----@field choices? string[] Allowed snake_case values for a string property.
---- Declares a named component; its fields form a group in the Inspector.
---- Use capitalized words separated by spaces, such as "Motion 2D".
----@param name string Component display name, such as "Progress".
----@param fields table<string,Kinematic.PropertyDefinition>
+--- A track schema, with its type determined by the required default.
+---@class Kinematic.TrackDefinition
+---@field default boolean|number|string|Kinematic.Value|Kinematic.Gradient Required initial value.
+---@field min? number Optional lower bound for a numeric track.
+---@field max? number Optional upper bound for a numeric track.
+---@field choices? string[] Allowed snake_case values for a string track.
+
+--- Declares a named component, whose tracks form a group in the Inspector.
+--- The factory runs once per object instance and returns tracks created for that instance.
+---@param name string Display name in capitalized words, such as "Motion 2D".
+---@param fields (fun(): table<string,Kinematic.Track>)|table<string,Kinematic.TrackDefinition> Track factory or schema table.
 ---@return Kinematic.Component
 function k.component(name, fields) end
 
@@ -381,7 +384,7 @@ function k.component(name, fields) end
 ---@class Kinematic.ObjectOptions
 ---@field components? Kinematic.Component[] Named custom tracked field declarations.
 ---@field state? table Initial state copied independently for each instance.
----@field inputs? table<string,Kinematic.Property|Kinematic.Object|Kinematic.Audio|string> Declared simulation dependencies; omitted inputs use own properties.
+---@field inputs? table<string,Kinematic.Track|Kinematic.Object|Kinematic.Audio|string> Declared simulation dependencies; omitted inputs use own tracks.
 
 --- Scripted 2D callbacks; additional functions are ordinary instance methods or helpers.
 ---@class Kinematic.Object2DOptions: Kinematic.ObjectOptions
@@ -611,7 +614,7 @@ function k.mesh_shader(options) end
 ---@field source? Kinematic.Image|Kinematic.Texture Image resource for image objects, or live canvas texture for projection objects.
 ---@field font? Kinematic.Font Project font for Text2D, Text3D, or Code; LaTeX uses its mathematical fonts.
 ---@field shader? Kinematic.Shader Image or mesh shader resource.
----@field uniforms? table<string,boolean|number|Kinematic.Value> Initial typed overrides for shader uniforms. Requires a shader. Omitted uniforms keep their GLSL defaults. Color matches GLSL vec3 (RGB, alpha ignored) or vec4 (RGBA).
+---@field uniforms? table<string,Kinematic.TrackInput<boolean|number|Kinematic.Value>> Initial values or bindings for shader uniform tracks. Requires a shader. Omitted uniforms keep their GLSL defaults. Color matches GLSL vec3 (RGB, alpha ignored) or vec4 (RGBA).
 ---@field textures? table<string,Kinematic.Texture> Named live textures for image shaders; bindings require shader.
 ---@field resolution? integer[] Required width and height for additional canvases, each 1–8192 pixels.
 ---@field pixels_per_unit? number Image/projection pixels per local 3D unit; positive and finite, default 256.
@@ -629,12 +632,12 @@ function k.mesh_shader(options) end
 local Gradient = {}
 
 --- Animatable fill or stroke. Tweens involving a gradient switch at the ending keyframe.
----@class Kinematic.PaintProperty: Kinematic.Property<Kinematic.Paint>
----@field r Kinematic.Property<number> Red channel of the solid color.
----@field g Kinematic.Property<number> Green channel of the solid color.
----@field b Kinematic.Property<number> Blue channel of the solid color.
----@field a Kinematic.Property<number> Alpha channel of the solid color.
-local PaintProperty = {}
+---@class Kinematic.PaintTrack: Kinematic.Track<Kinematic.Paint>
+---@field r Kinematic.Track<number> Red channel of the solid color.
+---@field g Kinematic.Track<number> Green channel of the solid color.
+---@field b Kinematic.Track<number> Blue channel of the solid color.
+---@field a Kinematic.Track<number> Alpha channel of the solid color.
+local PaintTrack = {}
 
 --- Gradient stop written as {position, color}.
 ---@class Kinematic.GradientStop
@@ -878,51 +881,52 @@ function Box:position() end
 ---@return Kinematic.Vec3
 function Box:size() end
 
---- Reads the current value of this property or scalar channel.
+--- Reads the current value of this track or scalar channel.
 ---@generic T
----@param self Kinematic.Property<T>
+---@param self Kinematic.Track<T>
 ---@return T
-function Property:get() end
+function Track:get() end
 
---- Sets the property or scalar channel immediately during construction.
---- Inside a signal, writes apply only to the evaluated frame. Values must match the property type and are constrained by its limits.
+--- Schedules a value or binding at the current timeline time.
+--- A track or function supplies values in one direction until a later write or tween takes over.
+--- Inside a signal, the input is sampled immediately and the write applies to that frame.
 ---@generic T
----@param self Kinematic.Property<T>
----@param value T
-function Property:set(value) end
+---@param self Kinematic.Track<T>
+---@param value Kinematic.TrackInput<T>
+function Track:set(value) end
 
---- Creates an animation toward an absolute value.
+--- Creates an animation toward a concrete absolute value.
 --- Preparing the animation does not schedule it; call :play(duration, easing).
 ---@generic T
----@param self Kinematic.Property<T>
+---@param self Kinematic.Track<T>
 ---@param value T
 ---@return Kinematic.Animation
-function Property:to(value) end
+function Track:to(value) end
 
 --- Creates an animation adding a relative increment.
 --- Repeated :play calls apply the increment at each scheduled start.
 ---@generic T
----@param self Kinematic.Property<T>
+---@param self Kinematic.Track<T>
 ---@param delta T
 ---@return Kinematic.Animation
-function Property:by(delta) end
+function Track:by(delta) end
 
 --- Creates an animation with explicit start and finish values.
---- Both values must match the property type. Call :play to schedule it.
+--- Both values must match the track type. Call :play to schedule it.
 ---@generic T
----@param self Kinematic.Property<T>
+---@param self Kinematic.Track<T>
 ---@param from T
 ---@param to T
 ---@return Kinematic.Animation
-function Property:from(from, to) end
+function Track:from(from, to) end
 
---- Schedules a callback receiving this property and the frame after scene evaluation.
+--- Schedules a callback receiving this track and the frame after scene evaluation.
 --- Writes are temporary for that frame. Signals cannot construct objects or schedule animations; call :stop on the returned handle to end it.
 ---@generic T
----@param self Kinematic.Property<T>
----@param callback fun(property:Kinematic.Property<T>, frame:Kinematic.Frame)
+---@param self Kinematic.Track<T>
+---@param callback fun(track:Kinematic.Track<T>, frame:Kinematic.Frame)
 ---@return Kinematic.Signal
-function Property:signal(callback) end
+function Track:signal(callback) end
 
 --- Immutable Vec2 value.
 ---@class Kinematic.Vec2
@@ -954,51 +958,52 @@ function Vec2:length() end
 ---@return Kinematic.Vec2
 function Vec2:normalized() end
 
---- Animatable Vec2 property.
----@class Kinematic.Vec2Property: Kinematic.Property<Kinematic.Vec2>
----@field x Kinematic.Property<number> Animatable x component.
----@field y Kinematic.Property<number> Animatable y component.
-local Vec2Property = {}
+--- Animatable Vec2 track.
+---@class Kinematic.Vec2Track: Kinematic.Track<Kinematic.Vec2>
+---@field x Kinematic.Track<number> Animatable x component.
+---@field y Kinematic.Track<number> Animatable y component.
+local Vec2Track = {}
 
---- Reads the current value of this property or scalar channel.
----@param self Kinematic.Vec2Property
+--- Reads the current value of this track or scalar channel.
+---@param self Kinematic.Vec2Track
 ---@return Kinematic.Vec2
-function Vec2Property:get() end
+function Vec2Track:get() end
 
---- Sets the property or scalar channel immediately during construction.
---- Inside a signal, writes apply only to the evaluated frame. Values must match the property type and are constrained by its limits.
----@param self Kinematic.Vec2Property
----@param value Kinematic.Vec2
-function Vec2Property:set(value) end
+--- Schedules a value or binding at the current timeline time.
+--- A track or function supplies values in one direction until a later write or tween takes over.
+--- Inside a signal, the input is sampled immediately and the write applies to that frame.
+---@param self Kinematic.Vec2Track
+---@param value Kinematic.TrackInput<Kinematic.Vec2>
+function Vec2Track:set(value) end
 
---- Creates an animation toward an absolute value.
+--- Creates an animation toward a concrete absolute value.
 --- Preparing the animation does not schedule it; call :play(duration, easing).
----@param self Kinematic.Vec2Property
+---@param self Kinematic.Vec2Track
 ---@param value Kinematic.Vec2
 ---@return Kinematic.Animation
-function Vec2Property:to(value) end
+function Vec2Track:to(value) end
 
 --- Creates an animation adding a relative increment.
 --- Repeated :play calls apply the increment at each scheduled start.
----@param self Kinematic.Vec2Property
+---@param self Kinematic.Vec2Track
 ---@param delta Kinematic.Vec2
 ---@return Kinematic.Animation
-function Vec2Property:by(delta) end
+function Vec2Track:by(delta) end
 
 --- Creates an animation with explicit start and finish values.
---- Both values must match the property type. Call :play to schedule it.
----@param self Kinematic.Vec2Property
+--- Both values must match the track type. Call :play to schedule it.
+---@param self Kinematic.Vec2Track
 ---@param from Kinematic.Vec2
 ---@param to Kinematic.Vec2
 ---@return Kinematic.Animation
-function Vec2Property:from(from, to) end
+function Vec2Track:from(from, to) end
 
---- Schedules a callback receiving this property and the frame after scene evaluation.
+--- Schedules a callback receiving this track and the frame after scene evaluation.
 --- Writes are temporary for that frame. Signals cannot construct objects or schedule animations; call :stop on the returned handle to end it.
----@param self Kinematic.Vec2Property
----@param callback fun(property:Kinematic.Vec2Property, frame:Kinematic.Frame)
+---@param self Kinematic.Vec2Track
+---@param callback fun(track:Kinematic.Vec2Track, frame:Kinematic.Frame)
 ---@return Kinematic.Signal
-function Vec2Property:signal(callback) end
+function Vec2Track:signal(callback) end
 
 
 --- Immutable Vec3 value.
@@ -1037,52 +1042,53 @@ function Vec3:normalized() end
 ---@return Kinematic.Vec3
 function Vec3:cross(other) end
 
---- Animatable Vec3 property.
----@class Kinematic.Vec3Property: Kinematic.Property<Kinematic.Vec3>
----@field x Kinematic.Property<number> Animatable x component.
----@field y Kinematic.Property<number> Animatable y component.
----@field z Kinematic.Property<number> Animatable z component.
-local Vec3Property = {}
+--- Animatable Vec3 track.
+---@class Kinematic.Vec3Track: Kinematic.Track<Kinematic.Vec3>
+---@field x Kinematic.Track<number> Animatable x component.
+---@field y Kinematic.Track<number> Animatable y component.
+---@field z Kinematic.Track<number> Animatable z component.
+local Vec3Track = {}
 
---- Reads the current value of this property or scalar channel.
----@param self Kinematic.Vec3Property
+--- Reads the current value of this track or scalar channel.
+---@param self Kinematic.Vec3Track
 ---@return Kinematic.Vec3
-function Vec3Property:get() end
+function Vec3Track:get() end
 
---- Sets the property or scalar channel immediately during construction.
---- Inside a signal, writes apply only to the evaluated frame. Values must match the property type and are constrained by its limits.
----@param self Kinematic.Vec3Property
----@param value Kinematic.Vec3
-function Vec3Property:set(value) end
+--- Schedules a value or binding at the current timeline time.
+--- A track or function supplies values in one direction until a later write or tween takes over.
+--- Inside a signal, the input is sampled immediately and the write applies to that frame.
+---@param self Kinematic.Vec3Track
+---@param value Kinematic.TrackInput<Kinematic.Vec3>
+function Vec3Track:set(value) end
 
---- Creates an animation toward an absolute value.
+--- Creates an animation toward a concrete absolute value.
 --- Preparing the animation does not schedule it; call :play(duration, easing).
----@param self Kinematic.Vec3Property
+---@param self Kinematic.Vec3Track
 ---@param value Kinematic.Vec3
 ---@return Kinematic.Animation
-function Vec3Property:to(value) end
+function Vec3Track:to(value) end
 
 --- Creates an animation adding a relative increment.
 --- Repeated :play calls apply the increment at each scheduled start.
----@param self Kinematic.Vec3Property
+---@param self Kinematic.Vec3Track
 ---@param delta Kinematic.Vec3
 ---@return Kinematic.Animation
-function Vec3Property:by(delta) end
+function Vec3Track:by(delta) end
 
 --- Creates an animation with explicit start and finish values.
---- Both values must match the property type. Call :play to schedule it.
----@param self Kinematic.Vec3Property
+--- Both values must match the track type. Call :play to schedule it.
+---@param self Kinematic.Vec3Track
 ---@param from Kinematic.Vec3
 ---@param to Kinematic.Vec3
 ---@return Kinematic.Animation
-function Vec3Property:from(from, to) end
+function Vec3Track:from(from, to) end
 
---- Schedules a callback receiving this property and the frame after scene evaluation.
+--- Schedules a callback receiving this track and the frame after scene evaluation.
 --- Writes are temporary for that frame. Signals cannot construct objects or schedule animations; call :stop on the returned handle to end it.
----@param self Kinematic.Vec3Property
----@param callback fun(property:Kinematic.Vec3Property, frame:Kinematic.Frame)
+---@param self Kinematic.Vec3Track
+---@param callback fun(track:Kinematic.Vec3Track, frame:Kinematic.Frame)
 ---@return Kinematic.Signal
-function Vec3Property:signal(callback) end
+function Vec3Track:signal(callback) end
 
 
 --- Immutable Color value.
@@ -1124,53 +1130,54 @@ function Color:set_b(value) end
 ---@return Kinematic.Color
 function Color:set_a(value) end
 
---- Animatable Color property.
----@class Kinematic.ColorProperty: Kinematic.Property<Kinematic.Color>
----@field r Kinematic.Property<number> Animatable r component.
----@field g Kinematic.Property<number> Animatable g component.
----@field b Kinematic.Property<number> Animatable b component.
----@field a Kinematic.Property<number> Animatable a component.
-local ColorProperty = {}
+--- Animatable Color track.
+---@class Kinematic.ColorTrack: Kinematic.Track<Kinematic.Color>
+---@field r Kinematic.Track<number> Animatable r component.
+---@field g Kinematic.Track<number> Animatable g component.
+---@field b Kinematic.Track<number> Animatable b component.
+---@field a Kinematic.Track<number> Animatable a component.
+local ColorTrack = {}
 
---- Reads the current value of this property or scalar channel.
----@param self Kinematic.ColorProperty
+--- Reads the current value of this track or scalar channel.
+---@param self Kinematic.ColorTrack
 ---@return Kinematic.Color
-function ColorProperty:get() end
+function ColorTrack:get() end
 
---- Sets the property or scalar channel immediately during construction.
---- Inside a signal, writes apply only to the evaluated frame. Values must match the property type and are constrained by its limits.
----@param self Kinematic.ColorProperty
----@param value Kinematic.Color
-function ColorProperty:set(value) end
+--- Schedules a value or binding at the current timeline time.
+--- A track or function supplies values in one direction until a later write or tween takes over.
+--- Inside a signal, the input is sampled immediately and the write applies to that frame.
+---@param self Kinematic.ColorTrack
+---@param value Kinematic.TrackInput<Kinematic.Color>
+function ColorTrack:set(value) end
 
---- Creates an animation toward an absolute value.
+--- Creates an animation toward a concrete absolute value.
 --- Preparing the animation does not schedule it; call :play(duration, easing).
----@param self Kinematic.ColorProperty
+---@param self Kinematic.ColorTrack
 ---@param value Kinematic.Color
 ---@return Kinematic.Animation
-function ColorProperty:to(value) end
+function ColorTrack:to(value) end
 
 --- Creates an animation adding a relative increment.
 --- Repeated :play calls apply the increment at each scheduled start.
----@param self Kinematic.ColorProperty
+---@param self Kinematic.ColorTrack
 ---@param delta Kinematic.Color
 ---@return Kinematic.Animation
-function ColorProperty:by(delta) end
+function ColorTrack:by(delta) end
 
 --- Creates an animation with explicit start and finish values.
---- Both values must match the property type. Call :play to schedule it.
----@param self Kinematic.ColorProperty
+--- Both values must match the track type. Call :play to schedule it.
+---@param self Kinematic.ColorTrack
 ---@param from Kinematic.Color
 ---@param to Kinematic.Color
 ---@return Kinematic.Animation
-function ColorProperty:from(from, to) end
+function ColorTrack:from(from, to) end
 
---- Schedules a callback receiving this property and the frame after scene evaluation.
+--- Schedules a callback receiving this track and the frame after scene evaluation.
 --- Writes are temporary for that frame. Signals cannot construct objects or schedule animations; call :stop on the returned handle to end it.
----@param self Kinematic.ColorProperty
----@param callback fun(property:Kinematic.ColorProperty, frame:Kinematic.Frame)
+---@param self Kinematic.ColorTrack
+---@param callback fun(track:Kinematic.ColorTrack, frame:Kinematic.Frame)
 ---@return Kinematic.Signal
-function ColorProperty:signal(callback) end
+function ColorTrack:signal(callback) end
 
 
 --- Immutable Quaternion value.
@@ -1193,55 +1200,56 @@ function Quaternion:lerp(other, t) end
 ---@return Kinematic.Quaternion
 function Quaternion:normalized() end
 
---- Animatable Quaternion property.
----@class Kinematic.QuaternionProperty: Kinematic.Property<Kinematic.Quaternion>
-local QuaternionProperty = {}
+--- Animatable Quaternion track.
+---@class Kinematic.QuaternionTrack: Kinematic.Track<Kinematic.Quaternion>
+local QuaternionTrack = {}
 
---- Reads the current value of this property or scalar channel.
----@param self Kinematic.QuaternionProperty
+--- Reads the current value of this track or scalar channel.
+---@param self Kinematic.QuaternionTrack
 ---@return Kinematic.Quaternion
-function QuaternionProperty:get() end
+function QuaternionTrack:get() end
 
---- Sets the property or scalar channel immediately during construction.
---- Inside a signal, writes apply only to the evaluated frame. Values must match the property type and are constrained by its limits.
----@param self Kinematic.QuaternionProperty
----@param value Kinematic.Quaternion
-function QuaternionProperty:set(value) end
+--- Schedules a value or binding at the current timeline time.
+--- A track or function supplies values in one direction until a later write or tween takes over.
+--- Inside a signal, the input is sampled immediately and the write applies to that frame.
+---@param self Kinematic.QuaternionTrack
+---@param value Kinematic.TrackInput<Kinematic.Quaternion>
+function QuaternionTrack:set(value) end
 
---- Creates an animation toward an absolute value.
+--- Creates an animation toward a concrete absolute value.
 --- Preparing the animation does not schedule it; call :play(duration, easing).
----@param self Kinematic.QuaternionProperty
+---@param self Kinematic.QuaternionTrack
 ---@param value Kinematic.Quaternion
 ---@return Kinematic.Animation
-function QuaternionProperty:to(value) end
+function QuaternionTrack:to(value) end
 
 --- Creates an animation adding a relative increment.
 --- Repeated :play calls apply the increment at each scheduled start.
----@param self Kinematic.QuaternionProperty
+---@param self Kinematic.QuaternionTrack
 ---@param delta Kinematic.Quaternion
 ---@return Kinematic.Animation
-function QuaternionProperty:by(delta) end
+function QuaternionTrack:by(delta) end
 
 --- Creates an animation with explicit start and finish values.
---- Both values must match the property type. Call :play to schedule it.
----@param self Kinematic.QuaternionProperty
+--- Both values must match the track type. Call :play to schedule it.
+---@param self Kinematic.QuaternionTrack
 ---@param from Kinematic.Quaternion
 ---@param to Kinematic.Quaternion
 ---@return Kinematic.Animation
-function QuaternionProperty:from(from, to) end
+function QuaternionTrack:from(from, to) end
 
---- Schedules a callback receiving this property and the frame after scene evaluation.
+--- Schedules a callback receiving this track and the frame after scene evaluation.
 --- Writes are temporary for that frame. Signals cannot construct objects or schedule animations; call :stop on the returned handle to end it.
----@param self Kinematic.QuaternionProperty
----@param callback fun(property:Kinematic.QuaternionProperty, frame:Kinematic.Frame)
+---@param self Kinematic.QuaternionTrack
+---@param callback fun(track:Kinematic.QuaternionTrack, frame:Kinematic.Frame)
 ---@return Kinematic.Signal
-function QuaternionProperty:signal(callback) end
+function QuaternionTrack:signal(callback) end
 
 --- Creates a quaternion rotation preserving full turns. Call :play to schedule it.
 ---@param axis Kinematic.Vec3
 ---@param radians number
 ---@return Kinematic.Animation
-function QuaternionProperty:rotate(axis, radians) end
+function QuaternionTrack:rotate(axis, radians) end
 
 --- Immutable Quad value.
 ---@class Kinematic.Quad
@@ -1260,53 +1268,54 @@ local Quad = {}
 ---@return Kinematic.Quad
 function Quad:lerp(other, t) end
 
---- Animatable Quad property.
----@class Kinematic.QuadProperty: Kinematic.Property<Kinematic.Quad>
----@field a Kinematic.Property<number> Animatable a component.
----@field b Kinematic.Property<number> Animatable b component.
----@field c Kinematic.Property<number> Animatable c component.
----@field d Kinematic.Property<number> Animatable d component.
-local QuadProperty = {}
+--- Animatable Quad track.
+---@class Kinematic.QuadTrack: Kinematic.Track<Kinematic.Quad>
+---@field a Kinematic.Track<number> Animatable a component.
+---@field b Kinematic.Track<number> Animatable b component.
+---@field c Kinematic.Track<number> Animatable c component.
+---@field d Kinematic.Track<number> Animatable d component.
+local QuadTrack = {}
 
---- Reads the current value of this property or scalar channel.
----@param self Kinematic.QuadProperty
+--- Reads the current value of this track or scalar channel.
+---@param self Kinematic.QuadTrack
 ---@return Kinematic.Quad
-function QuadProperty:get() end
+function QuadTrack:get() end
 
---- Sets the property or scalar channel immediately during construction.
---- Inside a signal, writes apply only to the evaluated frame. Values must match the property type and are constrained by its limits.
----@param self Kinematic.QuadProperty
----@param value Kinematic.Quad
-function QuadProperty:set(value) end
+--- Schedules a value or binding at the current timeline time.
+--- A track or function supplies values in one direction until a later write or tween takes over.
+--- Inside a signal, the input is sampled immediately and the write applies to that frame.
+---@param self Kinematic.QuadTrack
+---@param value Kinematic.TrackInput<Kinematic.Quad>
+function QuadTrack:set(value) end
 
---- Creates an animation toward an absolute value.
+--- Creates an animation toward a concrete absolute value.
 --- Preparing the animation does not schedule it; call :play(duration, easing).
----@param self Kinematic.QuadProperty
+---@param self Kinematic.QuadTrack
 ---@param value Kinematic.Quad
 ---@return Kinematic.Animation
-function QuadProperty:to(value) end
+function QuadTrack:to(value) end
 
 --- Creates an animation adding a relative increment.
 --- Repeated :play calls apply the increment at each scheduled start.
----@param self Kinematic.QuadProperty
+---@param self Kinematic.QuadTrack
 ---@param delta Kinematic.Quad
 ---@return Kinematic.Animation
-function QuadProperty:by(delta) end
+function QuadTrack:by(delta) end
 
 --- Creates an animation with explicit start and finish values.
---- Both values must match the property type. Call :play to schedule it.
----@param self Kinematic.QuadProperty
+--- Both values must match the track type. Call :play to schedule it.
+---@param self Kinematic.QuadTrack
 ---@param from Kinematic.Quad
 ---@param to Kinematic.Quad
 ---@return Kinematic.Animation
-function QuadProperty:from(from, to) end
+function QuadTrack:from(from, to) end
 
---- Schedules a callback receiving this property and the frame after scene evaluation.
+--- Schedules a callback receiving this track and the frame after scene evaluation.
 --- Writes are temporary for that frame. Signals cannot construct objects or schedule animations; call :stop on the returned handle to end it.
----@param self Kinematic.QuadProperty
----@param callback fun(property:Kinematic.QuadProperty, frame:Kinematic.Frame)
+---@param self Kinematic.QuadTrack
+---@param callback fun(track:Kinematic.QuadTrack, frame:Kinematic.Frame)
 ---@return Kinematic.Signal
-function QuadProperty:signal(callback) end
+function QuadTrack:signal(callback) end
 
 
 --- Easing curve names accepted by Animation:play. The default is "cubic_in_out".
@@ -1693,325 +1702,325 @@ function Spatial3D:bottom_right_back_to(position) end
 --- Built-in circular scene object.
 ---@class Kinematic.Circle: Kinematic.Spatial2D
 ---@field signal fun(self:Kinematic.Circle, callback:fun(object:Kinematic.Circle, frame:Kinematic.Frame)):Kinematic.Signal Runs a callback after scene evaluation at each frame; returns a signal that can be stopped.
----@field radius Kinematic.Property<number> Radius in local coordinates. Default: 128. Minimum: 0.
----@field fill Kinematic.PaintProperty Paint used to fill the style. Default: [1.0, 1.0, 1.0, 1.0].
----@field stroke Kinematic.PaintProperty Paint used to outline the style. Default: [1.0, 1.0, 1.0, 1.0].
----@field stroke_width Kinematic.Property<number> Width used to outline the style. Default: 0. Minimum: 0.
----@field position Kinematic.Vec2Property Position of the entity. Default: [0, 0].
----@field origin Kinematic.Vec2Property Pivot relative to half the entity size. Values are not clamped. Default: [0, 0].
----@field scale Kinematic.Vec2Property Scale of the entity on each axis. Default: [1, 1].
----@field rotation Kinematic.Property<number> Rotation of the entity in radians. Default: 0.
----@field visibility Kinematic.Property<boolean> Whether this entity and, for containers, its subtree are drawn. Default: true.
----@field opacity Kinematic.Property<number> Transparency applied while drawing this entity, from `0` to `1`. Default: 1. Minimum: 0. Maximum: 1.
----@field z_index Kinematic.Property<integer> Stacking order among sibling objects. Higher values are drawn in front. Default: 0.
----@field follows_camera Kinematic.Property<boolean> Whether this entity and its subtree are affected by the canvas camera. Default: true.
----@field blur Kinematic.Property<number> Gaussian blur sigma in local canvas units. Default: 0. Minimum: 0.
----@field shadow_offset Kinematic.Vec2Property Shadow offset in local canvas units. Default: [0, 0].
----@field shadow_blur Kinematic.Property<number> Shadow blur sigma in local canvas units. Default: 0. Minimum: 0.
----@field shadow_color Kinematic.ColorProperty Shadow color. Default: [0, 0, 0, 0].
+---@field radius Kinematic.Track<number> Radius in local coordinates. Default: 128. Minimum: 0.
+---@field fill Kinematic.PaintTrack Paint used to fill the style. Default: [1.0, 1.0, 1.0, 1.0].
+---@field stroke Kinematic.PaintTrack Paint used to outline the style. Default: [1.0, 1.0, 1.0, 1.0].
+---@field stroke_width Kinematic.Track<number> Width used to outline the style. Default: 0. Minimum: 0.
+---@field position Kinematic.Vec2Track Position of the entity. Default: [0, 0].
+---@field origin Kinematic.Vec2Track Pivot relative to half the entity size. Values are not clamped. Default: [0, 0].
+---@field scale Kinematic.Vec2Track Scale of the entity on each axis. Default: [1, 1].
+---@field rotation Kinematic.Track<number> Rotation of the entity in radians. Default: 0.
+---@field visibility Kinematic.Track<boolean> Whether this entity and, for containers, its subtree are drawn. Default: true.
+---@field opacity Kinematic.Track<number> Transparency applied while drawing this entity, from `0` to `1`. Default: 1. Minimum: 0. Maximum: 1.
+---@field z_index Kinematic.Track<integer> Stacking order among sibling objects. Higher values are drawn in front. Default: 0.
+---@field follows_camera Kinematic.Track<boolean> Whether this entity and its subtree are affected by the canvas camera. Default: true.
+---@field blur Kinematic.Track<number> Gaussian blur sigma in local canvas units. Default: 0. Minimum: 0.
+---@field shadow_offset Kinematic.Vec2Track Shadow offset in local canvas units. Default: [0, 0].
+---@field shadow_blur Kinematic.Track<number> Shadow blur sigma in local canvas units. Default: 0. Minimum: 0.
+---@field shadow_color Kinematic.ColorTrack Shadow color. Default: [0, 0, 0, 0].
 local Circle = {}
 
---- Initial properties and resources for circle.
+--- Initial track values and resources for circle.
 ---@class Kinematic.CircleOptions: Kinematic.ResourceOptions
 ---@field id? string Stable identifier used to preserve object identity across reloads.
 ---@field name? string Display name in the scene tree.
----@field radius? number Radius in local coordinates. Default: 128. Minimum: 0.
----@field fill? Kinematic.Paint|{r?:number,g?:number,b?:number,a?:number} Paint used to fill the style. Default: [1.0, 1.0, 1.0, 1.0].
----@field stroke? Kinematic.Paint|{r?:number,g?:number,b?:number,a?:number} Paint used to outline the style. Default: [1.0, 1.0, 1.0, 1.0].
----@field stroke_width? number Width used to outline the style. Default: 0. Minimum: 0.
----@field position? Kinematic.Vec2|{x?:number,y?:number} Position of the entity. Default: [0, 0].
----@field origin? Kinematic.Vec2|{x?:number,y?:number} Pivot relative to half the entity size. Values are not clamped. Default: [0, 0].
----@field scale? Kinematic.Vec2|{x?:number,y?:number} Scale of the entity on each axis. Default: [1, 1].
----@field rotation? number Rotation of the entity in radians. Default: 0.
----@field visibility? boolean Whether this entity and, for containers, its subtree are drawn. Default: true.
----@field opacity? number Transparency applied while drawing this entity, from `0` to `1`. Default: 1. Minimum: 0. Maximum: 1.
----@field z_index? integer Stacking order among sibling objects. Higher values are drawn in front. Default: 0.
----@field follows_camera? boolean Whether this entity and its subtree are affected by the canvas camera. Default: true.
----@field blur? number Gaussian blur sigma in local canvas units. Default: 0. Minimum: 0.
----@field shadow_offset? Kinematic.Vec2|{x?:number,y?:number} Shadow offset in local canvas units. Default: [0, 0].
----@field shadow_blur? number Shadow blur sigma in local canvas units. Default: 0. Minimum: 0.
----@field shadow_color? Kinematic.Color|{r?:number,g?:number,b?:number,a?:number} Shadow color. Default: [0, 0, 0, 0].
+---@field radius? Kinematic.TrackInput<number> Radius in local coordinates. Default: 128. Minimum: 0.
+---@field fill? Kinematic.TrackInput<Kinematic.Paint>|{r?:Kinematic.TrackInput<number>,g?:Kinematic.TrackInput<number>,b?:Kinematic.TrackInput<number>,a?:Kinematic.TrackInput<number>} Paint used to fill the style. Default: [1.0, 1.0, 1.0, 1.0].
+---@field stroke? Kinematic.TrackInput<Kinematic.Paint>|{r?:Kinematic.TrackInput<number>,g?:Kinematic.TrackInput<number>,b?:Kinematic.TrackInput<number>,a?:Kinematic.TrackInput<number>} Paint used to outline the style. Default: [1.0, 1.0, 1.0, 1.0].
+---@field stroke_width? Kinematic.TrackInput<number> Width used to outline the style. Default: 0. Minimum: 0.
+---@field position? Kinematic.TrackInput<Kinematic.Vec2>|{x?:Kinematic.TrackInput<number>,y?:Kinematic.TrackInput<number>} Position of the entity. Default: [0, 0].
+---@field origin? Kinematic.TrackInput<Kinematic.Vec2>|{x?:Kinematic.TrackInput<number>,y?:Kinematic.TrackInput<number>} Pivot relative to half the entity size. Values are not clamped. Default: [0, 0].
+---@field scale? Kinematic.TrackInput<Kinematic.Vec2>|{x?:Kinematic.TrackInput<number>,y?:Kinematic.TrackInput<number>} Scale of the entity on each axis. Default: [1, 1].
+---@field rotation? Kinematic.TrackInput<number> Rotation of the entity in radians. Default: 0.
+---@field visibility? Kinematic.TrackInput<boolean> Whether this entity and, for containers, its subtree are drawn. Default: true.
+---@field opacity? Kinematic.TrackInput<number> Transparency applied while drawing this entity, from `0` to `1`. Default: 1. Minimum: 0. Maximum: 1.
+---@field z_index? Kinematic.TrackInput<integer> Stacking order among sibling objects. Higher values are drawn in front. Default: 0.
+---@field follows_camera? Kinematic.TrackInput<boolean> Whether this entity and its subtree are affected by the canvas camera. Default: true.
+---@field blur? Kinematic.TrackInput<number> Gaussian blur sigma in local canvas units. Default: 0. Minimum: 0.
+---@field shadow_offset? Kinematic.TrackInput<Kinematic.Vec2>|{x?:Kinematic.TrackInput<number>,y?:Kinematic.TrackInput<number>} Shadow offset in local canvas units. Default: [0, 0].
+---@field shadow_blur? Kinematic.TrackInput<number> Shadow blur sigma in local canvas units. Default: 0. Minimum: 0.
+---@field shadow_color? Kinematic.TrackInput<Kinematic.Color>|{r?:Kinematic.TrackInput<number>,g?:Kinematic.TrackInput<number>,b?:Kinematic.TrackInput<number>,a?:Kinematic.TrackInput<number>} Shadow color. Default: [0, 0, 0, 0].
 
 --- Built-in circular scene object.
 --- Creates an object in this scene; attach it to a group or canvas to activate it.
----@param options? Kinematic.CircleOptions Initial properties, name, identifier, and resources.
+---@param options? Kinematic.CircleOptions Track initializers, name, identifier, and resources.
 ---@return Kinematic.Circle
 function k.circle(options) end
 
 --- Built-in elliptical scene object.
 ---@class Kinematic.Ellipse: Kinematic.Spatial2D
 ---@field signal fun(self:Kinematic.Ellipse, callback:fun(object:Kinematic.Ellipse, frame:Kinematic.Frame)):Kinematic.Signal Runs a callback after scene evaluation at each frame; returns a signal that can be stopped.
----@field radius Kinematic.Vec2Property Horizontal and vertical radii in local coordinates. Default: [128, 64].
----@field fill Kinematic.PaintProperty Paint used to fill the style. Default: [1.0, 1.0, 1.0, 1.0].
----@field stroke Kinematic.PaintProperty Paint used to outline the style. Default: [1.0, 1.0, 1.0, 1.0].
----@field stroke_width Kinematic.Property<number> Width used to outline the style. Default: 0. Minimum: 0.
----@field position Kinematic.Vec2Property Position of the entity. Default: [0, 0].
----@field origin Kinematic.Vec2Property Pivot relative to half the entity size. Values are not clamped. Default: [0, 0].
----@field scale Kinematic.Vec2Property Scale of the entity on each axis. Default: [1, 1].
----@field rotation Kinematic.Property<number> Rotation of the entity in radians. Default: 0.
----@field visibility Kinematic.Property<boolean> Whether this entity and, for containers, its subtree are drawn. Default: true.
----@field opacity Kinematic.Property<number> Transparency applied while drawing this entity, from `0` to `1`. Default: 1. Minimum: 0. Maximum: 1.
----@field z_index Kinematic.Property<integer> Stacking order among sibling objects. Higher values are drawn in front. Default: 0.
----@field follows_camera Kinematic.Property<boolean> Whether this entity and its subtree are affected by the canvas camera. Default: true.
----@field blur Kinematic.Property<number> Gaussian blur sigma in local canvas units. Default: 0. Minimum: 0.
----@field shadow_offset Kinematic.Vec2Property Shadow offset in local canvas units. Default: [0, 0].
----@field shadow_blur Kinematic.Property<number> Shadow blur sigma in local canvas units. Default: 0. Minimum: 0.
----@field shadow_color Kinematic.ColorProperty Shadow color. Default: [0, 0, 0, 0].
+---@field radius Kinematic.Vec2Track Horizontal and vertical radii in local coordinates. Default: [128, 64].
+---@field fill Kinematic.PaintTrack Paint used to fill the style. Default: [1.0, 1.0, 1.0, 1.0].
+---@field stroke Kinematic.PaintTrack Paint used to outline the style. Default: [1.0, 1.0, 1.0, 1.0].
+---@field stroke_width Kinematic.Track<number> Width used to outline the style. Default: 0. Minimum: 0.
+---@field position Kinematic.Vec2Track Position of the entity. Default: [0, 0].
+---@field origin Kinematic.Vec2Track Pivot relative to half the entity size. Values are not clamped. Default: [0, 0].
+---@field scale Kinematic.Vec2Track Scale of the entity on each axis. Default: [1, 1].
+---@field rotation Kinematic.Track<number> Rotation of the entity in radians. Default: 0.
+---@field visibility Kinematic.Track<boolean> Whether this entity and, for containers, its subtree are drawn. Default: true.
+---@field opacity Kinematic.Track<number> Transparency applied while drawing this entity, from `0` to `1`. Default: 1. Minimum: 0. Maximum: 1.
+---@field z_index Kinematic.Track<integer> Stacking order among sibling objects. Higher values are drawn in front. Default: 0.
+---@field follows_camera Kinematic.Track<boolean> Whether this entity and its subtree are affected by the canvas camera. Default: true.
+---@field blur Kinematic.Track<number> Gaussian blur sigma in local canvas units. Default: 0. Minimum: 0.
+---@field shadow_offset Kinematic.Vec2Track Shadow offset in local canvas units. Default: [0, 0].
+---@field shadow_blur Kinematic.Track<number> Shadow blur sigma in local canvas units. Default: 0. Minimum: 0.
+---@field shadow_color Kinematic.ColorTrack Shadow color. Default: [0, 0, 0, 0].
 local Ellipse = {}
 
---- Initial properties and resources for ellipse.
+--- Initial track values and resources for ellipse.
 ---@class Kinematic.EllipseOptions: Kinematic.ResourceOptions
 ---@field id? string Stable identifier used to preserve object identity across reloads.
 ---@field name? string Display name in the scene tree.
----@field radius? Kinematic.Vec2|{x?:number,y?:number} Horizontal and vertical radii in local coordinates. Default: [128, 64].
----@field fill? Kinematic.Paint|{r?:number,g?:number,b?:number,a?:number} Paint used to fill the style. Default: [1.0, 1.0, 1.0, 1.0].
----@field stroke? Kinematic.Paint|{r?:number,g?:number,b?:number,a?:number} Paint used to outline the style. Default: [1.0, 1.0, 1.0, 1.0].
----@field stroke_width? number Width used to outline the style. Default: 0. Minimum: 0.
----@field position? Kinematic.Vec2|{x?:number,y?:number} Position of the entity. Default: [0, 0].
----@field origin? Kinematic.Vec2|{x?:number,y?:number} Pivot relative to half the entity size. Values are not clamped. Default: [0, 0].
----@field scale? Kinematic.Vec2|{x?:number,y?:number} Scale of the entity on each axis. Default: [1, 1].
----@field rotation? number Rotation of the entity in radians. Default: 0.
----@field visibility? boolean Whether this entity and, for containers, its subtree are drawn. Default: true.
----@field opacity? number Transparency applied while drawing this entity, from `0` to `1`. Default: 1. Minimum: 0. Maximum: 1.
----@field z_index? integer Stacking order among sibling objects. Higher values are drawn in front. Default: 0.
----@field follows_camera? boolean Whether this entity and its subtree are affected by the canvas camera. Default: true.
----@field blur? number Gaussian blur sigma in local canvas units. Default: 0. Minimum: 0.
----@field shadow_offset? Kinematic.Vec2|{x?:number,y?:number} Shadow offset in local canvas units. Default: [0, 0].
----@field shadow_blur? number Shadow blur sigma in local canvas units. Default: 0. Minimum: 0.
----@field shadow_color? Kinematic.Color|{r?:number,g?:number,b?:number,a?:number} Shadow color. Default: [0, 0, 0, 0].
+---@field radius? Kinematic.TrackInput<Kinematic.Vec2>|{x?:Kinematic.TrackInput<number>,y?:Kinematic.TrackInput<number>} Horizontal and vertical radii in local coordinates. Default: [128, 64].
+---@field fill? Kinematic.TrackInput<Kinematic.Paint>|{r?:Kinematic.TrackInput<number>,g?:Kinematic.TrackInput<number>,b?:Kinematic.TrackInput<number>,a?:Kinematic.TrackInput<number>} Paint used to fill the style. Default: [1.0, 1.0, 1.0, 1.0].
+---@field stroke? Kinematic.TrackInput<Kinematic.Paint>|{r?:Kinematic.TrackInput<number>,g?:Kinematic.TrackInput<number>,b?:Kinematic.TrackInput<number>,a?:Kinematic.TrackInput<number>} Paint used to outline the style. Default: [1.0, 1.0, 1.0, 1.0].
+---@field stroke_width? Kinematic.TrackInput<number> Width used to outline the style. Default: 0. Minimum: 0.
+---@field position? Kinematic.TrackInput<Kinematic.Vec2>|{x?:Kinematic.TrackInput<number>,y?:Kinematic.TrackInput<number>} Position of the entity. Default: [0, 0].
+---@field origin? Kinematic.TrackInput<Kinematic.Vec2>|{x?:Kinematic.TrackInput<number>,y?:Kinematic.TrackInput<number>} Pivot relative to half the entity size. Values are not clamped. Default: [0, 0].
+---@field scale? Kinematic.TrackInput<Kinematic.Vec2>|{x?:Kinematic.TrackInput<number>,y?:Kinematic.TrackInput<number>} Scale of the entity on each axis. Default: [1, 1].
+---@field rotation? Kinematic.TrackInput<number> Rotation of the entity in radians. Default: 0.
+---@field visibility? Kinematic.TrackInput<boolean> Whether this entity and, for containers, its subtree are drawn. Default: true.
+---@field opacity? Kinematic.TrackInput<number> Transparency applied while drawing this entity, from `0` to `1`. Default: 1. Minimum: 0. Maximum: 1.
+---@field z_index? Kinematic.TrackInput<integer> Stacking order among sibling objects. Higher values are drawn in front. Default: 0.
+---@field follows_camera? Kinematic.TrackInput<boolean> Whether this entity and its subtree are affected by the canvas camera. Default: true.
+---@field blur? Kinematic.TrackInput<number> Gaussian blur sigma in local canvas units. Default: 0. Minimum: 0.
+---@field shadow_offset? Kinematic.TrackInput<Kinematic.Vec2>|{x?:Kinematic.TrackInput<number>,y?:Kinematic.TrackInput<number>} Shadow offset in local canvas units. Default: [0, 0].
+---@field shadow_blur? Kinematic.TrackInput<number> Shadow blur sigma in local canvas units. Default: 0. Minimum: 0.
+---@field shadow_color? Kinematic.TrackInput<Kinematic.Color>|{r?:Kinematic.TrackInput<number>,g?:Kinematic.TrackInput<number>,b?:Kinematic.TrackInput<number>,a?:Kinematic.TrackInput<number>} Shadow color. Default: [0, 0, 0, 0].
 
 --- Built-in elliptical scene object.
 --- Creates an object in this scene; attach it to a group or canvas to activate it.
----@param options? Kinematic.EllipseOptions Initial properties, name, identifier, and resources.
+---@param options? Kinematic.EllipseOptions Track initializers, name, identifier, and resources.
 ---@return Kinematic.Ellipse
 function k.ellipse(options) end
 
 --- Built-in rectangular scene object.
 ---@class Kinematic.Panel: Kinematic.Spatial2D
 ---@field signal fun(self:Kinematic.Panel, callback:fun(object:Kinematic.Panel, frame:Kinematic.Frame)):Kinematic.Signal Runs a callback after scene evaluation at each frame; returns a signal that can be stopped.
----@field size Kinematic.Vec2Property Geometry dimensions in local coordinates. Default: [256, 256].
----@field round Kinematic.QuadProperty Corner radii in local coordinates, ordered top-left, top-right, bottom-right, bottom-left. Default: [0, 0, 0, 0].
----@field fill Kinematic.PaintProperty Paint used to fill the style. Default: [1.0, 1.0, 1.0, 1.0].
----@field stroke Kinematic.PaintProperty Paint used to outline the style. Default: [1.0, 1.0, 1.0, 1.0].
----@field stroke_width Kinematic.Property<number> Width used to outline the style. Default: 0. Minimum: 0.
----@field position Kinematic.Vec2Property Position of the entity. Default: [0, 0].
----@field origin Kinematic.Vec2Property Pivot relative to half the entity size. Values are not clamped. Default: [0, 0].
----@field scale Kinematic.Vec2Property Scale of the entity on each axis. Default: [1, 1].
----@field rotation Kinematic.Property<number> Rotation of the entity in radians. Default: 0.
----@field visibility Kinematic.Property<boolean> Whether this entity and, for containers, its subtree are drawn. Default: true.
----@field opacity Kinematic.Property<number> Transparency applied while drawing this entity, from `0` to `1`. Default: 1. Minimum: 0. Maximum: 1.
----@field z_index Kinematic.Property<integer> Stacking order among sibling objects. Higher values are drawn in front. Default: 0.
----@field follows_camera Kinematic.Property<boolean> Whether this entity and its subtree are affected by the canvas camera. Default: true.
----@field blur Kinematic.Property<number> Gaussian blur sigma in local canvas units. Default: 0. Minimum: 0.
----@field shadow_offset Kinematic.Vec2Property Shadow offset in local canvas units. Default: [0, 0].
----@field shadow_blur Kinematic.Property<number> Shadow blur sigma in local canvas units. Default: 0. Minimum: 0.
----@field shadow_color Kinematic.ColorProperty Shadow color. Default: [0, 0, 0, 0].
+---@field size Kinematic.Vec2Track Geometry dimensions in local coordinates. Default: [256, 256].
+---@field round Kinematic.QuadTrack Corner radii in local coordinates, ordered top-left, top-right, bottom-right, bottom-left. Default: [0, 0, 0, 0].
+---@field fill Kinematic.PaintTrack Paint used to fill the style. Default: [1.0, 1.0, 1.0, 1.0].
+---@field stroke Kinematic.PaintTrack Paint used to outline the style. Default: [1.0, 1.0, 1.0, 1.0].
+---@field stroke_width Kinematic.Track<number> Width used to outline the style. Default: 0. Minimum: 0.
+---@field position Kinematic.Vec2Track Position of the entity. Default: [0, 0].
+---@field origin Kinematic.Vec2Track Pivot relative to half the entity size. Values are not clamped. Default: [0, 0].
+---@field scale Kinematic.Vec2Track Scale of the entity on each axis. Default: [1, 1].
+---@field rotation Kinematic.Track<number> Rotation of the entity in radians. Default: 0.
+---@field visibility Kinematic.Track<boolean> Whether this entity and, for containers, its subtree are drawn. Default: true.
+---@field opacity Kinematic.Track<number> Transparency applied while drawing this entity, from `0` to `1`. Default: 1. Minimum: 0. Maximum: 1.
+---@field z_index Kinematic.Track<integer> Stacking order among sibling objects. Higher values are drawn in front. Default: 0.
+---@field follows_camera Kinematic.Track<boolean> Whether this entity and its subtree are affected by the canvas camera. Default: true.
+---@field blur Kinematic.Track<number> Gaussian blur sigma in local canvas units. Default: 0. Minimum: 0.
+---@field shadow_offset Kinematic.Vec2Track Shadow offset in local canvas units. Default: [0, 0].
+---@field shadow_blur Kinematic.Track<number> Shadow blur sigma in local canvas units. Default: 0. Minimum: 0.
+---@field shadow_color Kinematic.ColorTrack Shadow color. Default: [0, 0, 0, 0].
 local Panel = {}
 
---- Initial properties and resources for panel.
+--- Initial track values and resources for panel.
 ---@class Kinematic.PanelOptions: Kinematic.ResourceOptions
 ---@field id? string Stable identifier used to preserve object identity across reloads.
 ---@field name? string Display name in the scene tree.
----@field size? Kinematic.Vec2|{x?:number,y?:number} Geometry dimensions in local coordinates. Default: [256, 256].
----@field round? Kinematic.Quad|{a?:number,b?:number,c?:number,d?:number} Corner radii in local coordinates, ordered top-left, top-right, bottom-right, bottom-left. Default: [0, 0, 0, 0].
----@field fill? Kinematic.Paint|{r?:number,g?:number,b?:number,a?:number} Paint used to fill the style. Default: [1.0, 1.0, 1.0, 1.0].
----@field stroke? Kinematic.Paint|{r?:number,g?:number,b?:number,a?:number} Paint used to outline the style. Default: [1.0, 1.0, 1.0, 1.0].
----@field stroke_width? number Width used to outline the style. Default: 0. Minimum: 0.
----@field position? Kinematic.Vec2|{x?:number,y?:number} Position of the entity. Default: [0, 0].
----@field origin? Kinematic.Vec2|{x?:number,y?:number} Pivot relative to half the entity size. Values are not clamped. Default: [0, 0].
----@field scale? Kinematic.Vec2|{x?:number,y?:number} Scale of the entity on each axis. Default: [1, 1].
----@field rotation? number Rotation of the entity in radians. Default: 0.
----@field visibility? boolean Whether this entity and, for containers, its subtree are drawn. Default: true.
----@field opacity? number Transparency applied while drawing this entity, from `0` to `1`. Default: 1. Minimum: 0. Maximum: 1.
----@field z_index? integer Stacking order among sibling objects. Higher values are drawn in front. Default: 0.
----@field follows_camera? boolean Whether this entity and its subtree are affected by the canvas camera. Default: true.
----@field blur? number Gaussian blur sigma in local canvas units. Default: 0. Minimum: 0.
----@field shadow_offset? Kinematic.Vec2|{x?:number,y?:number} Shadow offset in local canvas units. Default: [0, 0].
----@field shadow_blur? number Shadow blur sigma in local canvas units. Default: 0. Minimum: 0.
----@field shadow_color? Kinematic.Color|{r?:number,g?:number,b?:number,a?:number} Shadow color. Default: [0, 0, 0, 0].
+---@field size? Kinematic.TrackInput<Kinematic.Vec2>|{x?:Kinematic.TrackInput<number>,y?:Kinematic.TrackInput<number>} Geometry dimensions in local coordinates. Default: [256, 256].
+---@field round? Kinematic.TrackInput<Kinematic.Quad>|{a?:Kinematic.TrackInput<number>,b?:Kinematic.TrackInput<number>,c?:Kinematic.TrackInput<number>,d?:Kinematic.TrackInput<number>} Corner radii in local coordinates, ordered top-left, top-right, bottom-right, bottom-left. Default: [0, 0, 0, 0].
+---@field fill? Kinematic.TrackInput<Kinematic.Paint>|{r?:Kinematic.TrackInput<number>,g?:Kinematic.TrackInput<number>,b?:Kinematic.TrackInput<number>,a?:Kinematic.TrackInput<number>} Paint used to fill the style. Default: [1.0, 1.0, 1.0, 1.0].
+---@field stroke? Kinematic.TrackInput<Kinematic.Paint>|{r?:Kinematic.TrackInput<number>,g?:Kinematic.TrackInput<number>,b?:Kinematic.TrackInput<number>,a?:Kinematic.TrackInput<number>} Paint used to outline the style. Default: [1.0, 1.0, 1.0, 1.0].
+---@field stroke_width? Kinematic.TrackInput<number> Width used to outline the style. Default: 0. Minimum: 0.
+---@field position? Kinematic.TrackInput<Kinematic.Vec2>|{x?:Kinematic.TrackInput<number>,y?:Kinematic.TrackInput<number>} Position of the entity. Default: [0, 0].
+---@field origin? Kinematic.TrackInput<Kinematic.Vec2>|{x?:Kinematic.TrackInput<number>,y?:Kinematic.TrackInput<number>} Pivot relative to half the entity size. Values are not clamped. Default: [0, 0].
+---@field scale? Kinematic.TrackInput<Kinematic.Vec2>|{x?:Kinematic.TrackInput<number>,y?:Kinematic.TrackInput<number>} Scale of the entity on each axis. Default: [1, 1].
+---@field rotation? Kinematic.TrackInput<number> Rotation of the entity in radians. Default: 0.
+---@field visibility? Kinematic.TrackInput<boolean> Whether this entity and, for containers, its subtree are drawn. Default: true.
+---@field opacity? Kinematic.TrackInput<number> Transparency applied while drawing this entity, from `0` to `1`. Default: 1. Minimum: 0. Maximum: 1.
+---@field z_index? Kinematic.TrackInput<integer> Stacking order among sibling objects. Higher values are drawn in front. Default: 0.
+---@field follows_camera? Kinematic.TrackInput<boolean> Whether this entity and its subtree are affected by the canvas camera. Default: true.
+---@field blur? Kinematic.TrackInput<number> Gaussian blur sigma in local canvas units. Default: 0. Minimum: 0.
+---@field shadow_offset? Kinematic.TrackInput<Kinematic.Vec2>|{x?:Kinematic.TrackInput<number>,y?:Kinematic.TrackInput<number>} Shadow offset in local canvas units. Default: [0, 0].
+---@field shadow_blur? Kinematic.TrackInput<number> Shadow blur sigma in local canvas units. Default: 0. Minimum: 0.
+---@field shadow_color? Kinematic.TrackInput<Kinematic.Color>|{r?:Kinematic.TrackInput<number>,g?:Kinematic.TrackInput<number>,b?:Kinematic.TrackInput<number>,a?:Kinematic.TrackInput<number>} Shadow color. Default: [0, 0, 0, 0].
 
 --- Built-in rectangular scene object.
 --- Creates an object in this scene; attach it to a group or canvas to activate it.
----@param options? Kinematic.PanelOptions Initial properties, name, identifier, and resources.
+---@param options? Kinematic.PanelOptions Track initializers, name, identifier, and resources.
 ---@return Kinematic.Panel
 function k.panel(options) end
 
 --- Built-in triangle scene object with an independently animatable apex.
 ---@class Kinematic.Triangle: Kinematic.Spatial2D
 ---@field signal fun(self:Kinematic.Triangle, callback:fun(object:Kinematic.Triangle, frame:Kinematic.Frame)):Kinematic.Signal Runs a callback after scene evaluation at each frame; returns a signal that can be stopped.
----@field size Kinematic.Vec2Property Base width and height in local coordinates. Default: [256, 256].
----@field apex Kinematic.Property<number> Horizontal apex position from left (0) to right (1). Default: 0.5. Minimum: 0. Maximum: 1.
----@field fill Kinematic.PaintProperty Paint used to fill the style. Default: [1.0, 1.0, 1.0, 1.0].
----@field stroke Kinematic.PaintProperty Paint used to outline the style. Default: [1.0, 1.0, 1.0, 1.0].
----@field stroke_width Kinematic.Property<number> Width used to outline the style. Default: 0. Minimum: 0.
----@field position Kinematic.Vec2Property Position of the entity. Default: [0, 0].
----@field origin Kinematic.Vec2Property Pivot relative to half the entity size. Values are not clamped. Default: [0, 0].
----@field scale Kinematic.Vec2Property Scale of the entity on each axis. Default: [1, 1].
----@field rotation Kinematic.Property<number> Rotation of the entity in radians. Default: 0.
----@field visibility Kinematic.Property<boolean> Whether this entity and, for containers, its subtree are drawn. Default: true.
----@field opacity Kinematic.Property<number> Transparency applied while drawing this entity, from `0` to `1`. Default: 1. Minimum: 0. Maximum: 1.
----@field z_index Kinematic.Property<integer> Stacking order among sibling objects. Higher values are drawn in front. Default: 0.
----@field follows_camera Kinematic.Property<boolean> Whether this entity and its subtree are affected by the canvas camera. Default: true.
----@field blur Kinematic.Property<number> Gaussian blur sigma in local canvas units. Default: 0. Minimum: 0.
----@field shadow_offset Kinematic.Vec2Property Shadow offset in local canvas units. Default: [0, 0].
----@field shadow_blur Kinematic.Property<number> Shadow blur sigma in local canvas units. Default: 0. Minimum: 0.
----@field shadow_color Kinematic.ColorProperty Shadow color. Default: [0, 0, 0, 0].
+---@field size Kinematic.Vec2Track Base width and height in local coordinates. Default: [256, 256].
+---@field apex Kinematic.Track<number> Horizontal apex position from left (0) to right (1). Default: 0.5. Minimum: 0. Maximum: 1.
+---@field fill Kinematic.PaintTrack Paint used to fill the style. Default: [1.0, 1.0, 1.0, 1.0].
+---@field stroke Kinematic.PaintTrack Paint used to outline the style. Default: [1.0, 1.0, 1.0, 1.0].
+---@field stroke_width Kinematic.Track<number> Width used to outline the style. Default: 0. Minimum: 0.
+---@field position Kinematic.Vec2Track Position of the entity. Default: [0, 0].
+---@field origin Kinematic.Vec2Track Pivot relative to half the entity size. Values are not clamped. Default: [0, 0].
+---@field scale Kinematic.Vec2Track Scale of the entity on each axis. Default: [1, 1].
+---@field rotation Kinematic.Track<number> Rotation of the entity in radians. Default: 0.
+---@field visibility Kinematic.Track<boolean> Whether this entity and, for containers, its subtree are drawn. Default: true.
+---@field opacity Kinematic.Track<number> Transparency applied while drawing this entity, from `0` to `1`. Default: 1. Minimum: 0. Maximum: 1.
+---@field z_index Kinematic.Track<integer> Stacking order among sibling objects. Higher values are drawn in front. Default: 0.
+---@field follows_camera Kinematic.Track<boolean> Whether this entity and its subtree are affected by the canvas camera. Default: true.
+---@field blur Kinematic.Track<number> Gaussian blur sigma in local canvas units. Default: 0. Minimum: 0.
+---@field shadow_offset Kinematic.Vec2Track Shadow offset in local canvas units. Default: [0, 0].
+---@field shadow_blur Kinematic.Track<number> Shadow blur sigma in local canvas units. Default: 0. Minimum: 0.
+---@field shadow_color Kinematic.ColorTrack Shadow color. Default: [0, 0, 0, 0].
 local Triangle = {}
 
---- Initial properties and resources for triangle.
+--- Initial track values and resources for triangle.
 ---@class Kinematic.TriangleOptions: Kinematic.ResourceOptions
 ---@field id? string Stable identifier used to preserve object identity across reloads.
 ---@field name? string Display name in the scene tree.
----@field size? Kinematic.Vec2|{x?:number,y?:number} Base width and height in local coordinates. Default: [256, 256].
----@field apex? number Horizontal apex position from left (0) to right (1). Default: 0.5. Minimum: 0. Maximum: 1.
----@field fill? Kinematic.Paint|{r?:number,g?:number,b?:number,a?:number} Paint used to fill the style. Default: [1.0, 1.0, 1.0, 1.0].
----@field stroke? Kinematic.Paint|{r?:number,g?:number,b?:number,a?:number} Paint used to outline the style. Default: [1.0, 1.0, 1.0, 1.0].
----@field stroke_width? number Width used to outline the style. Default: 0. Minimum: 0.
----@field position? Kinematic.Vec2|{x?:number,y?:number} Position of the entity. Default: [0, 0].
----@field origin? Kinematic.Vec2|{x?:number,y?:number} Pivot relative to half the entity size. Values are not clamped. Default: [0, 0].
----@field scale? Kinematic.Vec2|{x?:number,y?:number} Scale of the entity on each axis. Default: [1, 1].
----@field rotation? number Rotation of the entity in radians. Default: 0.
----@field visibility? boolean Whether this entity and, for containers, its subtree are drawn. Default: true.
----@field opacity? number Transparency applied while drawing this entity, from `0` to `1`. Default: 1. Minimum: 0. Maximum: 1.
----@field z_index? integer Stacking order among sibling objects. Higher values are drawn in front. Default: 0.
----@field follows_camera? boolean Whether this entity and its subtree are affected by the canvas camera. Default: true.
----@field blur? number Gaussian blur sigma in local canvas units. Default: 0. Minimum: 0.
----@field shadow_offset? Kinematic.Vec2|{x?:number,y?:number} Shadow offset in local canvas units. Default: [0, 0].
----@field shadow_blur? number Shadow blur sigma in local canvas units. Default: 0. Minimum: 0.
----@field shadow_color? Kinematic.Color|{r?:number,g?:number,b?:number,a?:number} Shadow color. Default: [0, 0, 0, 0].
+---@field size? Kinematic.TrackInput<Kinematic.Vec2>|{x?:Kinematic.TrackInput<number>,y?:Kinematic.TrackInput<number>} Base width and height in local coordinates. Default: [256, 256].
+---@field apex? Kinematic.TrackInput<number> Horizontal apex position from left (0) to right (1). Default: 0.5. Minimum: 0. Maximum: 1.
+---@field fill? Kinematic.TrackInput<Kinematic.Paint>|{r?:Kinematic.TrackInput<number>,g?:Kinematic.TrackInput<number>,b?:Kinematic.TrackInput<number>,a?:Kinematic.TrackInput<number>} Paint used to fill the style. Default: [1.0, 1.0, 1.0, 1.0].
+---@field stroke? Kinematic.TrackInput<Kinematic.Paint>|{r?:Kinematic.TrackInput<number>,g?:Kinematic.TrackInput<number>,b?:Kinematic.TrackInput<number>,a?:Kinematic.TrackInput<number>} Paint used to outline the style. Default: [1.0, 1.0, 1.0, 1.0].
+---@field stroke_width? Kinematic.TrackInput<number> Width used to outline the style. Default: 0. Minimum: 0.
+---@field position? Kinematic.TrackInput<Kinematic.Vec2>|{x?:Kinematic.TrackInput<number>,y?:Kinematic.TrackInput<number>} Position of the entity. Default: [0, 0].
+---@field origin? Kinematic.TrackInput<Kinematic.Vec2>|{x?:Kinematic.TrackInput<number>,y?:Kinematic.TrackInput<number>} Pivot relative to half the entity size. Values are not clamped. Default: [0, 0].
+---@field scale? Kinematic.TrackInput<Kinematic.Vec2>|{x?:Kinematic.TrackInput<number>,y?:Kinematic.TrackInput<number>} Scale of the entity on each axis. Default: [1, 1].
+---@field rotation? Kinematic.TrackInput<number> Rotation of the entity in radians. Default: 0.
+---@field visibility? Kinematic.TrackInput<boolean> Whether this entity and, for containers, its subtree are drawn. Default: true.
+---@field opacity? Kinematic.TrackInput<number> Transparency applied while drawing this entity, from `0` to `1`. Default: 1. Minimum: 0. Maximum: 1.
+---@field z_index? Kinematic.TrackInput<integer> Stacking order among sibling objects. Higher values are drawn in front. Default: 0.
+---@field follows_camera? Kinematic.TrackInput<boolean> Whether this entity and its subtree are affected by the canvas camera. Default: true.
+---@field blur? Kinematic.TrackInput<number> Gaussian blur sigma in local canvas units. Default: 0. Minimum: 0.
+---@field shadow_offset? Kinematic.TrackInput<Kinematic.Vec2>|{x?:Kinematic.TrackInput<number>,y?:Kinematic.TrackInput<number>} Shadow offset in local canvas units. Default: [0, 0].
+---@field shadow_blur? Kinematic.TrackInput<number> Shadow blur sigma in local canvas units. Default: 0. Minimum: 0.
+---@field shadow_color? Kinematic.TrackInput<Kinematic.Color>|{r?:Kinematic.TrackInput<number>,g?:Kinematic.TrackInput<number>,b?:Kinematic.TrackInput<number>,a?:Kinematic.TrackInput<number>} Shadow color. Default: [0, 0, 0, 0].
 
 --- Built-in triangle scene object with an independently animatable apex.
 --- Creates an object in this scene; attach it to a group or canvas to activate it.
----@param options? Kinematic.TriangleOptions Initial properties, name, identifier, and resources.
+---@param options? Kinematic.TriangleOptions Track initializers, name, identifier, and resources.
 ---@return Kinematic.Triangle
 function k.triangle(options) end
 
 --- Built-in regular polygon scene object.
 ---@class Kinematic.RegularPolygon2D: Kinematic.Spatial2D
 ---@field signal fun(self:Kinematic.RegularPolygon2D, callback:fun(object:Kinematic.RegularPolygon2D, frame:Kinematic.Frame)):Kinematic.Signal Runs a callback after scene evaluation at each frame; returns a signal that can be stopped.
----@field size Kinematic.Vec2Property Geometry dimensions in local coordinates. Default: [256, 256].
----@field sides Kinematic.Property<integer> Number of sides of the regular polygon, between 3 and 256. Default: 4. Minimum: 3. Maximum: 256.
----@field fill Kinematic.PaintProperty Paint used to fill the style. Default: [1.0, 1.0, 1.0, 1.0].
----@field stroke Kinematic.PaintProperty Paint used to outline the style. Default: [1.0, 1.0, 1.0, 1.0].
----@field stroke_width Kinematic.Property<number> Width used to outline the style. Default: 0. Minimum: 0.
----@field position Kinematic.Vec2Property Position of the entity. Default: [0, 0].
----@field origin Kinematic.Vec2Property Pivot relative to half the entity size. Values are not clamped. Default: [0, 0].
----@field scale Kinematic.Vec2Property Scale of the entity on each axis. Default: [1, 1].
----@field rotation Kinematic.Property<number> Rotation of the entity in radians. Default: 0.
----@field visibility Kinematic.Property<boolean> Whether this entity and, for containers, its subtree are drawn. Default: true.
----@field opacity Kinematic.Property<number> Transparency applied while drawing this entity, from `0` to `1`. Default: 1. Minimum: 0. Maximum: 1.
----@field z_index Kinematic.Property<integer> Stacking order among sibling objects. Higher values are drawn in front. Default: 0.
----@field follows_camera Kinematic.Property<boolean> Whether this entity and its subtree are affected by the canvas camera. Default: true.
----@field blur Kinematic.Property<number> Gaussian blur sigma in local canvas units. Default: 0. Minimum: 0.
----@field shadow_offset Kinematic.Vec2Property Shadow offset in local canvas units. Default: [0, 0].
----@field shadow_blur Kinematic.Property<number> Shadow blur sigma in local canvas units. Default: 0. Minimum: 0.
----@field shadow_color Kinematic.ColorProperty Shadow color. Default: [0, 0, 0, 0].
+---@field size Kinematic.Vec2Track Geometry dimensions in local coordinates. Default: [256, 256].
+---@field sides Kinematic.Track<integer> Number of sides of the regular polygon, between 3 and 256. Default: 4. Minimum: 3. Maximum: 256.
+---@field fill Kinematic.PaintTrack Paint used to fill the style. Default: [1.0, 1.0, 1.0, 1.0].
+---@field stroke Kinematic.PaintTrack Paint used to outline the style. Default: [1.0, 1.0, 1.0, 1.0].
+---@field stroke_width Kinematic.Track<number> Width used to outline the style. Default: 0. Minimum: 0.
+---@field position Kinematic.Vec2Track Position of the entity. Default: [0, 0].
+---@field origin Kinematic.Vec2Track Pivot relative to half the entity size. Values are not clamped. Default: [0, 0].
+---@field scale Kinematic.Vec2Track Scale of the entity on each axis. Default: [1, 1].
+---@field rotation Kinematic.Track<number> Rotation of the entity in radians. Default: 0.
+---@field visibility Kinematic.Track<boolean> Whether this entity and, for containers, its subtree are drawn. Default: true.
+---@field opacity Kinematic.Track<number> Transparency applied while drawing this entity, from `0` to `1`. Default: 1. Minimum: 0. Maximum: 1.
+---@field z_index Kinematic.Track<integer> Stacking order among sibling objects. Higher values are drawn in front. Default: 0.
+---@field follows_camera Kinematic.Track<boolean> Whether this entity and its subtree are affected by the canvas camera. Default: true.
+---@field blur Kinematic.Track<number> Gaussian blur sigma in local canvas units. Default: 0. Minimum: 0.
+---@field shadow_offset Kinematic.Vec2Track Shadow offset in local canvas units. Default: [0, 0].
+---@field shadow_blur Kinematic.Track<number> Shadow blur sigma in local canvas units. Default: 0. Minimum: 0.
+---@field shadow_color Kinematic.ColorTrack Shadow color. Default: [0, 0, 0, 0].
 local RegularPolygon2D = {}
 
---- Initial properties and resources for regular_polygon_2d.
+--- Initial track values and resources for regular_polygon_2d.
 ---@class Kinematic.RegularPolygon2DOptions: Kinematic.ResourceOptions
 ---@field id? string Stable identifier used to preserve object identity across reloads.
 ---@field name? string Display name in the scene tree.
----@field size? Kinematic.Vec2|{x?:number,y?:number} Geometry dimensions in local coordinates. Default: [256, 256].
----@field sides? integer Number of sides of the regular polygon, between 3 and 256. Default: 4. Minimum: 3. Maximum: 256.
----@field fill? Kinematic.Paint|{r?:number,g?:number,b?:number,a?:number} Paint used to fill the style. Default: [1.0, 1.0, 1.0, 1.0].
----@field stroke? Kinematic.Paint|{r?:number,g?:number,b?:number,a?:number} Paint used to outline the style. Default: [1.0, 1.0, 1.0, 1.0].
----@field stroke_width? number Width used to outline the style. Default: 0. Minimum: 0.
----@field position? Kinematic.Vec2|{x?:number,y?:number} Position of the entity. Default: [0, 0].
----@field origin? Kinematic.Vec2|{x?:number,y?:number} Pivot relative to half the entity size. Values are not clamped. Default: [0, 0].
----@field scale? Kinematic.Vec2|{x?:number,y?:number} Scale of the entity on each axis. Default: [1, 1].
----@field rotation? number Rotation of the entity in radians. Default: 0.
----@field visibility? boolean Whether this entity and, for containers, its subtree are drawn. Default: true.
----@field opacity? number Transparency applied while drawing this entity, from `0` to `1`. Default: 1. Minimum: 0. Maximum: 1.
----@field z_index? integer Stacking order among sibling objects. Higher values are drawn in front. Default: 0.
----@field follows_camera? boolean Whether this entity and its subtree are affected by the canvas camera. Default: true.
----@field blur? number Gaussian blur sigma in local canvas units. Default: 0. Minimum: 0.
----@field shadow_offset? Kinematic.Vec2|{x?:number,y?:number} Shadow offset in local canvas units. Default: [0, 0].
----@field shadow_blur? number Shadow blur sigma in local canvas units. Default: 0. Minimum: 0.
----@field shadow_color? Kinematic.Color|{r?:number,g?:number,b?:number,a?:number} Shadow color. Default: [0, 0, 0, 0].
+---@field size? Kinematic.TrackInput<Kinematic.Vec2>|{x?:Kinematic.TrackInput<number>,y?:Kinematic.TrackInput<number>} Geometry dimensions in local coordinates. Default: [256, 256].
+---@field sides? Kinematic.TrackInput<integer> Number of sides of the regular polygon, between 3 and 256. Default: 4. Minimum: 3. Maximum: 256.
+---@field fill? Kinematic.TrackInput<Kinematic.Paint>|{r?:Kinematic.TrackInput<number>,g?:Kinematic.TrackInput<number>,b?:Kinematic.TrackInput<number>,a?:Kinematic.TrackInput<number>} Paint used to fill the style. Default: [1.0, 1.0, 1.0, 1.0].
+---@field stroke? Kinematic.TrackInput<Kinematic.Paint>|{r?:Kinematic.TrackInput<number>,g?:Kinematic.TrackInput<number>,b?:Kinematic.TrackInput<number>,a?:Kinematic.TrackInput<number>} Paint used to outline the style. Default: [1.0, 1.0, 1.0, 1.0].
+---@field stroke_width? Kinematic.TrackInput<number> Width used to outline the style. Default: 0. Minimum: 0.
+---@field position? Kinematic.TrackInput<Kinematic.Vec2>|{x?:Kinematic.TrackInput<number>,y?:Kinematic.TrackInput<number>} Position of the entity. Default: [0, 0].
+---@field origin? Kinematic.TrackInput<Kinematic.Vec2>|{x?:Kinematic.TrackInput<number>,y?:Kinematic.TrackInput<number>} Pivot relative to half the entity size. Values are not clamped. Default: [0, 0].
+---@field scale? Kinematic.TrackInput<Kinematic.Vec2>|{x?:Kinematic.TrackInput<number>,y?:Kinematic.TrackInput<number>} Scale of the entity on each axis. Default: [1, 1].
+---@field rotation? Kinematic.TrackInput<number> Rotation of the entity in radians. Default: 0.
+---@field visibility? Kinematic.TrackInput<boolean> Whether this entity and, for containers, its subtree are drawn. Default: true.
+---@field opacity? Kinematic.TrackInput<number> Transparency applied while drawing this entity, from `0` to `1`. Default: 1. Minimum: 0. Maximum: 1.
+---@field z_index? Kinematic.TrackInput<integer> Stacking order among sibling objects. Higher values are drawn in front. Default: 0.
+---@field follows_camera? Kinematic.TrackInput<boolean> Whether this entity and its subtree are affected by the canvas camera. Default: true.
+---@field blur? Kinematic.TrackInput<number> Gaussian blur sigma in local canvas units. Default: 0. Minimum: 0.
+---@field shadow_offset? Kinematic.TrackInput<Kinematic.Vec2>|{x?:Kinematic.TrackInput<number>,y?:Kinematic.TrackInput<number>} Shadow offset in local canvas units. Default: [0, 0].
+---@field shadow_blur? Kinematic.TrackInput<number> Shadow blur sigma in local canvas units. Default: 0. Minimum: 0.
+---@field shadow_color? Kinematic.TrackInput<Kinematic.Color>|{r?:Kinematic.TrackInput<number>,g?:Kinematic.TrackInput<number>,b?:Kinematic.TrackInput<number>,a?:Kinematic.TrackInput<number>} Shadow color. Default: [0, 0, 0, 0].
 
 --- Built-in regular polygon scene object.
 --- Creates an object in this scene; attach it to a group or canvas to activate it.
----@param options? Kinematic.RegularPolygon2DOptions Initial properties, name, identifier, and resources.
+---@param options? Kinematic.RegularPolygon2DOptions Track initializers, name, identifier, and resources.
 ---@return Kinematic.RegularPolygon2D
 function k.regular_polygon_2d(options) end
 
 --- Built-in line scene object with independently animatable arrowheads.
 ---@class Kinematic.Line2D: Kinematic.Spatial2D
 ---@field signal fun(self:Kinematic.Line2D, callback:fun(object:Kinematic.Line2D, frame:Kinematic.Frame)):Kinematic.Signal Runs a callback after scene evaluation at each frame; returns a signal that can be stopped.
----@field from Kinematic.Vec2Property Starting point in local coordinates. Default: [-128, 0].
----@field to Kinematic.Vec2Property Ending point in local coordinates. Default: [128, 0].
----@field thickness Kinematic.Property<number> Width of the line body. Default: 8. Minimum: 0.
----@field from_arrow_size Kinematic.Property<number> Size of the arrowhead at the starting point. Default: 0. Minimum: 0.
----@field to_arrow_size Kinematic.Property<number> Size of the arrowhead at the ending point. Default: 0. Minimum: 0.
----@field fill Kinematic.PaintProperty Paint used to fill the style. Default: [1.0, 1.0, 1.0, 1.0].
----@field stroke Kinematic.PaintProperty Paint used to outline the style. Default: [1.0, 1.0, 1.0, 1.0].
----@field stroke_width Kinematic.Property<number> Width used to outline the style. Default: 0. Minimum: 0.
----@field position Kinematic.Vec2Property Position of the entity. Default: [0, 0].
----@field origin Kinematic.Vec2Property Pivot relative to half the entity size. Values are not clamped. Default: [0, 0].
----@field scale Kinematic.Vec2Property Scale of the entity on each axis. Default: [1, 1].
----@field rotation Kinematic.Property<number> Rotation of the entity in radians. Default: 0.
----@field visibility Kinematic.Property<boolean> Whether this entity and, for containers, its subtree are drawn. Default: true.
----@field opacity Kinematic.Property<number> Transparency applied while drawing this entity, from `0` to `1`. Default: 1. Minimum: 0. Maximum: 1.
----@field z_index Kinematic.Property<integer> Stacking order among sibling objects. Higher values are drawn in front. Default: 0.
----@field follows_camera Kinematic.Property<boolean> Whether this entity and its subtree are affected by the canvas camera. Default: true.
----@field blur Kinematic.Property<number> Gaussian blur sigma in local canvas units. Default: 0. Minimum: 0.
----@field shadow_offset Kinematic.Vec2Property Shadow offset in local canvas units. Default: [0, 0].
----@field shadow_blur Kinematic.Property<number> Shadow blur sigma in local canvas units. Default: 0. Minimum: 0.
----@field shadow_color Kinematic.ColorProperty Shadow color. Default: [0, 0, 0, 0].
+---@field from Kinematic.Vec2Track Starting point in local coordinates. Default: [-128, 0].
+---@field to Kinematic.Vec2Track Ending point in local coordinates. Default: [128, 0].
+---@field thickness Kinematic.Track<number> Width of the line body. Default: 8. Minimum: 0.
+---@field from_arrow_size Kinematic.Track<number> Size of the arrowhead at the starting point. Default: 0. Minimum: 0.
+---@field to_arrow_size Kinematic.Track<number> Size of the arrowhead at the ending point. Default: 0. Minimum: 0.
+---@field fill Kinematic.PaintTrack Paint used to fill the style. Default: [1.0, 1.0, 1.0, 1.0].
+---@field stroke Kinematic.PaintTrack Paint used to outline the style. Default: [1.0, 1.0, 1.0, 1.0].
+---@field stroke_width Kinematic.Track<number> Width used to outline the style. Default: 0. Minimum: 0.
+---@field position Kinematic.Vec2Track Position of the entity. Default: [0, 0].
+---@field origin Kinematic.Vec2Track Pivot relative to half the entity size. Values are not clamped. Default: [0, 0].
+---@field scale Kinematic.Vec2Track Scale of the entity on each axis. Default: [1, 1].
+---@field rotation Kinematic.Track<number> Rotation of the entity in radians. Default: 0.
+---@field visibility Kinematic.Track<boolean> Whether this entity and, for containers, its subtree are drawn. Default: true.
+---@field opacity Kinematic.Track<number> Transparency applied while drawing this entity, from `0` to `1`. Default: 1. Minimum: 0. Maximum: 1.
+---@field z_index Kinematic.Track<integer> Stacking order among sibling objects. Higher values are drawn in front. Default: 0.
+---@field follows_camera Kinematic.Track<boolean> Whether this entity and its subtree are affected by the canvas camera. Default: true.
+---@field blur Kinematic.Track<number> Gaussian blur sigma in local canvas units. Default: 0. Minimum: 0.
+---@field shadow_offset Kinematic.Vec2Track Shadow offset in local canvas units. Default: [0, 0].
+---@field shadow_blur Kinematic.Track<number> Shadow blur sigma in local canvas units. Default: 0. Minimum: 0.
+---@field shadow_color Kinematic.ColorTrack Shadow color. Default: [0, 0, 0, 0].
 local Line2D = {}
 
---- Initial properties and resources for line_2d.
+--- Initial track values and resources for line_2d.
 ---@class Kinematic.Line2DOptions: Kinematic.ResourceOptions
 ---@field id? string Stable identifier used to preserve object identity across reloads.
 ---@field name? string Display name in the scene tree.
----@field from? Kinematic.Vec2|{x?:number,y?:number} Starting point in local coordinates. Default: [-128, 0].
----@field to? Kinematic.Vec2|{x?:number,y?:number} Ending point in local coordinates. Default: [128, 0].
----@field thickness? number Width of the line body. Default: 8. Minimum: 0.
----@field from_arrow_size? number Size of the arrowhead at the starting point. Default: 0. Minimum: 0.
----@field to_arrow_size? number Size of the arrowhead at the ending point. Default: 0. Minimum: 0.
----@field fill? Kinematic.Paint|{r?:number,g?:number,b?:number,a?:number} Paint used to fill the style. Default: [1.0, 1.0, 1.0, 1.0].
----@field stroke? Kinematic.Paint|{r?:number,g?:number,b?:number,a?:number} Paint used to outline the style. Default: [1.0, 1.0, 1.0, 1.0].
----@field stroke_width? number Width used to outline the style. Default: 0. Minimum: 0.
----@field position? Kinematic.Vec2|{x?:number,y?:number} Position of the entity. Default: [0, 0].
----@field origin? Kinematic.Vec2|{x?:number,y?:number} Pivot relative to half the entity size. Values are not clamped. Default: [0, 0].
----@field scale? Kinematic.Vec2|{x?:number,y?:number} Scale of the entity on each axis. Default: [1, 1].
----@field rotation? number Rotation of the entity in radians. Default: 0.
----@field visibility? boolean Whether this entity and, for containers, its subtree are drawn. Default: true.
----@field opacity? number Transparency applied while drawing this entity, from `0` to `1`. Default: 1. Minimum: 0. Maximum: 1.
----@field z_index? integer Stacking order among sibling objects. Higher values are drawn in front. Default: 0.
----@field follows_camera? boolean Whether this entity and its subtree are affected by the canvas camera. Default: true.
----@field blur? number Gaussian blur sigma in local canvas units. Default: 0. Minimum: 0.
----@field shadow_offset? Kinematic.Vec2|{x?:number,y?:number} Shadow offset in local canvas units. Default: [0, 0].
----@field shadow_blur? number Shadow blur sigma in local canvas units. Default: 0. Minimum: 0.
----@field shadow_color? Kinematic.Color|{r?:number,g?:number,b?:number,a?:number} Shadow color. Default: [0, 0, 0, 0].
+---@field from? Kinematic.TrackInput<Kinematic.Vec2>|{x?:Kinematic.TrackInput<number>,y?:Kinematic.TrackInput<number>} Starting point in local coordinates. Default: [-128, 0].
+---@field to? Kinematic.TrackInput<Kinematic.Vec2>|{x?:Kinematic.TrackInput<number>,y?:Kinematic.TrackInput<number>} Ending point in local coordinates. Default: [128, 0].
+---@field thickness? Kinematic.TrackInput<number> Width of the line body. Default: 8. Minimum: 0.
+---@field from_arrow_size? Kinematic.TrackInput<number> Size of the arrowhead at the starting point. Default: 0. Minimum: 0.
+---@field to_arrow_size? Kinematic.TrackInput<number> Size of the arrowhead at the ending point. Default: 0. Minimum: 0.
+---@field fill? Kinematic.TrackInput<Kinematic.Paint>|{r?:Kinematic.TrackInput<number>,g?:Kinematic.TrackInput<number>,b?:Kinematic.TrackInput<number>,a?:Kinematic.TrackInput<number>} Paint used to fill the style. Default: [1.0, 1.0, 1.0, 1.0].
+---@field stroke? Kinematic.TrackInput<Kinematic.Paint>|{r?:Kinematic.TrackInput<number>,g?:Kinematic.TrackInput<number>,b?:Kinematic.TrackInput<number>,a?:Kinematic.TrackInput<number>} Paint used to outline the style. Default: [1.0, 1.0, 1.0, 1.0].
+---@field stroke_width? Kinematic.TrackInput<number> Width used to outline the style. Default: 0. Minimum: 0.
+---@field position? Kinematic.TrackInput<Kinematic.Vec2>|{x?:Kinematic.TrackInput<number>,y?:Kinematic.TrackInput<number>} Position of the entity. Default: [0, 0].
+---@field origin? Kinematic.TrackInput<Kinematic.Vec2>|{x?:Kinematic.TrackInput<number>,y?:Kinematic.TrackInput<number>} Pivot relative to half the entity size. Values are not clamped. Default: [0, 0].
+---@field scale? Kinematic.TrackInput<Kinematic.Vec2>|{x?:Kinematic.TrackInput<number>,y?:Kinematic.TrackInput<number>} Scale of the entity on each axis. Default: [1, 1].
+---@field rotation? Kinematic.TrackInput<number> Rotation of the entity in radians. Default: 0.
+---@field visibility? Kinematic.TrackInput<boolean> Whether this entity and, for containers, its subtree are drawn. Default: true.
+---@field opacity? Kinematic.TrackInput<number> Transparency applied while drawing this entity, from `0` to `1`. Default: 1. Minimum: 0. Maximum: 1.
+---@field z_index? Kinematic.TrackInput<integer> Stacking order among sibling objects. Higher values are drawn in front. Default: 0.
+---@field follows_camera? Kinematic.TrackInput<boolean> Whether this entity and its subtree are affected by the canvas camera. Default: true.
+---@field blur? Kinematic.TrackInput<number> Gaussian blur sigma in local canvas units. Default: 0. Minimum: 0.
+---@field shadow_offset? Kinematic.TrackInput<Kinematic.Vec2>|{x?:Kinematic.TrackInput<number>,y?:Kinematic.TrackInput<number>} Shadow offset in local canvas units. Default: [0, 0].
+---@field shadow_blur? Kinematic.TrackInput<number> Shadow blur sigma in local canvas units. Default: 0. Minimum: 0.
+---@field shadow_color? Kinematic.TrackInput<Kinematic.Color>|{r?:Kinematic.TrackInput<number>,g?:Kinematic.TrackInput<number>,b?:Kinematic.TrackInput<number>,a?:Kinematic.TrackInput<number>} Shadow color. Default: [0, 0, 0, 0].
 
 --- Built-in line scene object with independently animatable arrowheads.
 --- Creates an object in this scene; attach it to a group or canvas to activate it.
----@param options? Kinematic.Line2DOptions Initial properties, name, identifier, and resources.
+---@param options? Kinematic.Line2DOptions Track initializers, name, identifier, and resources.
 ---@return Kinematic.Line2D
 function k.line_2d(options) end
 
 --- Image drawn inside a styled rectangular shape.
 ---@class Kinematic.Image2D: Kinematic.Spatial2D
 ---@field signal fun(self:Kinematic.Image2D, callback:fun(object:Kinematic.Image2D, frame:Kinematic.Frame)):Kinematic.Signal Runs a callback after scene evaluation at each frame; returns a signal that can be stopped.
----@field size Kinematic.Vec2Property Geometry dimensions in local coordinates. Default: [256, 256].
----@field round Kinematic.QuadProperty Corner radii in local coordinates, ordered top-left, top-right, bottom-right, bottom-left. Default: [0, 0, 0, 0].
----@field fill Kinematic.PaintProperty Paint used to fill the style. Default: [0.0, 0.0, 0.0, 0.0].
----@field stroke Kinematic.PaintProperty Paint used to outline the style. Default: [1.0, 1.0, 1.0, 1.0].
----@field stroke_width Kinematic.Property<number> Width used to outline the style. Default: 0. Minimum: 0.
----@field position Kinematic.Vec2Property Position of the entity. Default: [0, 0].
----@field origin Kinematic.Vec2Property Pivot relative to half the entity size. Values are not clamped. Default: [0, 0].
----@field scale Kinematic.Vec2Property Scale of the entity on each axis. Default: [1, 1].
----@field rotation Kinematic.Property<number> Rotation of the entity in radians. Default: 0.
----@field visibility Kinematic.Property<boolean> Whether this entity and, for containers, its subtree are drawn. Default: true.
----@field opacity Kinematic.Property<number> Transparency applied while drawing this entity, from `0` to `1`. Default: 1. Minimum: 0. Maximum: 1.
----@field z_index Kinematic.Property<integer> Stacking order among sibling objects. Higher values are drawn in front. Default: 0.
----@field follows_camera Kinematic.Property<boolean> Whether this entity and its subtree are affected by the canvas camera. Default: true.
----@field blur Kinematic.Property<number> Gaussian blur sigma in local canvas units. Default: 0. Minimum: 0.
----@field shadow_offset Kinematic.Vec2Property Shadow offset in local canvas units. Default: [0, 0].
----@field shadow_blur Kinematic.Property<number> Shadow blur sigma in local canvas units. Default: 0. Minimum: 0.
----@field shadow_color Kinematic.ColorProperty Shadow color. Default: [0, 0, 0, 0].
+---@field size Kinematic.Vec2Track Geometry dimensions in local coordinates. Default: [256, 256].
+---@field round Kinematic.QuadTrack Corner radii in local coordinates, ordered top-left, top-right, bottom-right, bottom-left. Default: [0, 0, 0, 0].
+---@field fill Kinematic.PaintTrack Paint used to fill the style. Default: [0.0, 0.0, 0.0, 0.0].
+---@field stroke Kinematic.PaintTrack Paint used to outline the style. Default: [1.0, 1.0, 1.0, 1.0].
+---@field stroke_width Kinematic.Track<number> Width used to outline the style. Default: 0. Minimum: 0.
+---@field position Kinematic.Vec2Track Position of the entity. Default: [0, 0].
+---@field origin Kinematic.Vec2Track Pivot relative to half the entity size. Values are not clamped. Default: [0, 0].
+---@field scale Kinematic.Vec2Track Scale of the entity on each axis. Default: [1, 1].
+---@field rotation Kinematic.Track<number> Rotation of the entity in radians. Default: 0.
+---@field visibility Kinematic.Track<boolean> Whether this entity and, for containers, its subtree are drawn. Default: true.
+---@field opacity Kinematic.Track<number> Transparency applied while drawing this entity, from `0` to `1`. Default: 1. Minimum: 0. Maximum: 1.
+---@field z_index Kinematic.Track<integer> Stacking order among sibling objects. Higher values are drawn in front. Default: 0.
+---@field follows_camera Kinematic.Track<boolean> Whether this entity and its subtree are affected by the canvas camera. Default: true.
+---@field blur Kinematic.Track<number> Gaussian blur sigma in local canvas units. Default: 0. Minimum: 0.
+---@field shadow_offset Kinematic.Vec2Track Shadow offset in local canvas units. Default: [0, 0].
+---@field shadow_blur Kinematic.Track<number> Shadow blur sigma in local canvas units. Default: 0. Minimum: 0.
+---@field shadow_color Kinematic.ColorTrack Shadow color. Default: [0, 0, 0, 0].
 local Image2D = {}
 
 --- Samples a 2D or 3D image object at a local vec2 position and returns its color.
@@ -2020,31 +2029,31 @@ local Image2D = {}
 ---@return Kinematic.Color
 function Image2D:get_pixel_color(position) end
 
---- Initial properties and resources for image_2d.
+--- Initial track values and resources for image_2d.
 ---@class Kinematic.Image2DOptions: Kinematic.ResourceOptions
 ---@field id? string Stable identifier used to preserve object identity across reloads.
 ---@field name? string Display name in the scene tree.
----@field size? Kinematic.Vec2|{x?:number,y?:number} Geometry dimensions in local coordinates. Default: [256, 256].
----@field round? Kinematic.Quad|{a?:number,b?:number,c?:number,d?:number} Corner radii in local coordinates, ordered top-left, top-right, bottom-right, bottom-left. Default: [0, 0, 0, 0].
----@field fill? Kinematic.Paint|{r?:number,g?:number,b?:number,a?:number} Paint used to fill the style. Default: [0.0, 0.0, 0.0, 0.0].
----@field stroke? Kinematic.Paint|{r?:number,g?:number,b?:number,a?:number} Paint used to outline the style. Default: [1.0, 1.0, 1.0, 1.0].
----@field stroke_width? number Width used to outline the style. Default: 0. Minimum: 0.
----@field position? Kinematic.Vec2|{x?:number,y?:number} Position of the entity. Default: [0, 0].
----@field origin? Kinematic.Vec2|{x?:number,y?:number} Pivot relative to half the entity size. Values are not clamped. Default: [0, 0].
----@field scale? Kinematic.Vec2|{x?:number,y?:number} Scale of the entity on each axis. Default: [1, 1].
----@field rotation? number Rotation of the entity in radians. Default: 0.
----@field visibility? boolean Whether this entity and, for containers, its subtree are drawn. Default: true.
----@field opacity? number Transparency applied while drawing this entity, from `0` to `1`. Default: 1. Minimum: 0. Maximum: 1.
----@field z_index? integer Stacking order among sibling objects. Higher values are drawn in front. Default: 0.
----@field follows_camera? boolean Whether this entity and its subtree are affected by the canvas camera. Default: true.
----@field blur? number Gaussian blur sigma in local canvas units. Default: 0. Minimum: 0.
----@field shadow_offset? Kinematic.Vec2|{x?:number,y?:number} Shadow offset in local canvas units. Default: [0, 0].
----@field shadow_blur? number Shadow blur sigma in local canvas units. Default: 0. Minimum: 0.
----@field shadow_color? Kinematic.Color|{r?:number,g?:number,b?:number,a?:number} Shadow color. Default: [0, 0, 0, 0].
+---@field size? Kinematic.TrackInput<Kinematic.Vec2>|{x?:Kinematic.TrackInput<number>,y?:Kinematic.TrackInput<number>} Geometry dimensions in local coordinates. Default: [256, 256].
+---@field round? Kinematic.TrackInput<Kinematic.Quad>|{a?:Kinematic.TrackInput<number>,b?:Kinematic.TrackInput<number>,c?:Kinematic.TrackInput<number>,d?:Kinematic.TrackInput<number>} Corner radii in local coordinates, ordered top-left, top-right, bottom-right, bottom-left. Default: [0, 0, 0, 0].
+---@field fill? Kinematic.TrackInput<Kinematic.Paint>|{r?:Kinematic.TrackInput<number>,g?:Kinematic.TrackInput<number>,b?:Kinematic.TrackInput<number>,a?:Kinematic.TrackInput<number>} Paint used to fill the style. Default: [0.0, 0.0, 0.0, 0.0].
+---@field stroke? Kinematic.TrackInput<Kinematic.Paint>|{r?:Kinematic.TrackInput<number>,g?:Kinematic.TrackInput<number>,b?:Kinematic.TrackInput<number>,a?:Kinematic.TrackInput<number>} Paint used to outline the style. Default: [1.0, 1.0, 1.0, 1.0].
+---@field stroke_width? Kinematic.TrackInput<number> Width used to outline the style. Default: 0. Minimum: 0.
+---@field position? Kinematic.TrackInput<Kinematic.Vec2>|{x?:Kinematic.TrackInput<number>,y?:Kinematic.TrackInput<number>} Position of the entity. Default: [0, 0].
+---@field origin? Kinematic.TrackInput<Kinematic.Vec2>|{x?:Kinematic.TrackInput<number>,y?:Kinematic.TrackInput<number>} Pivot relative to half the entity size. Values are not clamped. Default: [0, 0].
+---@field scale? Kinematic.TrackInput<Kinematic.Vec2>|{x?:Kinematic.TrackInput<number>,y?:Kinematic.TrackInput<number>} Scale of the entity on each axis. Default: [1, 1].
+---@field rotation? Kinematic.TrackInput<number> Rotation of the entity in radians. Default: 0.
+---@field visibility? Kinematic.TrackInput<boolean> Whether this entity and, for containers, its subtree are drawn. Default: true.
+---@field opacity? Kinematic.TrackInput<number> Transparency applied while drawing this entity, from `0` to `1`. Default: 1. Minimum: 0. Maximum: 1.
+---@field z_index? Kinematic.TrackInput<integer> Stacking order among sibling objects. Higher values are drawn in front. Default: 0.
+---@field follows_camera? Kinematic.TrackInput<boolean> Whether this entity and its subtree are affected by the canvas camera. Default: true.
+---@field blur? Kinematic.TrackInput<number> Gaussian blur sigma in local canvas units. Default: 0. Minimum: 0.
+---@field shadow_offset? Kinematic.TrackInput<Kinematic.Vec2>|{x?:Kinematic.TrackInput<number>,y?:Kinematic.TrackInput<number>} Shadow offset in local canvas units. Default: [0, 0].
+---@field shadow_blur? Kinematic.TrackInput<number> Shadow blur sigma in local canvas units. Default: 0. Minimum: 0.
+---@field shadow_color? Kinematic.TrackInput<Kinematic.Color>|{r?:Kinematic.TrackInput<number>,g?:Kinematic.TrackInput<number>,b?:Kinematic.TrackInput<number>,a?:Kinematic.TrackInput<number>} Shadow color. Default: [0, 0, 0, 0].
 
 --- Image drawn inside a styled rectangular shape.
 --- Creates an object in this scene; attach it to a group or canvas to activate it.
----@param options? Kinematic.Image2DOptions Initial properties, name, identifier, and resources.
+---@param options? Kinematic.Image2DOptions Track initializers, name, identifier, and resources.
 ---@return Kinematic.Image2D
 function k.image_2d(options) end
 
@@ -2056,35 +2065,35 @@ function k.image_2d(options) end
 --- ```
 ---@class Kinematic.Code: Kinematic.Spatial2D
 ---@field signal fun(self:Kinematic.Code, callback:fun(object:Kinematic.Code, frame:Kinematic.Frame)):Kinematic.Signal Runs a callback after scene evaluation at each frame; returns a signal that can be stopped.
----@field code Kinematic.Property<string> Code displayed by the object, preserving indentation. Default: "".
----@field size Kinematic.Property<number> Font size in logical canvas units. Default: 36. Minimum: 0.
----@field line_spacing Kinematic.Property<number> Line spacing as a multiple of the font's natural spacing. Default: 1. Minimum: 0.1.
----@field tab_size Kinematic.Property<integer> Number of visual columns between tab stops. Default: 4. Minimum: 1. Maximum: 16.
----@field language Kinematic.Property<'lua'|'plain'|'javascript'|'typescript'|'jsx'|'tsx'|'html'|'css'|'scss'|'python'|'c'|'cpp'|'csharp'|'java'|'rust'|'go'|'php'|'ruby'|'swift'|'kotlin'|'dart'|'bash'|'powershell'|'sql'|'r'|'json'|'jsonc'|'yaml'|'toml'|'xml'|'ini'|'markdown'|'latex'|'dockerfile'|'makefile'|'cmake'|'glsl'|'hlsl'|'wgsl'> Syntax language, defaulting to plain. Web: javascript, typescript, jsx, tsx, html, css, scss. General: python, c, cpp, csharp, java, rust, go, php, ruby, swift, kotlin, dart. Scripts and data: bash, powershell, sql, r. Configuration: json, jsonc, yaml, toml, xml, ini. Documents: markdown, latex. Build: dockerfile, makefile, cmake. Shaders: glsl, hlsl, wgsl. Default: "plain".
----@field keyword_color Kinematic.ColorProperty Color of keywords, types, and language-specific declarations. Default: [0.78, 0.47, 0.87, 1].
----@field string_color Kinematic.ColorProperty Color of string literals and quoted values. Default: [0.6, 0.76, 0.47, 1].
----@field number_color Kinematic.ColorProperty Color of numeric literals. Default: [0.82, 0.6, 0.4, 1].
----@field comment_color Kinematic.ColorProperty Color of line and long bracket comments. Default: [0.45, 0.51, 0.56, 1].
----@field operator_color Kinematic.ColorProperty Color of operators and punctuation. Default: [0.34, 0.71, 0.76, 1].
----@field highlight_color Kinematic.ColorProperty Background color of highlighted code ranges. Default: [0.3, 0.55, 1, 0.3].
----@field dim_opacity Kinematic.Property<number> Opacity multiplier for text outside the selection. Default: 0.25. Minimum: 0. Maximum: 1.
----@field selection Kinematic.Property<Kinematic.CodeRange[]> Selected half-open ranges, using one-based Unicode line and column positions. Default: [] (1.00).
----@field highlights Kinematic.Property<Kinematic.CodeRange[]> Ranges marked with a colored background, independent of selection. Default: [] (1.00).
----@field fill Kinematic.PaintProperty Paint used to fill the style. Default: [1.0, 1.0, 1.0, 1.0].
----@field stroke Kinematic.PaintProperty Paint used to outline the style. Default: [1.0, 1.0, 1.0, 1.0].
----@field stroke_width Kinematic.Property<number> Width used to outline the style. Default: 0. Minimum: 0.
----@field position Kinematic.Vec2Property Position of the entity. Default: [0, 0].
----@field origin Kinematic.Vec2Property Pivot relative to half the entity size. Values are not clamped. Default: [0, 0].
----@field scale Kinematic.Vec2Property Scale of the entity on each axis. Default: [1, 1].
----@field rotation Kinematic.Property<number> Rotation of the entity in radians. Default: 0.
----@field visibility Kinematic.Property<boolean> Whether this entity and, for containers, its subtree are drawn. Default: true.
----@field opacity Kinematic.Property<number> Transparency applied while drawing this entity, from `0` to `1`. Default: 1. Minimum: 0. Maximum: 1.
----@field z_index Kinematic.Property<integer> Stacking order among sibling objects. Higher values are drawn in front. Default: 0.
----@field follows_camera Kinematic.Property<boolean> Whether this entity and its subtree are affected by the canvas camera. Default: true.
----@field blur Kinematic.Property<number> Gaussian blur sigma in local canvas units. Default: 0. Minimum: 0.
----@field shadow_offset Kinematic.Vec2Property Shadow offset in local canvas units. Default: [0, 0].
----@field shadow_blur Kinematic.Property<number> Shadow blur sigma in local canvas units. Default: 0. Minimum: 0.
----@field shadow_color Kinematic.ColorProperty Shadow color. Default: [0, 0, 0, 0].
+---@field code Kinematic.Track<string> Code displayed by the object, preserving indentation. Default: "".
+---@field size Kinematic.Track<number> Font size in logical canvas units. Default: 36. Minimum: 0.
+---@field line_spacing Kinematic.Track<number> Line spacing as a multiple of the font's natural spacing. Default: 1. Minimum: 0.1.
+---@field tab_size Kinematic.Track<integer> Number of visual columns between tab stops. Default: 4. Minimum: 1. Maximum: 16.
+---@field language Kinematic.Track<'lua'|'plain'|'javascript'|'typescript'|'jsx'|'tsx'|'html'|'css'|'scss'|'python'|'c'|'cpp'|'csharp'|'java'|'rust'|'go'|'php'|'ruby'|'swift'|'kotlin'|'dart'|'bash'|'powershell'|'sql'|'r'|'json'|'jsonc'|'yaml'|'toml'|'xml'|'ini'|'markdown'|'latex'|'dockerfile'|'makefile'|'cmake'|'glsl'|'hlsl'|'wgsl'> Syntax language, defaulting to plain. Web: javascript, typescript, jsx, tsx, html, css, scss. General: python, c, cpp, csharp, java, rust, go, php, ruby, swift, kotlin, dart. Scripts and data: bash, powershell, sql, r. Configuration: json, jsonc, yaml, toml, xml, ini. Documents: markdown, latex. Build: dockerfile, makefile, cmake. Shaders: glsl, hlsl, wgsl. Default: "plain".
+---@field keyword_color Kinematic.ColorTrack Color of keywords, types, and language-specific declarations. Default: [0.78, 0.47, 0.87, 1].
+---@field string_color Kinematic.ColorTrack Color of string literals and quoted values. Default: [0.6, 0.76, 0.47, 1].
+---@field number_color Kinematic.ColorTrack Color of numeric literals. Default: [0.82, 0.6, 0.4, 1].
+---@field comment_color Kinematic.ColorTrack Color of line and long bracket comments. Default: [0.45, 0.51, 0.56, 1].
+---@field operator_color Kinematic.ColorTrack Color of operators and punctuation. Default: [0.34, 0.71, 0.76, 1].
+---@field highlight_color Kinematic.ColorTrack Background color of highlighted code ranges. Default: [0.3, 0.55, 1, 0.3].
+---@field dim_opacity Kinematic.Track<number> Opacity multiplier for text outside the selection. Default: 0.25. Minimum: 0. Maximum: 1.
+---@field selection Kinematic.Track<Kinematic.CodeRange[]> Selected half-open ranges, using one-based Unicode line and column positions. Default: [] (1.00).
+---@field highlights Kinematic.Track<Kinematic.CodeRange[]> Ranges marked with a colored background, independent of selection. Default: [] (1.00).
+---@field fill Kinematic.PaintTrack Paint used to fill the style. Default: [1.0, 1.0, 1.0, 1.0].
+---@field stroke Kinematic.PaintTrack Paint used to outline the style. Default: [1.0, 1.0, 1.0, 1.0].
+---@field stroke_width Kinematic.Track<number> Width used to outline the style. Default: 0. Minimum: 0.
+---@field position Kinematic.Vec2Track Position of the entity. Default: [0, 0].
+---@field origin Kinematic.Vec2Track Pivot relative to half the entity size. Values are not clamped. Default: [0, 0].
+---@field scale Kinematic.Vec2Track Scale of the entity on each axis. Default: [1, 1].
+---@field rotation Kinematic.Track<number> Rotation of the entity in radians. Default: 0.
+---@field visibility Kinematic.Track<boolean> Whether this entity and, for containers, its subtree are drawn. Default: true.
+---@field opacity Kinematic.Track<number> Transparency applied while drawing this entity, from `0` to `1`. Default: 1. Minimum: 0. Maximum: 1.
+---@field z_index Kinematic.Track<integer> Stacking order among sibling objects. Higher values are drawn in front. Default: 0.
+---@field follows_camera Kinematic.Track<boolean> Whether this entity and its subtree are affected by the canvas camera. Default: true.
+---@field blur Kinematic.Track<number> Gaussian blur sigma in local canvas units. Default: 0. Minimum: 0.
+---@field shadow_offset Kinematic.Vec2Track Shadow offset in local canvas units. Default: [0, 0].
+---@field shadow_blur Kinematic.Track<number> Shadow blur sigma in local canvas units. Default: 0. Minimum: 0.
+---@field shadow_color Kinematic.ColorTrack Shadow color. Default: [0, 0, 0, 0].
 local Code = {}
 
 --- Appends code on a new last line. Adds a line break when needed and fades in the entire addition, preserving existing tokens.
@@ -2243,39 +2252,39 @@ function Code:find(text, match_case, match_whole_word) end
 ---@return Kinematic.CodeRange[]
 function Code:find_all(text, match_case, match_whole_word) end
 
---- Initial properties and resources for code.
+--- Initial track values and resources for code.
 ---@class Kinematic.CodeOptions: Kinematic.ResourceOptions
 ---@field id? string Stable identifier used to preserve object identity across reloads.
 ---@field name? string Display name in the scene tree.
----@field code? string Code displayed by the object, preserving indentation. Default: "".
----@field size? number Font size in logical canvas units. Default: 36. Minimum: 0.
----@field line_spacing? number Line spacing as a multiple of the font's natural spacing. Default: 1. Minimum: 0.1.
----@field tab_size? integer Number of visual columns between tab stops. Default: 4. Minimum: 1. Maximum: 16.
----@field language? 'lua'|'plain'|'javascript'|'typescript'|'jsx'|'tsx'|'html'|'css'|'scss'|'python'|'c'|'cpp'|'csharp'|'java'|'rust'|'go'|'php'|'ruby'|'swift'|'kotlin'|'dart'|'bash'|'powershell'|'sql'|'r'|'json'|'jsonc'|'yaml'|'toml'|'xml'|'ini'|'markdown'|'latex'|'dockerfile'|'makefile'|'cmake'|'glsl'|'hlsl'|'wgsl' Syntax language, defaulting to plain. Web: javascript, typescript, jsx, tsx, html, css, scss. General: python, c, cpp, csharp, java, rust, go, php, ruby, swift, kotlin, dart. Scripts and data: bash, powershell, sql, r. Configuration: json, jsonc, yaml, toml, xml, ini. Documents: markdown, latex. Build: dockerfile, makefile, cmake. Shaders: glsl, hlsl, wgsl. Default: "plain".
----@field keyword_color? Kinematic.Color|{r?:number,g?:number,b?:number,a?:number} Color of keywords, types, and language-specific declarations. Default: [0.78, 0.47, 0.87, 1].
----@field string_color? Kinematic.Color|{r?:number,g?:number,b?:number,a?:number} Color of string literals and quoted values. Default: [0.6, 0.76, 0.47, 1].
----@field number_color? Kinematic.Color|{r?:number,g?:number,b?:number,a?:number} Color of numeric literals. Default: [0.82, 0.6, 0.4, 1].
----@field comment_color? Kinematic.Color|{r?:number,g?:number,b?:number,a?:number} Color of line and long bracket comments. Default: [0.45, 0.51, 0.56, 1].
----@field operator_color? Kinematic.Color|{r?:number,g?:number,b?:number,a?:number} Color of operators and punctuation. Default: [0.34, 0.71, 0.76, 1].
----@field highlight_color? Kinematic.Color|{r?:number,g?:number,b?:number,a?:number} Background color of highlighted code ranges. Default: [0.3, 0.55, 1, 0.3].
----@field dim_opacity? number Opacity multiplier for text outside the selection. Default: 0.25. Minimum: 0. Maximum: 1.
----@field selection? Kinematic.CodeRange[] Selected half-open ranges, using one-based Unicode line and column positions. Default: [] (1.00).
----@field highlights? Kinematic.CodeRange[] Ranges marked with a colored background, independent of selection. Default: [] (1.00).
----@field fill? Kinematic.Paint|{r?:number,g?:number,b?:number,a?:number} Paint used to fill the style. Default: [1.0, 1.0, 1.0, 1.0].
----@field stroke? Kinematic.Paint|{r?:number,g?:number,b?:number,a?:number} Paint used to outline the style. Default: [1.0, 1.0, 1.0, 1.0].
----@field stroke_width? number Width used to outline the style. Default: 0. Minimum: 0.
----@field position? Kinematic.Vec2|{x?:number,y?:number} Position of the entity. Default: [0, 0].
----@field origin? Kinematic.Vec2|{x?:number,y?:number} Pivot relative to half the entity size. Values are not clamped. Default: [0, 0].
----@field scale? Kinematic.Vec2|{x?:number,y?:number} Scale of the entity on each axis. Default: [1, 1].
----@field rotation? number Rotation of the entity in radians. Default: 0.
----@field visibility? boolean Whether this entity and, for containers, its subtree are drawn. Default: true.
----@field opacity? number Transparency applied while drawing this entity, from `0` to `1`. Default: 1. Minimum: 0. Maximum: 1.
----@field z_index? integer Stacking order among sibling objects. Higher values are drawn in front. Default: 0.
----@field follows_camera? boolean Whether this entity and its subtree are affected by the canvas camera. Default: true.
----@field blur? number Gaussian blur sigma in local canvas units. Default: 0. Minimum: 0.
----@field shadow_offset? Kinematic.Vec2|{x?:number,y?:number} Shadow offset in local canvas units. Default: [0, 0].
----@field shadow_blur? number Shadow blur sigma in local canvas units. Default: 0. Minimum: 0.
----@field shadow_color? Kinematic.Color|{r?:number,g?:number,b?:number,a?:number} Shadow color. Default: [0, 0, 0, 0].
+---@field code? Kinematic.TrackInput<string> Code displayed by the object, preserving indentation. Default: "".
+---@field size? Kinematic.TrackInput<number> Font size in logical canvas units. Default: 36. Minimum: 0.
+---@field line_spacing? Kinematic.TrackInput<number> Line spacing as a multiple of the font's natural spacing. Default: 1. Minimum: 0.1.
+---@field tab_size? Kinematic.TrackInput<integer> Number of visual columns between tab stops. Default: 4. Minimum: 1. Maximum: 16.
+---@field language? Kinematic.TrackInput<'lua'|'plain'|'javascript'|'typescript'|'jsx'|'tsx'|'html'|'css'|'scss'|'python'|'c'|'cpp'|'csharp'|'java'|'rust'|'go'|'php'|'ruby'|'swift'|'kotlin'|'dart'|'bash'|'powershell'|'sql'|'r'|'json'|'jsonc'|'yaml'|'toml'|'xml'|'ini'|'markdown'|'latex'|'dockerfile'|'makefile'|'cmake'|'glsl'|'hlsl'|'wgsl'> Syntax language, defaulting to plain. Web: javascript, typescript, jsx, tsx, html, css, scss. General: python, c, cpp, csharp, java, rust, go, php, ruby, swift, kotlin, dart. Scripts and data: bash, powershell, sql, r. Configuration: json, jsonc, yaml, toml, xml, ini. Documents: markdown, latex. Build: dockerfile, makefile, cmake. Shaders: glsl, hlsl, wgsl. Default: "plain".
+---@field keyword_color? Kinematic.TrackInput<Kinematic.Color>|{r?:Kinematic.TrackInput<number>,g?:Kinematic.TrackInput<number>,b?:Kinematic.TrackInput<number>,a?:Kinematic.TrackInput<number>} Color of keywords, types, and language-specific declarations. Default: [0.78, 0.47, 0.87, 1].
+---@field string_color? Kinematic.TrackInput<Kinematic.Color>|{r?:Kinematic.TrackInput<number>,g?:Kinematic.TrackInput<number>,b?:Kinematic.TrackInput<number>,a?:Kinematic.TrackInput<number>} Color of string literals and quoted values. Default: [0.6, 0.76, 0.47, 1].
+---@field number_color? Kinematic.TrackInput<Kinematic.Color>|{r?:Kinematic.TrackInput<number>,g?:Kinematic.TrackInput<number>,b?:Kinematic.TrackInput<number>,a?:Kinematic.TrackInput<number>} Color of numeric literals. Default: [0.82, 0.6, 0.4, 1].
+---@field comment_color? Kinematic.TrackInput<Kinematic.Color>|{r?:Kinematic.TrackInput<number>,g?:Kinematic.TrackInput<number>,b?:Kinematic.TrackInput<number>,a?:Kinematic.TrackInput<number>} Color of line and long bracket comments. Default: [0.45, 0.51, 0.56, 1].
+---@field operator_color? Kinematic.TrackInput<Kinematic.Color>|{r?:Kinematic.TrackInput<number>,g?:Kinematic.TrackInput<number>,b?:Kinematic.TrackInput<number>,a?:Kinematic.TrackInput<number>} Color of operators and punctuation. Default: [0.34, 0.71, 0.76, 1].
+---@field highlight_color? Kinematic.TrackInput<Kinematic.Color>|{r?:Kinematic.TrackInput<number>,g?:Kinematic.TrackInput<number>,b?:Kinematic.TrackInput<number>,a?:Kinematic.TrackInput<number>} Background color of highlighted code ranges. Default: [0.3, 0.55, 1, 0.3].
+---@field dim_opacity? Kinematic.TrackInput<number> Opacity multiplier for text outside the selection. Default: 0.25. Minimum: 0. Maximum: 1.
+---@field selection? Kinematic.TrackInput<Kinematic.CodeRange[]> Selected half-open ranges, using one-based Unicode line and column positions. Default: [] (1.00).
+---@field highlights? Kinematic.TrackInput<Kinematic.CodeRange[]> Ranges marked with a colored background, independent of selection. Default: [] (1.00).
+---@field fill? Kinematic.TrackInput<Kinematic.Paint>|{r?:Kinematic.TrackInput<number>,g?:Kinematic.TrackInput<number>,b?:Kinematic.TrackInput<number>,a?:Kinematic.TrackInput<number>} Paint used to fill the style. Default: [1.0, 1.0, 1.0, 1.0].
+---@field stroke? Kinematic.TrackInput<Kinematic.Paint>|{r?:Kinematic.TrackInput<number>,g?:Kinematic.TrackInput<number>,b?:Kinematic.TrackInput<number>,a?:Kinematic.TrackInput<number>} Paint used to outline the style. Default: [1.0, 1.0, 1.0, 1.0].
+---@field stroke_width? Kinematic.TrackInput<number> Width used to outline the style. Default: 0. Minimum: 0.
+---@field position? Kinematic.TrackInput<Kinematic.Vec2>|{x?:Kinematic.TrackInput<number>,y?:Kinematic.TrackInput<number>} Position of the entity. Default: [0, 0].
+---@field origin? Kinematic.TrackInput<Kinematic.Vec2>|{x?:Kinematic.TrackInput<number>,y?:Kinematic.TrackInput<number>} Pivot relative to half the entity size. Values are not clamped. Default: [0, 0].
+---@field scale? Kinematic.TrackInput<Kinematic.Vec2>|{x?:Kinematic.TrackInput<number>,y?:Kinematic.TrackInput<number>} Scale of the entity on each axis. Default: [1, 1].
+---@field rotation? Kinematic.TrackInput<number> Rotation of the entity in radians. Default: 0.
+---@field visibility? Kinematic.TrackInput<boolean> Whether this entity and, for containers, its subtree are drawn. Default: true.
+---@field opacity? Kinematic.TrackInput<number> Transparency applied while drawing this entity, from `0` to `1`. Default: 1. Minimum: 0. Maximum: 1.
+---@field z_index? Kinematic.TrackInput<integer> Stacking order among sibling objects. Higher values are drawn in front. Default: 0.
+---@field follows_camera? Kinematic.TrackInput<boolean> Whether this entity and its subtree are affected by the canvas camera. Default: true.
+---@field blur? Kinematic.TrackInput<number> Gaussian blur sigma in local canvas units. Default: 0. Minimum: 0.
+---@field shadow_offset? Kinematic.TrackInput<Kinematic.Vec2>|{x?:Kinematic.TrackInput<number>,y?:Kinematic.TrackInput<number>} Shadow offset in local canvas units. Default: [0, 0].
+---@field shadow_blur? Kinematic.TrackInput<number> Shadow blur sigma in local canvas units. Default: 0. Minimum: 0.
+---@field shadow_color? Kinematic.TrackInput<Kinematic.Color>|{r?:Kinematic.TrackInput<number>,g?:Kinematic.TrackInput<number>,b?:Kinematic.TrackInput<number>,a?:Kinematic.TrackInput<number>} Shadow color. Default: [0, 0, 0, 0].
 
 --- Built-in 2D code object with syntax coloring, animated edits, and emphasis.
 --- 
@@ -2284,32 +2293,32 @@ function Code:find_all(text, match_case, match_whole_word) end
 --- code:append("print(100)"):play(1)
 --- ```
 --- Creates an object in this scene; attach it to a group or canvas to activate it.
----@param options? Kinematic.CodeOptions Initial properties, name, identifier, and resources.
+---@param options? Kinematic.CodeOptions Track initializers, name, identifier, and resources.
 ---@return Kinematic.Code
 function k.code(options) end
 
 --- Built-in text scene object.
 ---@class Kinematic.Text2D: Kinematic.Spatial2D
 ---@field signal fun(self:Kinematic.Text2D, callback:fun(object:Kinematic.Text2D, frame:Kinematic.Frame)):Kinematic.Signal Runs a callback after scene evaluation at each frame; returns a signal that can be stopped.
----@field text Kinematic.Property<string> Text displayed by the object. Default: "Text!".
----@field size Kinematic.Property<number> Font size in logical canvas units. Default: 64. Minimum: 0.
----@field align Kinematic.Property<number> Horizontal line alignment from `-1` left to `1` right. Default: 0. Minimum: -1. Maximum: 1.
----@field thickness Kinematic.Property<number> Extra glyph thickness in logical canvas units. Default: 0. Minimum: 0.
----@field fill Kinematic.PaintProperty Paint used to fill the style. Default: [1.0, 1.0, 1.0, 1.0].
----@field stroke Kinematic.PaintProperty Paint used to outline the style. Default: [1.0, 1.0, 1.0, 1.0].
----@field stroke_width Kinematic.Property<number> Width used to outline the style. Default: 0. Minimum: 0.
----@field position Kinematic.Vec2Property Position of the entity. Default: [0, 0].
----@field origin Kinematic.Vec2Property Pivot relative to half the entity size. Values are not clamped. Default: [0, 0].
----@field scale Kinematic.Vec2Property Scale of the entity on each axis. Default: [1, 1].
----@field rotation Kinematic.Property<number> Rotation of the entity in radians. Default: 0.
----@field visibility Kinematic.Property<boolean> Whether this entity and, for containers, its subtree are drawn. Default: true.
----@field opacity Kinematic.Property<number> Transparency applied while drawing this entity, from `0` to `1`. Default: 1. Minimum: 0. Maximum: 1.
----@field z_index Kinematic.Property<integer> Stacking order among sibling objects. Higher values are drawn in front. Default: 0.
----@field follows_camera Kinematic.Property<boolean> Whether this entity and its subtree are affected by the canvas camera. Default: true.
----@field blur Kinematic.Property<number> Gaussian blur sigma in local canvas units. Default: 0. Minimum: 0.
----@field shadow_offset Kinematic.Vec2Property Shadow offset in local canvas units. Default: [0, 0].
----@field shadow_blur Kinematic.Property<number> Shadow blur sigma in local canvas units. Default: 0. Minimum: 0.
----@field shadow_color Kinematic.ColorProperty Shadow color. Default: [0, 0, 0, 0].
+---@field text Kinematic.Track<string> Text displayed by the object. Default: "Text!".
+---@field size Kinematic.Track<number> Font size in logical canvas units. Default: 64. Minimum: 0.
+---@field align Kinematic.Track<number> Horizontal line alignment from `-1` left to `1` right. Default: 0. Minimum: -1. Maximum: 1.
+---@field thickness Kinematic.Track<number> Extra glyph thickness in logical canvas units. Default: 0. Minimum: 0.
+---@field fill Kinematic.PaintTrack Paint used to fill the style. Default: [1.0, 1.0, 1.0, 1.0].
+---@field stroke Kinematic.PaintTrack Paint used to outline the style. Default: [1.0, 1.0, 1.0, 1.0].
+---@field stroke_width Kinematic.Track<number> Width used to outline the style. Default: 0. Minimum: 0.
+---@field position Kinematic.Vec2Track Position of the entity. Default: [0, 0].
+---@field origin Kinematic.Vec2Track Pivot relative to half the entity size. Values are not clamped. Default: [0, 0].
+---@field scale Kinematic.Vec2Track Scale of the entity on each axis. Default: [1, 1].
+---@field rotation Kinematic.Track<number> Rotation of the entity in radians. Default: 0.
+---@field visibility Kinematic.Track<boolean> Whether this entity and, for containers, its subtree are drawn. Default: true.
+---@field opacity Kinematic.Track<number> Transparency applied while drawing this entity, from `0` to `1`. Default: 1. Minimum: 0. Maximum: 1.
+---@field z_index Kinematic.Track<integer> Stacking order among sibling objects. Higher values are drawn in front. Default: 0.
+---@field follows_camera Kinematic.Track<boolean> Whether this entity and its subtree are affected by the canvas camera. Default: true.
+---@field blur Kinematic.Track<number> Gaussian blur sigma in local canvas units. Default: 0. Minimum: 0.
+---@field shadow_offset Kinematic.Vec2Track Shadow offset in local canvas units. Default: [0, 0].
+---@field shadow_blur Kinematic.Track<number> Shadow blur sigma in local canvas units. Default: 0. Minimum: 0.
+---@field shadow_color Kinematic.ColorTrack Shadow color. Default: [0, 0, 0, 0].
 local Text2D = {}
 
 --- Moves matching glyphs and fades added or removed glyphs.
@@ -2326,33 +2335,33 @@ function Text2D:morph(text, group) end
 ---@return Kinematic.Animation
 function Text2D:fade(text) end
 
---- Initial properties and resources for text_2d.
+--- Initial track values and resources for text_2d.
 ---@class Kinematic.Text2DOptions: Kinematic.ResourceOptions
 ---@field id? string Stable identifier used to preserve object identity across reloads.
 ---@field name? string Display name in the scene tree.
----@field text? string Text displayed by the object. Default: "Text!".
----@field size? number Font size in logical canvas units. Default: 64. Minimum: 0.
----@field align? number Horizontal line alignment from `-1` left to `1` right. Default: 0. Minimum: -1. Maximum: 1.
----@field thickness? number Extra glyph thickness in logical canvas units. Default: 0. Minimum: 0.
----@field fill? Kinematic.Paint|{r?:number,g?:number,b?:number,a?:number} Paint used to fill the style. Default: [1.0, 1.0, 1.0, 1.0].
----@field stroke? Kinematic.Paint|{r?:number,g?:number,b?:number,a?:number} Paint used to outline the style. Default: [1.0, 1.0, 1.0, 1.0].
----@field stroke_width? number Width used to outline the style. Default: 0. Minimum: 0.
----@field position? Kinematic.Vec2|{x?:number,y?:number} Position of the entity. Default: [0, 0].
----@field origin? Kinematic.Vec2|{x?:number,y?:number} Pivot relative to half the entity size. Values are not clamped. Default: [0, 0].
----@field scale? Kinematic.Vec2|{x?:number,y?:number} Scale of the entity on each axis. Default: [1, 1].
----@field rotation? number Rotation of the entity in radians. Default: 0.
----@field visibility? boolean Whether this entity and, for containers, its subtree are drawn. Default: true.
----@field opacity? number Transparency applied while drawing this entity, from `0` to `1`. Default: 1. Minimum: 0. Maximum: 1.
----@field z_index? integer Stacking order among sibling objects. Higher values are drawn in front. Default: 0.
----@field follows_camera? boolean Whether this entity and its subtree are affected by the canvas camera. Default: true.
----@field blur? number Gaussian blur sigma in local canvas units. Default: 0. Minimum: 0.
----@field shadow_offset? Kinematic.Vec2|{x?:number,y?:number} Shadow offset in local canvas units. Default: [0, 0].
----@field shadow_blur? number Shadow blur sigma in local canvas units. Default: 0. Minimum: 0.
----@field shadow_color? Kinematic.Color|{r?:number,g?:number,b?:number,a?:number} Shadow color. Default: [0, 0, 0, 0].
+---@field text? Kinematic.TrackInput<string> Text displayed by the object. Default: "Text!".
+---@field size? Kinematic.TrackInput<number> Font size in logical canvas units. Default: 64. Minimum: 0.
+---@field align? Kinematic.TrackInput<number> Horizontal line alignment from `-1` left to `1` right. Default: 0. Minimum: -1. Maximum: 1.
+---@field thickness? Kinematic.TrackInput<number> Extra glyph thickness in logical canvas units. Default: 0. Minimum: 0.
+---@field fill? Kinematic.TrackInput<Kinematic.Paint>|{r?:Kinematic.TrackInput<number>,g?:Kinematic.TrackInput<number>,b?:Kinematic.TrackInput<number>,a?:Kinematic.TrackInput<number>} Paint used to fill the style. Default: [1.0, 1.0, 1.0, 1.0].
+---@field stroke? Kinematic.TrackInput<Kinematic.Paint>|{r?:Kinematic.TrackInput<number>,g?:Kinematic.TrackInput<number>,b?:Kinematic.TrackInput<number>,a?:Kinematic.TrackInput<number>} Paint used to outline the style. Default: [1.0, 1.0, 1.0, 1.0].
+---@field stroke_width? Kinematic.TrackInput<number> Width used to outline the style. Default: 0. Minimum: 0.
+---@field position? Kinematic.TrackInput<Kinematic.Vec2>|{x?:Kinematic.TrackInput<number>,y?:Kinematic.TrackInput<number>} Position of the entity. Default: [0, 0].
+---@field origin? Kinematic.TrackInput<Kinematic.Vec2>|{x?:Kinematic.TrackInput<number>,y?:Kinematic.TrackInput<number>} Pivot relative to half the entity size. Values are not clamped. Default: [0, 0].
+---@field scale? Kinematic.TrackInput<Kinematic.Vec2>|{x?:Kinematic.TrackInput<number>,y?:Kinematic.TrackInput<number>} Scale of the entity on each axis. Default: [1, 1].
+---@field rotation? Kinematic.TrackInput<number> Rotation of the entity in radians. Default: 0.
+---@field visibility? Kinematic.TrackInput<boolean> Whether this entity and, for containers, its subtree are drawn. Default: true.
+---@field opacity? Kinematic.TrackInput<number> Transparency applied while drawing this entity, from `0` to `1`. Default: 1. Minimum: 0. Maximum: 1.
+---@field z_index? Kinematic.TrackInput<integer> Stacking order among sibling objects. Higher values are drawn in front. Default: 0.
+---@field follows_camera? Kinematic.TrackInput<boolean> Whether this entity and its subtree are affected by the canvas camera. Default: true.
+---@field blur? Kinematic.TrackInput<number> Gaussian blur sigma in local canvas units. Default: 0. Minimum: 0.
+---@field shadow_offset? Kinematic.TrackInput<Kinematic.Vec2>|{x?:Kinematic.TrackInput<number>,y?:Kinematic.TrackInput<number>} Shadow offset in local canvas units. Default: [0, 0].
+---@field shadow_blur? Kinematic.TrackInput<number> Shadow blur sigma in local canvas units. Default: 0. Minimum: 0.
+---@field shadow_color? Kinematic.TrackInput<Kinematic.Color>|{r?:Kinematic.TrackInput<number>,g?:Kinematic.TrackInput<number>,b?:Kinematic.TrackInput<number>,a?:Kinematic.TrackInput<number>} Shadow color. Default: [0, 0, 0, 0].
 
 --- Built-in text scene object.
 --- Creates an object in this scene; attach it to a group or canvas to activate it.
----@param options? Kinematic.Text2DOptions Initial properties, name, identifier, and resources.
+---@param options? Kinematic.Text2DOptions Track initializers, name, identifier, and resources.
 ---@return Kinematic.Text2D
 function k.text_2d(options) end
 
@@ -2362,26 +2371,26 @@ function k.text_2d(options) end
 --- Invalid or unsupported Lua source is reported as a runtime error.
 ---@class Kinematic.Latex2D: Kinematic.Spatial2D
 ---@field signal fun(self:Kinematic.Latex2D, callback:fun(object:Kinematic.Latex2D, frame:Kinematic.Frame)):Kinematic.Signal Runs a callback after scene evaluation at each frame; returns a signal that can be stopped.
----@field text Kinematic.Property<string> LaTeX math source, without dollar delimiters. Default: "e^{i\\pi}+1=0".
----@field size Kinematic.Property<number> Font size in logical canvas units. Default: 64. Minimum: 0.
----@field thickness Kinematic.Property<number> Extra glyph thickness in logical canvas units. Default: 0. Minimum: 0.
----@field selection Kinematic.Property<Kinematic.LatexSelection> Mark identifiers that retain full opacity. An empty list restores the whole formula. Default: [].
----@field dim_opacity Kinematic.Property<number> Relative opacity outside the selection. Default: 0.25. Minimum: 0. Maximum: 1.
----@field fill Kinematic.PaintProperty Paint used to fill the style. Default: [1.0, 1.0, 1.0, 1.0].
----@field stroke Kinematic.PaintProperty Paint used to outline the style. Default: [1.0, 1.0, 1.0, 1.0].
----@field stroke_width Kinematic.Property<number> Width used to outline the style. Default: 0. Minimum: 0.
----@field position Kinematic.Vec2Property Position of the entity. Default: [0, 0].
----@field origin Kinematic.Vec2Property Pivot relative to half the entity size. Values are not clamped. Default: [0, 0].
----@field scale Kinematic.Vec2Property Scale of the entity on each axis. Default: [1, 1].
----@field rotation Kinematic.Property<number> Rotation of the entity in radians. Default: 0.
----@field visibility Kinematic.Property<boolean> Whether this entity and, for containers, its subtree are drawn. Default: true.
----@field opacity Kinematic.Property<number> Transparency applied while drawing this entity, from `0` to `1`. Default: 1. Minimum: 0. Maximum: 1.
----@field z_index Kinematic.Property<integer> Stacking order among sibling objects. Higher values are drawn in front. Default: 0.
----@field follows_camera Kinematic.Property<boolean> Whether this entity and its subtree are affected by the canvas camera. Default: true.
----@field blur Kinematic.Property<number> Gaussian blur sigma in local canvas units. Default: 0. Minimum: 0.
----@field shadow_offset Kinematic.Vec2Property Shadow offset in local canvas units. Default: [0, 0].
----@field shadow_blur Kinematic.Property<number> Shadow blur sigma in local canvas units. Default: 0. Minimum: 0.
----@field shadow_color Kinematic.ColorProperty Shadow color. Default: [0, 0, 0, 0].
+---@field text Kinematic.Track<string> LaTeX math source, without dollar delimiters. Default: "e^{i\\pi}+1=0".
+---@field size Kinematic.Track<number> Font size in logical canvas units. Default: 64. Minimum: 0.
+---@field thickness Kinematic.Track<number> Extra glyph thickness in logical canvas units. Default: 0. Minimum: 0.
+---@field selection Kinematic.Track<Kinematic.LatexSelection> Mark identifiers that retain full opacity. An empty list restores the whole formula. Default: [].
+---@field dim_opacity Kinematic.Track<number> Relative opacity outside the selection. Default: 0.25. Minimum: 0. Maximum: 1.
+---@field fill Kinematic.PaintTrack Paint used to fill the style. Default: [1.0, 1.0, 1.0, 1.0].
+---@field stroke Kinematic.PaintTrack Paint used to outline the style. Default: [1.0, 1.0, 1.0, 1.0].
+---@field stroke_width Kinematic.Track<number> Width used to outline the style. Default: 0. Minimum: 0.
+---@field position Kinematic.Vec2Track Position of the entity. Default: [0, 0].
+---@field origin Kinematic.Vec2Track Pivot relative to half the entity size. Values are not clamped. Default: [0, 0].
+---@field scale Kinematic.Vec2Track Scale of the entity on each axis. Default: [1, 1].
+---@field rotation Kinematic.Track<number> Rotation of the entity in radians. Default: 0.
+---@field visibility Kinematic.Track<boolean> Whether this entity and, for containers, its subtree are drawn. Default: true.
+---@field opacity Kinematic.Track<number> Transparency applied while drawing this entity, from `0` to `1`. Default: 1. Minimum: 0. Maximum: 1.
+---@field z_index Kinematic.Track<integer> Stacking order among sibling objects. Higher values are drawn in front. Default: 0.
+---@field follows_camera Kinematic.Track<boolean> Whether this entity and its subtree are affected by the canvas camera. Default: true.
+---@field blur Kinematic.Track<number> Gaussian blur sigma in local canvas units. Default: 0. Minimum: 0.
+---@field shadow_offset Kinematic.Vec2Track Shadow offset in local canvas units. Default: [0, 0].
+---@field shadow_blur Kinematic.Track<number> Shadow blur sigma in local canvas units. Default: 0. Minimum: 0.
+---@field shadow_color Kinematic.ColorTrack Shadow color. Default: [0, 0, 0, 0].
 local Latex2D = {}
 
 --- Moves matching glyphs and fades added or removed glyphs.
@@ -2403,136 +2412,136 @@ function Latex2D:fade(text) end
 ---@return Kinematic.Animation
 function Latex2D:select(marks) end
 
---- Initial properties and resources for latex_2d.
+--- Initial track values and resources for latex_2d.
 ---@class Kinematic.Latex2DOptions: Kinematic.ResourceOptions
 ---@field id? string Stable identifier used to preserve object identity across reloads.
 ---@field name? string Display name in the scene tree.
----@field text? string LaTeX math source, without dollar delimiters. Default: "e^{i\\pi}+1=0".
----@field size? number Font size in logical canvas units. Default: 64. Minimum: 0.
----@field thickness? number Extra glyph thickness in logical canvas units. Default: 0. Minimum: 0.
----@field selection? Kinematic.LatexSelection Mark identifiers that retain full opacity. An empty list restores the whole formula. Default: [].
----@field dim_opacity? number Relative opacity outside the selection. Default: 0.25. Minimum: 0. Maximum: 1.
----@field fill? Kinematic.Paint|{r?:number,g?:number,b?:number,a?:number} Paint used to fill the style. Default: [1.0, 1.0, 1.0, 1.0].
----@field stroke? Kinematic.Paint|{r?:number,g?:number,b?:number,a?:number} Paint used to outline the style. Default: [1.0, 1.0, 1.0, 1.0].
----@field stroke_width? number Width used to outline the style. Default: 0. Minimum: 0.
----@field position? Kinematic.Vec2|{x?:number,y?:number} Position of the entity. Default: [0, 0].
----@field origin? Kinematic.Vec2|{x?:number,y?:number} Pivot relative to half the entity size. Values are not clamped. Default: [0, 0].
----@field scale? Kinematic.Vec2|{x?:number,y?:number} Scale of the entity on each axis. Default: [1, 1].
----@field rotation? number Rotation of the entity in radians. Default: 0.
----@field visibility? boolean Whether this entity and, for containers, its subtree are drawn. Default: true.
----@field opacity? number Transparency applied while drawing this entity, from `0` to `1`. Default: 1. Minimum: 0. Maximum: 1.
----@field z_index? integer Stacking order among sibling objects. Higher values are drawn in front. Default: 0.
----@field follows_camera? boolean Whether this entity and its subtree are affected by the canvas camera. Default: true.
----@field blur? number Gaussian blur sigma in local canvas units. Default: 0. Minimum: 0.
----@field shadow_offset? Kinematic.Vec2|{x?:number,y?:number} Shadow offset in local canvas units. Default: [0, 0].
----@field shadow_blur? number Shadow blur sigma in local canvas units. Default: 0. Minimum: 0.
----@field shadow_color? Kinematic.Color|{r?:number,g?:number,b?:number,a?:number} Shadow color. Default: [0, 0, 0, 0].
+---@field text? Kinematic.TrackInput<string> LaTeX math source, without dollar delimiters. Default: "e^{i\\pi}+1=0".
+---@field size? Kinematic.TrackInput<number> Font size in logical canvas units. Default: 64. Minimum: 0.
+---@field thickness? Kinematic.TrackInput<number> Extra glyph thickness in logical canvas units. Default: 0. Minimum: 0.
+---@field selection? Kinematic.TrackInput<Kinematic.LatexSelection> Mark identifiers that retain full opacity. An empty list restores the whole formula. Default: [].
+---@field dim_opacity? Kinematic.TrackInput<number> Relative opacity outside the selection. Default: 0.25. Minimum: 0. Maximum: 1.
+---@field fill? Kinematic.TrackInput<Kinematic.Paint>|{r?:Kinematic.TrackInput<number>,g?:Kinematic.TrackInput<number>,b?:Kinematic.TrackInput<number>,a?:Kinematic.TrackInput<number>} Paint used to fill the style. Default: [1.0, 1.0, 1.0, 1.0].
+---@field stroke? Kinematic.TrackInput<Kinematic.Paint>|{r?:Kinematic.TrackInput<number>,g?:Kinematic.TrackInput<number>,b?:Kinematic.TrackInput<number>,a?:Kinematic.TrackInput<number>} Paint used to outline the style. Default: [1.0, 1.0, 1.0, 1.0].
+---@field stroke_width? Kinematic.TrackInput<number> Width used to outline the style. Default: 0. Minimum: 0.
+---@field position? Kinematic.TrackInput<Kinematic.Vec2>|{x?:Kinematic.TrackInput<number>,y?:Kinematic.TrackInput<number>} Position of the entity. Default: [0, 0].
+---@field origin? Kinematic.TrackInput<Kinematic.Vec2>|{x?:Kinematic.TrackInput<number>,y?:Kinematic.TrackInput<number>} Pivot relative to half the entity size. Values are not clamped. Default: [0, 0].
+---@field scale? Kinematic.TrackInput<Kinematic.Vec2>|{x?:Kinematic.TrackInput<number>,y?:Kinematic.TrackInput<number>} Scale of the entity on each axis. Default: [1, 1].
+---@field rotation? Kinematic.TrackInput<number> Rotation of the entity in radians. Default: 0.
+---@field visibility? Kinematic.TrackInput<boolean> Whether this entity and, for containers, its subtree are drawn. Default: true.
+---@field opacity? Kinematic.TrackInput<number> Transparency applied while drawing this entity, from `0` to `1`. Default: 1. Minimum: 0. Maximum: 1.
+---@field z_index? Kinematic.TrackInput<integer> Stacking order among sibling objects. Higher values are drawn in front. Default: 0.
+---@field follows_camera? Kinematic.TrackInput<boolean> Whether this entity and its subtree are affected by the canvas camera. Default: true.
+---@field blur? Kinematic.TrackInput<number> Gaussian blur sigma in local canvas units. Default: 0. Minimum: 0.
+---@field shadow_offset? Kinematic.TrackInput<Kinematic.Vec2>|{x?:Kinematic.TrackInput<number>,y?:Kinematic.TrackInput<number>} Shadow offset in local canvas units. Default: [0, 0].
+---@field shadow_blur? Kinematic.TrackInput<number> Shadow blur sigma in local canvas units. Default: 0. Minimum: 0.
+---@field shadow_color? Kinematic.TrackInput<Kinematic.Color>|{r?:Kinematic.TrackInput<number>,g?:Kinematic.TrackInput<number>,b?:Kinematic.TrackInput<number>,a?:Kinematic.TrackInput<number>} Shadow color. Default: [0, 0, 0, 0].
 
 --- Built-in LaTeX math scene object, rendered with embedded KaTeX fonts.
 --- 
 --- Supports mathematical LaTeX accepted by RaTeX in display style.
 --- Invalid or unsupported Lua source is reported as a runtime error.
 --- Creates an object in this scene; attach it to a group or canvas to activate it.
----@param options? Kinematic.Latex2DOptions Initial properties, name, identifier, and resources.
+---@param options? Kinematic.Latex2DOptions Track initializers, name, identifier, and resources.
 ---@return Kinematic.Latex2D
 function k.latex_2d(options) end
 
 --- Transformable scene object that groups an ordered set of child objects.
 ---@class Kinematic.Group2D: Kinematic.Spatial2D
 ---@field signal fun(self:Kinematic.Group2D, callback:fun(object:Kinematic.Group2D, frame:Kinematic.Frame)):Kinematic.Signal Runs a callback after scene evaluation at each frame; returns a signal that can be stopped.
----@field position Kinematic.Vec2Property Position of the entity. Default: [0, 0].
----@field origin Kinematic.Vec2Property Pivot relative to half the entity size. Values are not clamped. Default: [0, 0].
----@field scale Kinematic.Vec2Property Scale of the entity on each axis. Default: [1, 1].
----@field rotation Kinematic.Property<number> Rotation of the entity in radians. Default: 0.
----@field visibility Kinematic.Property<boolean> Whether this entity and, for containers, its subtree are drawn. Default: true.
----@field opacity Kinematic.Property<number> Transparency applied while drawing this entity, from `0` to `1`. Default: 1. Minimum: 0. Maximum: 1.
----@field z_index Kinematic.Property<integer> Stacking order among sibling objects. Higher values are drawn in front. Default: 0.
----@field follows_camera Kinematic.Property<boolean> Whether this entity and its subtree are affected by the canvas camera. Default: true.
----@field blur Kinematic.Property<number> Gaussian blur sigma in local canvas units. Default: 0. Minimum: 0.
----@field shadow_offset Kinematic.Vec2Property Shadow offset in local canvas units. Default: [0, 0].
----@field shadow_blur Kinematic.Property<number> Shadow blur sigma in local canvas units. Default: 0. Minimum: 0.
----@field shadow_color Kinematic.ColorProperty Shadow color. Default: [0, 0, 0, 0].
+---@field position Kinematic.Vec2Track Position of the entity. Default: [0, 0].
+---@field origin Kinematic.Vec2Track Pivot relative to half the entity size. Values are not clamped. Default: [0, 0].
+---@field scale Kinematic.Vec2Track Scale of the entity on each axis. Default: [1, 1].
+---@field rotation Kinematic.Track<number> Rotation of the entity in radians. Default: 0.
+---@field visibility Kinematic.Track<boolean> Whether this entity and, for containers, its subtree are drawn. Default: true.
+---@field opacity Kinematic.Track<number> Transparency applied while drawing this entity, from `0` to `1`. Default: 1. Minimum: 0. Maximum: 1.
+---@field z_index Kinematic.Track<integer> Stacking order among sibling objects. Higher values are drawn in front. Default: 0.
+---@field follows_camera Kinematic.Track<boolean> Whether this entity and its subtree are affected by the canvas camera. Default: true.
+---@field blur Kinematic.Track<number> Gaussian blur sigma in local canvas units. Default: 0. Minimum: 0.
+---@field shadow_offset Kinematic.Vec2Track Shadow offset in local canvas units. Default: [0, 0].
+---@field shadow_blur Kinematic.Track<number> Shadow blur sigma in local canvas units. Default: 0. Minimum: 0.
+---@field shadow_color Kinematic.ColorTrack Shadow color. Default: [0, 0, 0, 0].
 local Group2D = {}
 
---- Initial properties and resources for group_2d.
+--- Initial track values and resources for group_2d.
 ---@class Kinematic.Group2DOptions: Kinematic.ResourceOptions
 ---@field id? string Stable identifier used to preserve object identity across reloads.
 ---@field name? string Display name in the scene tree.
----@field position? Kinematic.Vec2|{x?:number,y?:number} Position of the entity. Default: [0, 0].
----@field origin? Kinematic.Vec2|{x?:number,y?:number} Pivot relative to half the entity size. Values are not clamped. Default: [0, 0].
----@field scale? Kinematic.Vec2|{x?:number,y?:number} Scale of the entity on each axis. Default: [1, 1].
----@field rotation? number Rotation of the entity in radians. Default: 0.
----@field visibility? boolean Whether this entity and, for containers, its subtree are drawn. Default: true.
----@field opacity? number Transparency applied while drawing this entity, from `0` to `1`. Default: 1. Minimum: 0. Maximum: 1.
----@field z_index? integer Stacking order among sibling objects. Higher values are drawn in front. Default: 0.
----@field follows_camera? boolean Whether this entity and its subtree are affected by the canvas camera. Default: true.
----@field blur? number Gaussian blur sigma in local canvas units. Default: 0. Minimum: 0.
----@field shadow_offset? Kinematic.Vec2|{x?:number,y?:number} Shadow offset in local canvas units. Default: [0, 0].
----@field shadow_blur? number Shadow blur sigma in local canvas units. Default: 0. Minimum: 0.
----@field shadow_color? Kinematic.Color|{r?:number,g?:number,b?:number,a?:number} Shadow color. Default: [0, 0, 0, 0].
+---@field position? Kinematic.TrackInput<Kinematic.Vec2>|{x?:Kinematic.TrackInput<number>,y?:Kinematic.TrackInput<number>} Position of the entity. Default: [0, 0].
+---@field origin? Kinematic.TrackInput<Kinematic.Vec2>|{x?:Kinematic.TrackInput<number>,y?:Kinematic.TrackInput<number>} Pivot relative to half the entity size. Values are not clamped. Default: [0, 0].
+---@field scale? Kinematic.TrackInput<Kinematic.Vec2>|{x?:Kinematic.TrackInput<number>,y?:Kinematic.TrackInput<number>} Scale of the entity on each axis. Default: [1, 1].
+---@field rotation? Kinematic.TrackInput<number> Rotation of the entity in radians. Default: 0.
+---@field visibility? Kinematic.TrackInput<boolean> Whether this entity and, for containers, its subtree are drawn. Default: true.
+---@field opacity? Kinematic.TrackInput<number> Transparency applied while drawing this entity, from `0` to `1`. Default: 1. Minimum: 0. Maximum: 1.
+---@field z_index? Kinematic.TrackInput<integer> Stacking order among sibling objects. Higher values are drawn in front. Default: 0.
+---@field follows_camera? Kinematic.TrackInput<boolean> Whether this entity and its subtree are affected by the canvas camera. Default: true.
+---@field blur? Kinematic.TrackInput<number> Gaussian blur sigma in local canvas units. Default: 0. Minimum: 0.
+---@field shadow_offset? Kinematic.TrackInput<Kinematic.Vec2>|{x?:Kinematic.TrackInput<number>,y?:Kinematic.TrackInput<number>} Shadow offset in local canvas units. Default: [0, 0].
+---@field shadow_blur? Kinematic.TrackInput<number> Shadow blur sigma in local canvas units. Default: 0. Minimum: 0.
+---@field shadow_color? Kinematic.TrackInput<Kinematic.Color>|{r?:Kinematic.TrackInput<number>,g?:Kinematic.TrackInput<number>,b?:Kinematic.TrackInput<number>,a?:Kinematic.TrackInput<number>} Shadow color. Default: [0, 0, 0, 0].
 
 --- Transformable scene object that groups an ordered set of child objects.
 --- Creates an object in this scene; attach it to a group or canvas to activate it.
----@param options? Kinematic.Group2DOptions Initial properties, name, identifier, and resources.
+---@param options? Kinematic.Group2DOptions Track initializers, name, identifier, and resources.
 ---@return Kinematic.Group2D
 function k.group_2d(options) end
 
 --- A two-dimensional node that lays out its children procedurally.
 ---@class Kinematic.Container2D: Kinematic.Spatial2D
 ---@field signal fun(self:Kinematic.Container2D, callback:fun(object:Kinematic.Container2D, frame:Kinematic.Frame)):Kinematic.Signal Runs a callback after scene evaluation at each frame; returns a signal that can be stopped.
----@field gap Kinematic.Vec2Property Spacing between children on each layout axis in local coordinates. Default: [0, 0].
----@field direction Kinematic.Property<'horizontal'|'horizontal_reverse'|'vertical'|'vertical_reverse'> Axis and direction used to arrange the container children. Default: "horizontal".
----@field position Kinematic.Vec2Property Position of the entity. Default: [0, 0].
----@field origin Kinematic.Vec2Property Pivot relative to half the entity size. Values are not clamped. Default: [0, 0].
----@field scale Kinematic.Vec2Property Scale of the entity on each axis. Default: [1, 1].
----@field rotation Kinematic.Property<number> Rotation of the entity in radians. Default: 0.
----@field visibility Kinematic.Property<boolean> Whether this entity and, for containers, its subtree are drawn. Default: true.
----@field opacity Kinematic.Property<number> Transparency applied while drawing this entity, from `0` to `1`. Default: 1. Minimum: 0. Maximum: 1.
----@field z_index Kinematic.Property<integer> Stacking order among sibling objects. Higher values are drawn in front. Default: 0.
----@field follows_camera Kinematic.Property<boolean> Whether this entity and its subtree are affected by the canvas camera. Default: true.
----@field blur Kinematic.Property<number> Gaussian blur sigma in local canvas units. Default: 0. Minimum: 0.
----@field shadow_offset Kinematic.Vec2Property Shadow offset in local canvas units. Default: [0, 0].
----@field shadow_blur Kinematic.Property<number> Shadow blur sigma in local canvas units. Default: 0. Minimum: 0.
----@field shadow_color Kinematic.ColorProperty Shadow color. Default: [0, 0, 0, 0].
+---@field gap Kinematic.Vec2Track Spacing between children on each layout axis in local coordinates. Default: [0, 0].
+---@field direction Kinematic.Track<'horizontal'|'horizontal_reverse'|'vertical'|'vertical_reverse'> Axis and direction used to arrange the container children. Default: "horizontal".
+---@field position Kinematic.Vec2Track Position of the entity. Default: [0, 0].
+---@field origin Kinematic.Vec2Track Pivot relative to half the entity size. Values are not clamped. Default: [0, 0].
+---@field scale Kinematic.Vec2Track Scale of the entity on each axis. Default: [1, 1].
+---@field rotation Kinematic.Track<number> Rotation of the entity in radians. Default: 0.
+---@field visibility Kinematic.Track<boolean> Whether this entity and, for containers, its subtree are drawn. Default: true.
+---@field opacity Kinematic.Track<number> Transparency applied while drawing this entity, from `0` to `1`. Default: 1. Minimum: 0. Maximum: 1.
+---@field z_index Kinematic.Track<integer> Stacking order among sibling objects. Higher values are drawn in front. Default: 0.
+---@field follows_camera Kinematic.Track<boolean> Whether this entity and its subtree are affected by the canvas camera. Default: true.
+---@field blur Kinematic.Track<number> Gaussian blur sigma in local canvas units. Default: 0. Minimum: 0.
+---@field shadow_offset Kinematic.Vec2Track Shadow offset in local canvas units. Default: [0, 0].
+---@field shadow_blur Kinematic.Track<number> Shadow blur sigma in local canvas units. Default: 0. Minimum: 0.
+---@field shadow_color Kinematic.ColorTrack Shadow color. Default: [0, 0, 0, 0].
 local Container2D = {}
 
---- Initial properties and resources for container_2d.
+--- Initial track values and resources for container_2d.
 ---@class Kinematic.Container2DOptions: Kinematic.ResourceOptions
 ---@field id? string Stable identifier used to preserve object identity across reloads.
 ---@field name? string Display name in the scene tree.
----@field gap? Kinematic.Vec2|{x?:number,y?:number} Spacing between children on each layout axis in local coordinates. Default: [0, 0].
----@field direction? 'horizontal'|'horizontal_reverse'|'vertical'|'vertical_reverse' Axis and direction used to arrange the container children. Default: "horizontal".
----@field position? Kinematic.Vec2|{x?:number,y?:number} Position of the entity. Default: [0, 0].
----@field origin? Kinematic.Vec2|{x?:number,y?:number} Pivot relative to half the entity size. Values are not clamped. Default: [0, 0].
----@field scale? Kinematic.Vec2|{x?:number,y?:number} Scale of the entity on each axis. Default: [1, 1].
----@field rotation? number Rotation of the entity in radians. Default: 0.
----@field visibility? boolean Whether this entity and, for containers, its subtree are drawn. Default: true.
----@field opacity? number Transparency applied while drawing this entity, from `0` to `1`. Default: 1. Minimum: 0. Maximum: 1.
----@field z_index? integer Stacking order among sibling objects. Higher values are drawn in front. Default: 0.
----@field follows_camera? boolean Whether this entity and its subtree are affected by the canvas camera. Default: true.
----@field blur? number Gaussian blur sigma in local canvas units. Default: 0. Minimum: 0.
----@field shadow_offset? Kinematic.Vec2|{x?:number,y?:number} Shadow offset in local canvas units. Default: [0, 0].
----@field shadow_blur? number Shadow blur sigma in local canvas units. Default: 0. Minimum: 0.
----@field shadow_color? Kinematic.Color|{r?:number,g?:number,b?:number,a?:number} Shadow color. Default: [0, 0, 0, 0].
+---@field gap? Kinematic.TrackInput<Kinematic.Vec2>|{x?:Kinematic.TrackInput<number>,y?:Kinematic.TrackInput<number>} Spacing between children on each layout axis in local coordinates. Default: [0, 0].
+---@field direction? Kinematic.TrackInput<'horizontal'|'horizontal_reverse'|'vertical'|'vertical_reverse'> Axis and direction used to arrange the container children. Default: "horizontal".
+---@field position? Kinematic.TrackInput<Kinematic.Vec2>|{x?:Kinematic.TrackInput<number>,y?:Kinematic.TrackInput<number>} Position of the entity. Default: [0, 0].
+---@field origin? Kinematic.TrackInput<Kinematic.Vec2>|{x?:Kinematic.TrackInput<number>,y?:Kinematic.TrackInput<number>} Pivot relative to half the entity size. Values are not clamped. Default: [0, 0].
+---@field scale? Kinematic.TrackInput<Kinematic.Vec2>|{x?:Kinematic.TrackInput<number>,y?:Kinematic.TrackInput<number>} Scale of the entity on each axis. Default: [1, 1].
+---@field rotation? Kinematic.TrackInput<number> Rotation of the entity in radians. Default: 0.
+---@field visibility? Kinematic.TrackInput<boolean> Whether this entity and, for containers, its subtree are drawn. Default: true.
+---@field opacity? Kinematic.TrackInput<number> Transparency applied while drawing this entity, from `0` to `1`. Default: 1. Minimum: 0. Maximum: 1.
+---@field z_index? Kinematic.TrackInput<integer> Stacking order among sibling objects. Higher values are drawn in front. Default: 0.
+---@field follows_camera? Kinematic.TrackInput<boolean> Whether this entity and its subtree are affected by the canvas camera. Default: true.
+---@field blur? Kinematic.TrackInput<number> Gaussian blur sigma in local canvas units. Default: 0. Minimum: 0.
+---@field shadow_offset? Kinematic.TrackInput<Kinematic.Vec2>|{x?:Kinematic.TrackInput<number>,y?:Kinematic.TrackInput<number>} Shadow offset in local canvas units. Default: [0, 0].
+---@field shadow_blur? Kinematic.TrackInput<number> Shadow blur sigma in local canvas units. Default: 0. Minimum: 0.
+---@field shadow_color? Kinematic.TrackInput<Kinematic.Color>|{r?:Kinematic.TrackInput<number>,g?:Kinematic.TrackInput<number>,b?:Kinematic.TrackInput<number>,a?:Kinematic.TrackInput<number>} Shadow color. Default: [0, 0, 0, 0].
 
 --- A two-dimensional node that lays out its children procedurally.
 --- Creates an object in this scene; attach it to a group or canvas to activate it.
----@param options? Kinematic.Container2DOptions Initial properties, name, identifier, and resources.
+---@param options? Kinematic.Container2DOptions Track initializers, name, identifier, and resources.
 ---@return Kinematic.Container2D
 function k.container_2d(options) end
 
 --- Independent 2D Skia viewport with its own camera.
 ---@class Kinematic.Canvas2D: Kinematic.Object
 ---@field signal fun(self:Kinematic.Canvas2D, callback:fun(object:Kinematic.Canvas2D, frame:Kinematic.Frame)):Kinematic.Signal Runs a callback after scene evaluation at each frame; returns a signal that can be stopped.
----@field clear Kinematic.ColorProperty Color used to clear the canvas before drawing its children. Default: [0, 0, 0, 0].
----@field filter Kinematic.Property<'nearest'|'linear'> Sampling used by previews and projections of this canvas. Defaults to "nearest". Default: "nearest".
----@field camera_position Kinematic.Vec2Property Position observed at the center of the viewport. Default: [0, 0].
----@field camera_zoom Kinematic.Property<number> Magnification applied to the scene. Default: 1. Minimum: 0.000001.
----@field camera_rotation Kinematic.Property<number> Rotation of the view in radians. Default: 0.
----@field visibility Kinematic.Property<boolean> Whether this entity and, for containers, its subtree are drawn. Default: true.
----@field opacity Kinematic.Property<number> Transparency applied while drawing this entity, from `0` to `1`. Default: 1. Minimum: 0. Maximum: 1.
----@field z_index Kinematic.Property<integer> Stacking order among sibling objects. Higher values are drawn in front. Default: 0.
----@field follows_camera Kinematic.Property<boolean> Whether this entity and its subtree are affected by the canvas camera. Default: true.
+---@field clear Kinematic.ColorTrack Color used to clear the canvas before drawing its children. Default: [0, 0, 0, 0].
+---@field filter Kinematic.Track<'nearest'|'linear'> Sampling used by previews and projections of this canvas. Defaults to "nearest". Default: "nearest".
+---@field camera_position Kinematic.Vec2Track Position observed at the center of the viewport. Default: [0, 0].
+---@field camera_zoom Kinematic.Track<number> Magnification applied to the scene. Default: 1. Minimum: 0.000001.
+---@field camera_rotation Kinematic.Track<number> Rotation of the view in radians. Default: 0.
+---@field visibility Kinematic.Track<boolean> Whether this entity and, for containers, its subtree are drawn. Default: true.
+---@field opacity Kinematic.Track<number> Transparency applied while drawing this entity, from `0` to `1`. Default: 1. Minimum: 0. Maximum: 1.
+---@field z_index Kinematic.Track<integer> Stacking order among sibling objects. Higher values are drawn in front. Default: 0.
+---@field follows_camera Kinematic.Track<boolean> Whether this entity and its subtree are affected by the canvas camera. Default: true.
 local Canvas2D = {}
 
 --- Returns the live texture produced by a canvas object.
@@ -2540,416 +2549,420 @@ local Canvas2D = {}
 ---@return Kinematic.Texture
 function Canvas2D:texture() end
 
---- Initial properties and resources for canvas_2d.
+--- Returns the axis-aligned scene rectangle visible to this 2D canvas camera, ignoring camera rotation.
+---@return Kinematic.Rect
+function Canvas2D:camera_rect() end
+
+--- Initial track values and resources for canvas_2d.
 ---@class Kinematic.Canvas2DOptions: Kinematic.ResourceOptions
 ---@field id? string Stable identifier used to preserve object identity across reloads.
 ---@field name? string Display name in the scene tree.
----@field clear? Kinematic.Color|{r?:number,g?:number,b?:number,a?:number} Color used to clear the canvas before drawing its children. Default: [0, 0, 0, 0].
----@field filter? 'nearest'|'linear' Sampling used by previews and projections of this canvas. Defaults to "nearest". Default: "nearest".
----@field camera_position? Kinematic.Vec2|{x?:number,y?:number} Position observed at the center of the viewport. Default: [0, 0].
----@field camera_zoom? number Magnification applied to the scene. Default: 1. Minimum: 0.000001.
----@field camera_rotation? number Rotation of the view in radians. Default: 0.
----@field visibility? boolean Whether this entity and, for containers, its subtree are drawn. Default: true.
----@field opacity? number Transparency applied while drawing this entity, from `0` to `1`. Default: 1. Minimum: 0. Maximum: 1.
----@field z_index? integer Stacking order among sibling objects. Higher values are drawn in front. Default: 0.
----@field follows_camera? boolean Whether this entity and its subtree are affected by the canvas camera. Default: true.
+---@field clear? Kinematic.TrackInput<Kinematic.Color>|{r?:Kinematic.TrackInput<number>,g?:Kinematic.TrackInput<number>,b?:Kinematic.TrackInput<number>,a?:Kinematic.TrackInput<number>} Color used to clear the canvas before drawing its children. Default: [0, 0, 0, 0].
+---@field filter? Kinematic.TrackInput<'nearest'|'linear'> Sampling used by previews and projections of this canvas. Defaults to "nearest". Default: "nearest".
+---@field camera_position? Kinematic.TrackInput<Kinematic.Vec2>|{x?:Kinematic.TrackInput<number>,y?:Kinematic.TrackInput<number>} Position observed at the center of the viewport. Default: [0, 0].
+---@field camera_zoom? Kinematic.TrackInput<number> Magnification applied to the scene. Default: 1. Minimum: 0.000001.
+---@field camera_rotation? Kinematic.TrackInput<number> Rotation of the view in radians. Default: 0.
+---@field visibility? Kinematic.TrackInput<boolean> Whether this entity and, for containers, its subtree are drawn. Default: true.
+---@field opacity? Kinematic.TrackInput<number> Transparency applied while drawing this entity, from `0` to `1`. Default: 1. Minimum: 0. Maximum: 1.
+---@field z_index? Kinematic.TrackInput<integer> Stacking order among sibling objects. Higher values are drawn in front. Default: 0.
+---@field follows_camera? Kinematic.TrackInput<boolean> Whether this entity and its subtree are affected by the canvas camera. Default: true.
 
 --- Independent 2D Skia viewport with its own camera.
 --- Creates an object in this scene; attach it to a group or canvas to activate it.
----@param options? Kinematic.Canvas2DOptions Initial properties, name, identifier, and resources.
+---@param options? Kinematic.Canvas2DOptions Track initializers, name, identifier, and resources.
 ---@return Kinematic.Canvas2D
 function k.canvas_2d(options) end
 
 --- 2D rectangle sampling the premultiplied output of a canvas.
 ---@class Kinematic.Projection2D: Kinematic.Spatial2D
 ---@field signal fun(self:Kinematic.Projection2D, callback:fun(object:Kinematic.Projection2D, frame:Kinematic.Frame)):Kinematic.Signal Runs a callback after scene evaluation at each frame; returns a signal that can be stopped.
----@field size Kinematic.Vec2Property Geometry dimensions in local coordinates. Default: [256, 256].
----@field round Kinematic.QuadProperty Corner radii in local coordinates, ordered top-left, top-right, bottom-right, bottom-left. Default: [0, 0, 0, 0].
----@field fill Kinematic.PaintProperty Paint used to fill the style. Default: [0.0, 0.0, 0.0, 0.0].
----@field stroke Kinematic.PaintProperty Paint used to outline the style. Default: [1.0, 1.0, 1.0, 1.0].
----@field stroke_width Kinematic.Property<number> Width used to outline the style. Default: 0. Minimum: 0.
----@field position Kinematic.Vec2Property Position of the entity. Default: [0, 0].
----@field origin Kinematic.Vec2Property Pivot relative to half the entity size. Values are not clamped. Default: [0, 0].
----@field scale Kinematic.Vec2Property Scale of the entity on each axis. Default: [1, 1].
----@field rotation Kinematic.Property<number> Rotation of the entity in radians. Default: 0.
----@field visibility Kinematic.Property<boolean> Whether this entity and, for containers, its subtree are drawn. Default: true.
----@field opacity Kinematic.Property<number> Transparency applied while drawing this entity, from `0` to `1`. Default: 1. Minimum: 0. Maximum: 1.
----@field z_index Kinematic.Property<integer> Stacking order among sibling objects. Higher values are drawn in front. Default: 0.
----@field follows_camera Kinematic.Property<boolean> Whether this entity and its subtree are affected by the canvas camera. Default: true.
----@field blur Kinematic.Property<number> Gaussian blur sigma in local canvas units. Default: 0. Minimum: 0.
----@field shadow_offset Kinematic.Vec2Property Shadow offset in local canvas units. Default: [0, 0].
----@field shadow_blur Kinematic.Property<number> Shadow blur sigma in local canvas units. Default: 0. Minimum: 0.
----@field shadow_color Kinematic.ColorProperty Shadow color. Default: [0, 0, 0, 0].
+---@field size Kinematic.Vec2Track Geometry dimensions in local coordinates. Default: [256, 256].
+---@field round Kinematic.QuadTrack Corner radii in local coordinates, ordered top-left, top-right, bottom-right, bottom-left. Default: [0, 0, 0, 0].
+---@field fill Kinematic.PaintTrack Paint used to fill the style. Default: [0.0, 0.0, 0.0, 0.0].
+---@field stroke Kinematic.PaintTrack Paint used to outline the style. Default: [1.0, 1.0, 1.0, 1.0].
+---@field stroke_width Kinematic.Track<number> Width used to outline the style. Default: 0. Minimum: 0.
+---@field position Kinematic.Vec2Track Position of the entity. Default: [0, 0].
+---@field origin Kinematic.Vec2Track Pivot relative to half the entity size. Values are not clamped. Default: [0, 0].
+---@field scale Kinematic.Vec2Track Scale of the entity on each axis. Default: [1, 1].
+---@field rotation Kinematic.Track<number> Rotation of the entity in radians. Default: 0.
+---@field visibility Kinematic.Track<boolean> Whether this entity and, for containers, its subtree are drawn. Default: true.
+---@field opacity Kinematic.Track<number> Transparency applied while drawing this entity, from `0` to `1`. Default: 1. Minimum: 0. Maximum: 1.
+---@field z_index Kinematic.Track<integer> Stacking order among sibling objects. Higher values are drawn in front. Default: 0.
+---@field follows_camera Kinematic.Track<boolean> Whether this entity and its subtree are affected by the canvas camera. Default: true.
+---@field blur Kinematic.Track<number> Gaussian blur sigma in local canvas units. Default: 0. Minimum: 0.
+---@field shadow_offset Kinematic.Vec2Track Shadow offset in local canvas units. Default: [0, 0].
+---@field shadow_blur Kinematic.Track<number> Shadow blur sigma in local canvas units. Default: 0. Minimum: 0.
+---@field shadow_color Kinematic.ColorTrack Shadow color. Default: [0, 0, 0, 0].
 local Projection2D = {}
 
---- Initial properties and resources for projection_2d.
+--- Initial track values and resources for projection_2d.
 ---@class Kinematic.Projection2DOptions: Kinematic.ResourceOptions
 ---@field id? string Stable identifier used to preserve object identity across reloads.
 ---@field name? string Display name in the scene tree.
----@field size? Kinematic.Vec2|{x?:number,y?:number} Geometry dimensions in local coordinates. Default: [256, 256].
----@field round? Kinematic.Quad|{a?:number,b?:number,c?:number,d?:number} Corner radii in local coordinates, ordered top-left, top-right, bottom-right, bottom-left. Default: [0, 0, 0, 0].
----@field fill? Kinematic.Paint|{r?:number,g?:number,b?:number,a?:number} Paint used to fill the style. Default: [0.0, 0.0, 0.0, 0.0].
----@field stroke? Kinematic.Paint|{r?:number,g?:number,b?:number,a?:number} Paint used to outline the style. Default: [1.0, 1.0, 1.0, 1.0].
----@field stroke_width? number Width used to outline the style. Default: 0. Minimum: 0.
----@field position? Kinematic.Vec2|{x?:number,y?:number} Position of the entity. Default: [0, 0].
----@field origin? Kinematic.Vec2|{x?:number,y?:number} Pivot relative to half the entity size. Values are not clamped. Default: [0, 0].
----@field scale? Kinematic.Vec2|{x?:number,y?:number} Scale of the entity on each axis. Default: [1, 1].
----@field rotation? number Rotation of the entity in radians. Default: 0.
----@field visibility? boolean Whether this entity and, for containers, its subtree are drawn. Default: true.
----@field opacity? number Transparency applied while drawing this entity, from `0` to `1`. Default: 1. Minimum: 0. Maximum: 1.
----@field z_index? integer Stacking order among sibling objects. Higher values are drawn in front. Default: 0.
----@field follows_camera? boolean Whether this entity and its subtree are affected by the canvas camera. Default: true.
----@field blur? number Gaussian blur sigma in local canvas units. Default: 0. Minimum: 0.
----@field shadow_offset? Kinematic.Vec2|{x?:number,y?:number} Shadow offset in local canvas units. Default: [0, 0].
----@field shadow_blur? number Shadow blur sigma in local canvas units. Default: 0. Minimum: 0.
----@field shadow_color? Kinematic.Color|{r?:number,g?:number,b?:number,a?:number} Shadow color. Default: [0, 0, 0, 0].
+---@field size? Kinematic.TrackInput<Kinematic.Vec2>|{x?:Kinematic.TrackInput<number>,y?:Kinematic.TrackInput<number>} Geometry dimensions in local coordinates. Default: [256, 256].
+---@field round? Kinematic.TrackInput<Kinematic.Quad>|{a?:Kinematic.TrackInput<number>,b?:Kinematic.TrackInput<number>,c?:Kinematic.TrackInput<number>,d?:Kinematic.TrackInput<number>} Corner radii in local coordinates, ordered top-left, top-right, bottom-right, bottom-left. Default: [0, 0, 0, 0].
+---@field fill? Kinematic.TrackInput<Kinematic.Paint>|{r?:Kinematic.TrackInput<number>,g?:Kinematic.TrackInput<number>,b?:Kinematic.TrackInput<number>,a?:Kinematic.TrackInput<number>} Paint used to fill the style. Default: [0.0, 0.0, 0.0, 0.0].
+---@field stroke? Kinematic.TrackInput<Kinematic.Paint>|{r?:Kinematic.TrackInput<number>,g?:Kinematic.TrackInput<number>,b?:Kinematic.TrackInput<number>,a?:Kinematic.TrackInput<number>} Paint used to outline the style. Default: [1.0, 1.0, 1.0, 1.0].
+---@field stroke_width? Kinematic.TrackInput<number> Width used to outline the style. Default: 0. Minimum: 0.
+---@field position? Kinematic.TrackInput<Kinematic.Vec2>|{x?:Kinematic.TrackInput<number>,y?:Kinematic.TrackInput<number>} Position of the entity. Default: [0, 0].
+---@field origin? Kinematic.TrackInput<Kinematic.Vec2>|{x?:Kinematic.TrackInput<number>,y?:Kinematic.TrackInput<number>} Pivot relative to half the entity size. Values are not clamped. Default: [0, 0].
+---@field scale? Kinematic.TrackInput<Kinematic.Vec2>|{x?:Kinematic.TrackInput<number>,y?:Kinematic.TrackInput<number>} Scale of the entity on each axis. Default: [1, 1].
+---@field rotation? Kinematic.TrackInput<number> Rotation of the entity in radians. Default: 0.
+---@field visibility? Kinematic.TrackInput<boolean> Whether this entity and, for containers, its subtree are drawn. Default: true.
+---@field opacity? Kinematic.TrackInput<number> Transparency applied while drawing this entity, from `0` to `1`. Default: 1. Minimum: 0. Maximum: 1.
+---@field z_index? Kinematic.TrackInput<integer> Stacking order among sibling objects. Higher values are drawn in front. Default: 0.
+---@field follows_camera? Kinematic.TrackInput<boolean> Whether this entity and its subtree are affected by the canvas camera. Default: true.
+---@field blur? Kinematic.TrackInput<number> Gaussian blur sigma in local canvas units. Default: 0. Minimum: 0.
+---@field shadow_offset? Kinematic.TrackInput<Kinematic.Vec2>|{x?:Kinematic.TrackInput<number>,y?:Kinematic.TrackInput<number>} Shadow offset in local canvas units. Default: [0, 0].
+---@field shadow_blur? Kinematic.TrackInput<number> Shadow blur sigma in local canvas units. Default: 0. Minimum: 0.
+---@field shadow_color? Kinematic.TrackInput<Kinematic.Color>|{r?:Kinematic.TrackInput<number>,g?:Kinematic.TrackInput<number>,b?:Kinematic.TrackInput<number>,a?:Kinematic.TrackInput<number>} Shadow color. Default: [0, 0, 0, 0].
 
 --- 2D rectangle sampling the premultiplied output of a canvas.
 --- Creates an object in this scene; attach it to a group or canvas to activate it.
----@param options? Kinematic.Projection2DOptions Initial properties, name, identifier, and resources.
+---@param options? Kinematic.Projection2DOptions Track initializers, name, identifier, and resources.
 ---@return Kinematic.Projection2D
 function k.projection_2d(options) end
 
 --- Sphere centered on its local origin.
 ---@class Kinematic.Sphere: Kinematic.Spatial3D
 ---@field signal fun(self:Kinematic.Sphere, callback:fun(object:Kinematic.Sphere, frame:Kinematic.Frame)):Kinematic.Signal Runs a callback after scene evaluation at each frame; returns a signal that can be stopped.
----@field radius Kinematic.Property<number> Radius in local coordinates. Default: 0.5. Minimum: 0.
----@field unlit Kinematic.Property<boolean> Draws the surface without lighting when true. Default: false.
----@field albedo Kinematic.ColorProperty Base surface color used by lighting. Default: [1, 1, 1, 1].
----@field metallic Kinematic.Property<number> Metallic fraction, from zero for a dielectric to one for a metal. Default: 0. Minimum: 0. Maximum: 1.
----@field roughness Kinematic.Property<number> Surface roughness, from 0.04 for a smooth surface to one for a rough surface. Default: 0.7. Minimum: 0.04. Maximum: 1.
----@field outline_color Kinematic.ColorProperty Color of the mesh outline. Default: [1, 1, 1, 1].
----@field outline_width Kinematic.Property<number> Width of the mesh outline in screen pixels. Default: 0. Minimum: 0.
----@field opacity Kinematic.Property<number> Surface opacity, from zero for transparent to one for opaque. Default: 1. Minimum: 0. Maximum: 1.
----@field position Kinematic.Vec3Property Position relative to the parent in local coordinates. Default: [0, 0, 0].
----@field origin Kinematic.Vec3Property Pivot relative to half the entity size. Values are not clamped. Default: [0, 0, 0].
----@field rotation Kinematic.QuaternionProperty Local orientation as a quaternion. Use k.axis_angle to construct a rotation. Default: [0.0, 0.0, 0.0, 1.0].
----@field scale Kinematic.Vec3Property Local scale multiplier on each axis. Default: [1, 1, 1].
----@field visibility Kinematic.Property<boolean> Whether this entity and, for containers, its subtree are drawn. Default: true.
+---@field radius Kinematic.Track<number> Radius in local coordinates. Default: 0.5. Minimum: 0.
+---@field unlit Kinematic.Track<boolean> Draws the surface without lighting when true. Default: false.
+---@field albedo Kinematic.ColorTrack Base surface color used by lighting. Default: [1, 1, 1, 1].
+---@field metallic Kinematic.Track<number> Metallic fraction, from zero for a dielectric to one for a metal. Default: 0. Minimum: 0. Maximum: 1.
+---@field roughness Kinematic.Track<number> Surface roughness, from 0.04 for a smooth surface to one for a rough surface. Default: 0.7. Minimum: 0.04. Maximum: 1.
+---@field outline_color Kinematic.ColorTrack Color of the mesh outline. Default: [1, 1, 1, 1].
+---@field outline_width Kinematic.Track<number> Width of the mesh outline in screen pixels. Default: 0. Minimum: 0.
+---@field opacity Kinematic.Track<number> Surface opacity, from zero for transparent to one for opaque. Default: 1. Minimum: 0. Maximum: 1.
+---@field position Kinematic.Vec3Track Position relative to the parent in local coordinates. Default: [0, 0, 0].
+---@field origin Kinematic.Vec3Track Pivot relative to half the entity size. Values are not clamped. Default: [0, 0, 0].
+---@field rotation Kinematic.QuaternionTrack Local orientation as a quaternion. Use k.axis_angle to construct a rotation. Default: [0.0, 0.0, 0.0, 1.0].
+---@field scale Kinematic.Vec3Track Local scale multiplier on each axis. Default: [1, 1, 1].
+---@field visibility Kinematic.Track<boolean> Whether this entity and, for containers, its subtree are drawn. Default: true.
 local Sphere = {}
 
---- Initial properties and resources for sphere.
+--- Initial track values and resources for sphere.
 ---@class Kinematic.SphereOptions: Kinematic.ResourceOptions
 ---@field id? string Stable identifier used to preserve object identity across reloads.
 ---@field name? string Display name in the scene tree.
----@field radius? number Radius in local coordinates. Default: 0.5. Minimum: 0.
----@field unlit? boolean Draws the surface without lighting when true. Default: false.
----@field albedo? Kinematic.Color|{r?:number,g?:number,b?:number,a?:number} Base surface color used by lighting. Default: [1, 1, 1, 1].
----@field metallic? number Metallic fraction, from zero for a dielectric to one for a metal. Default: 0. Minimum: 0. Maximum: 1.
----@field roughness? number Surface roughness, from 0.04 for a smooth surface to one for a rough surface. Default: 0.7. Minimum: 0.04. Maximum: 1.
----@field outline_color? Kinematic.Color|{r?:number,g?:number,b?:number,a?:number} Color of the mesh outline. Default: [1, 1, 1, 1].
----@field outline_width? number Width of the mesh outline in screen pixels. Default: 0. Minimum: 0.
----@field opacity? number Surface opacity, from zero for transparent to one for opaque. Default: 1. Minimum: 0. Maximum: 1.
----@field position? Kinematic.Vec3|{x?:number,y?:number,z?:number} Position relative to the parent in local coordinates. Default: [0, 0, 0].
----@field origin? Kinematic.Vec3|{x?:number,y?:number,z?:number} Pivot relative to half the entity size. Values are not clamped. Default: [0, 0, 0].
----@field rotation? Kinematic.Quaternion Local orientation as a quaternion. Use k.axis_angle to construct a rotation. Default: [0.0, 0.0, 0.0, 1.0].
----@field scale? Kinematic.Vec3|{x?:number,y?:number,z?:number} Local scale multiplier on each axis. Default: [1, 1, 1].
----@field visibility? boolean Whether this entity and, for containers, its subtree are drawn. Default: true.
+---@field radius? Kinematic.TrackInput<number> Radius in local coordinates. Default: 0.5. Minimum: 0.
+---@field unlit? Kinematic.TrackInput<boolean> Draws the surface without lighting when true. Default: false.
+---@field albedo? Kinematic.TrackInput<Kinematic.Color>|{r?:Kinematic.TrackInput<number>,g?:Kinematic.TrackInput<number>,b?:Kinematic.TrackInput<number>,a?:Kinematic.TrackInput<number>} Base surface color used by lighting. Default: [1, 1, 1, 1].
+---@field metallic? Kinematic.TrackInput<number> Metallic fraction, from zero for a dielectric to one for a metal. Default: 0. Minimum: 0. Maximum: 1.
+---@field roughness? Kinematic.TrackInput<number> Surface roughness, from 0.04 for a smooth surface to one for a rough surface. Default: 0.7. Minimum: 0.04. Maximum: 1.
+---@field outline_color? Kinematic.TrackInput<Kinematic.Color>|{r?:Kinematic.TrackInput<number>,g?:Kinematic.TrackInput<number>,b?:Kinematic.TrackInput<number>,a?:Kinematic.TrackInput<number>} Color of the mesh outline. Default: [1, 1, 1, 1].
+---@field outline_width? Kinematic.TrackInput<number> Width of the mesh outline in screen pixels. Default: 0. Minimum: 0.
+---@field opacity? Kinematic.TrackInput<number> Surface opacity, from zero for transparent to one for opaque. Default: 1. Minimum: 0. Maximum: 1.
+---@field position? Kinematic.TrackInput<Kinematic.Vec3>|{x?:Kinematic.TrackInput<number>,y?:Kinematic.TrackInput<number>,z?:Kinematic.TrackInput<number>} Position relative to the parent in local coordinates. Default: [0, 0, 0].
+---@field origin? Kinematic.TrackInput<Kinematic.Vec3>|{x?:Kinematic.TrackInput<number>,y?:Kinematic.TrackInput<number>,z?:Kinematic.TrackInput<number>} Pivot relative to half the entity size. Values are not clamped. Default: [0, 0, 0].
+---@field rotation? Kinematic.TrackInput<Kinematic.Quaternion> Local orientation as a quaternion. Use k.axis_angle to construct a rotation. Default: [0.0, 0.0, 0.0, 1.0].
+---@field scale? Kinematic.TrackInput<Kinematic.Vec3>|{x?:Kinematic.TrackInput<number>,y?:Kinematic.TrackInput<number>,z?:Kinematic.TrackInput<number>} Local scale multiplier on each axis. Default: [1, 1, 1].
+---@field visibility? Kinematic.TrackInput<boolean> Whether this entity and, for containers, its subtree are drawn. Default: true.
 
 --- Sphere centered on its local origin.
 --- Creates an object in this scene; attach it to a group or canvas to activate it.
----@param options? Kinematic.SphereOptions Initial properties, name, identifier, and resources.
+---@param options? Kinematic.SphereOptions Track initializers, name, identifier, and resources.
 ---@return Kinematic.Sphere
 function k.sphere(options) end
 
 --- Torus centered on its local origin with its ring around the Y axis.
 ---@class Kinematic.Torus: Kinematic.Spatial3D
 ---@field signal fun(self:Kinematic.Torus, callback:fun(object:Kinematic.Torus, frame:Kinematic.Frame)):Kinematic.Signal Runs a callback after scene evaluation at each frame; returns a signal that can be stopped.
----@field major_radius Kinematic.Property<number> Distance from the torus center to the center of its tube in local units. Default: 0.375. Minimum: 0.
----@field minor_radius Kinematic.Property<number> Radius of the torus tube in local units. Default: 0.125. Minimum: 0.
----@field major_segments Kinematic.Property<integer> Number of subdivisions around the torus ring, between 3 and 256. Default: 32. Minimum: 3. Maximum: 256.
----@field minor_segments Kinematic.Property<integer> Number of subdivisions around the torus tube, between 3 and 256. Default: 16. Minimum: 3. Maximum: 256.
----@field unlit Kinematic.Property<boolean> Draws the surface without lighting when true. Default: false.
----@field albedo Kinematic.ColorProperty Base surface color used by lighting. Default: [1, 1, 1, 1].
----@field metallic Kinematic.Property<number> Metallic fraction, from zero for a dielectric to one for a metal. Default: 0. Minimum: 0. Maximum: 1.
----@field roughness Kinematic.Property<number> Surface roughness, from 0.04 for a smooth surface to one for a rough surface. Default: 0.7. Minimum: 0.04. Maximum: 1.
----@field outline_color Kinematic.ColorProperty Color of the mesh outline. Default: [1, 1, 1, 1].
----@field outline_width Kinematic.Property<number> Width of the mesh outline in screen pixels. Default: 0. Minimum: 0.
----@field opacity Kinematic.Property<number> Surface opacity, from zero for transparent to one for opaque. Default: 1. Minimum: 0. Maximum: 1.
----@field position Kinematic.Vec3Property Position relative to the parent in local coordinates. Default: [0, 0, 0].
----@field origin Kinematic.Vec3Property Pivot relative to half the entity size. Values are not clamped. Default: [0, 0, 0].
----@field rotation Kinematic.QuaternionProperty Local orientation as a quaternion. Use k.axis_angle to construct a rotation. Default: [0.0, 0.0, 0.0, 1.0].
----@field scale Kinematic.Vec3Property Local scale multiplier on each axis. Default: [1, 1, 1].
----@field visibility Kinematic.Property<boolean> Whether this entity and, for containers, its subtree are drawn. Default: true.
+---@field major_radius Kinematic.Track<number> Distance from the torus center to the center of its tube in local units. Default: 0.375. Minimum: 0.
+---@field minor_radius Kinematic.Track<number> Radius of the torus tube in local units. Default: 0.125. Minimum: 0.
+---@field major_segments Kinematic.Track<integer> Number of subdivisions around the torus ring, between 3 and 256. Default: 32. Minimum: 3. Maximum: 256.
+---@field minor_segments Kinematic.Track<integer> Number of subdivisions around the torus tube, between 3 and 256. Default: 16. Minimum: 3. Maximum: 256.
+---@field unlit Kinematic.Track<boolean> Draws the surface without lighting when true. Default: false.
+---@field albedo Kinematic.ColorTrack Base surface color used by lighting. Default: [1, 1, 1, 1].
+---@field metallic Kinematic.Track<number> Metallic fraction, from zero for a dielectric to one for a metal. Default: 0. Minimum: 0. Maximum: 1.
+---@field roughness Kinematic.Track<number> Surface roughness, from 0.04 for a smooth surface to one for a rough surface. Default: 0.7. Minimum: 0.04. Maximum: 1.
+---@field outline_color Kinematic.ColorTrack Color of the mesh outline. Default: [1, 1, 1, 1].
+---@field outline_width Kinematic.Track<number> Width of the mesh outline in screen pixels. Default: 0. Minimum: 0.
+---@field opacity Kinematic.Track<number> Surface opacity, from zero for transparent to one for opaque. Default: 1. Minimum: 0. Maximum: 1.
+---@field position Kinematic.Vec3Track Position relative to the parent in local coordinates. Default: [0, 0, 0].
+---@field origin Kinematic.Vec3Track Pivot relative to half the entity size. Values are not clamped. Default: [0, 0, 0].
+---@field rotation Kinematic.QuaternionTrack Local orientation as a quaternion. Use k.axis_angle to construct a rotation. Default: [0.0, 0.0, 0.0, 1.0].
+---@field scale Kinematic.Vec3Track Local scale multiplier on each axis. Default: [1, 1, 1].
+---@field visibility Kinematic.Track<boolean> Whether this entity and, for containers, its subtree are drawn. Default: true.
 local Torus = {}
 
---- Initial properties and resources for torus.
+--- Initial track values and resources for torus.
 ---@class Kinematic.TorusOptions: Kinematic.ResourceOptions
 ---@field id? string Stable identifier used to preserve object identity across reloads.
 ---@field name? string Display name in the scene tree.
----@field major_radius? number Distance from the torus center to the center of its tube in local units. Default: 0.375. Minimum: 0.
----@field minor_radius? number Radius of the torus tube in local units. Default: 0.125. Minimum: 0.
----@field major_segments? integer Number of subdivisions around the torus ring, between 3 and 256. Default: 32. Minimum: 3. Maximum: 256.
----@field minor_segments? integer Number of subdivisions around the torus tube, between 3 and 256. Default: 16. Minimum: 3. Maximum: 256.
----@field unlit? boolean Draws the surface without lighting when true. Default: false.
----@field albedo? Kinematic.Color|{r?:number,g?:number,b?:number,a?:number} Base surface color used by lighting. Default: [1, 1, 1, 1].
----@field metallic? number Metallic fraction, from zero for a dielectric to one for a metal. Default: 0. Minimum: 0. Maximum: 1.
----@field roughness? number Surface roughness, from 0.04 for a smooth surface to one for a rough surface. Default: 0.7. Minimum: 0.04. Maximum: 1.
----@field outline_color? Kinematic.Color|{r?:number,g?:number,b?:number,a?:number} Color of the mesh outline. Default: [1, 1, 1, 1].
----@field outline_width? number Width of the mesh outline in screen pixels. Default: 0. Minimum: 0.
----@field opacity? number Surface opacity, from zero for transparent to one for opaque. Default: 1. Minimum: 0. Maximum: 1.
----@field position? Kinematic.Vec3|{x?:number,y?:number,z?:number} Position relative to the parent in local coordinates. Default: [0, 0, 0].
----@field origin? Kinematic.Vec3|{x?:number,y?:number,z?:number} Pivot relative to half the entity size. Values are not clamped. Default: [0, 0, 0].
----@field rotation? Kinematic.Quaternion Local orientation as a quaternion. Use k.axis_angle to construct a rotation. Default: [0.0, 0.0, 0.0, 1.0].
----@field scale? Kinematic.Vec3|{x?:number,y?:number,z?:number} Local scale multiplier on each axis. Default: [1, 1, 1].
----@field visibility? boolean Whether this entity and, for containers, its subtree are drawn. Default: true.
+---@field major_radius? Kinematic.TrackInput<number> Distance from the torus center to the center of its tube in local units. Default: 0.375. Minimum: 0.
+---@field minor_radius? Kinematic.TrackInput<number> Radius of the torus tube in local units. Default: 0.125. Minimum: 0.
+---@field major_segments? Kinematic.TrackInput<integer> Number of subdivisions around the torus ring, between 3 and 256. Default: 32. Minimum: 3. Maximum: 256.
+---@field minor_segments? Kinematic.TrackInput<integer> Number of subdivisions around the torus tube, between 3 and 256. Default: 16. Minimum: 3. Maximum: 256.
+---@field unlit? Kinematic.TrackInput<boolean> Draws the surface without lighting when true. Default: false.
+---@field albedo? Kinematic.TrackInput<Kinematic.Color>|{r?:Kinematic.TrackInput<number>,g?:Kinematic.TrackInput<number>,b?:Kinematic.TrackInput<number>,a?:Kinematic.TrackInput<number>} Base surface color used by lighting. Default: [1, 1, 1, 1].
+---@field metallic? Kinematic.TrackInput<number> Metallic fraction, from zero for a dielectric to one for a metal. Default: 0. Minimum: 0. Maximum: 1.
+---@field roughness? Kinematic.TrackInput<number> Surface roughness, from 0.04 for a smooth surface to one for a rough surface. Default: 0.7. Minimum: 0.04. Maximum: 1.
+---@field outline_color? Kinematic.TrackInput<Kinematic.Color>|{r?:Kinematic.TrackInput<number>,g?:Kinematic.TrackInput<number>,b?:Kinematic.TrackInput<number>,a?:Kinematic.TrackInput<number>} Color of the mesh outline. Default: [1, 1, 1, 1].
+---@field outline_width? Kinematic.TrackInput<number> Width of the mesh outline in screen pixels. Default: 0. Minimum: 0.
+---@field opacity? Kinematic.TrackInput<number> Surface opacity, from zero for transparent to one for opaque. Default: 1. Minimum: 0. Maximum: 1.
+---@field position? Kinematic.TrackInput<Kinematic.Vec3>|{x?:Kinematic.TrackInput<number>,y?:Kinematic.TrackInput<number>,z?:Kinematic.TrackInput<number>} Position relative to the parent in local coordinates. Default: [0, 0, 0].
+---@field origin? Kinematic.TrackInput<Kinematic.Vec3>|{x?:Kinematic.TrackInput<number>,y?:Kinematic.TrackInput<number>,z?:Kinematic.TrackInput<number>} Pivot relative to half the entity size. Values are not clamped. Default: [0, 0, 0].
+---@field rotation? Kinematic.TrackInput<Kinematic.Quaternion> Local orientation as a quaternion. Use k.axis_angle to construct a rotation. Default: [0.0, 0.0, 0.0, 1.0].
+---@field scale? Kinematic.TrackInput<Kinematic.Vec3>|{x?:Kinematic.TrackInput<number>,y?:Kinematic.TrackInput<number>,z?:Kinematic.TrackInput<number>} Local scale multiplier on each axis. Default: [1, 1, 1].
+---@field visibility? Kinematic.TrackInput<boolean> Whether this entity and, for containers, its subtree are drawn. Default: true.
 
 --- Torus centered on its local origin with its ring around the Y axis.
 --- Creates an object in this scene; attach it to a group or canvas to activate it.
----@param options? Kinematic.TorusOptions Initial properties, name, identifier, and resources.
+---@param options? Kinematic.TorusOptions Track initializers, name, identifier, and resources.
 ---@return Kinematic.Torus
 function k.torus(options) end
 
 --- Regular-base prism centered on its local origin.
 ---@class Kinematic.Prism: Kinematic.Spatial3D
 ---@field signal fun(self:Kinematic.Prism, callback:fun(object:Kinematic.Prism, frame:Kinematic.Frame)):Kinematic.Signal Runs a callback after scene evaluation at each frame; returns a signal that can be stopped.
----@field size Kinematic.Vec3Property Geometry dimensions in local coordinates. Default: [1, 1, 1].
----@field sides Kinematic.Property<integer> Number of sides of the regular polygon, between 3 and 256. Default: 4. Minimum: 3. Maximum: 256.
----@field top_cap Kinematic.Property<boolean> Closes the top of the prism when true. Default: true.
----@field bottom_cap Kinematic.Property<boolean> Closes the bottom of the prism when true. Default: true.
----@field unlit Kinematic.Property<boolean> Draws the surface without lighting when true. Default: false.
----@field albedo Kinematic.ColorProperty Base surface color used by lighting. Default: [1, 1, 1, 1].
----@field metallic Kinematic.Property<number> Metallic fraction, from zero for a dielectric to one for a metal. Default: 0. Minimum: 0. Maximum: 1.
----@field roughness Kinematic.Property<number> Surface roughness, from 0.04 for a smooth surface to one for a rough surface. Default: 0.7. Minimum: 0.04. Maximum: 1.
----@field outline_color Kinematic.ColorProperty Color of the mesh outline. Default: [1, 1, 1, 1].
----@field outline_width Kinematic.Property<number> Width of the mesh outline in screen pixels. Default: 0. Minimum: 0.
----@field opacity Kinematic.Property<number> Surface opacity, from zero for transparent to one for opaque. Default: 1. Minimum: 0. Maximum: 1.
----@field position Kinematic.Vec3Property Position relative to the parent in local coordinates. Default: [0, 0, 0].
----@field origin Kinematic.Vec3Property Pivot relative to half the entity size. Values are not clamped. Default: [0, 0, 0].
----@field rotation Kinematic.QuaternionProperty Local orientation as a quaternion. Use k.axis_angle to construct a rotation. Default: [0.0, 0.0, 0.0, 1.0].
----@field scale Kinematic.Vec3Property Local scale multiplier on each axis. Default: [1, 1, 1].
----@field visibility Kinematic.Property<boolean> Whether this entity and, for containers, its subtree are drawn. Default: true.
+---@field size Kinematic.Vec3Track Geometry dimensions in local coordinates. Default: [1, 1, 1].
+---@field sides Kinematic.Track<integer> Number of sides of the regular polygon, between 3 and 256. Default: 4. Minimum: 3. Maximum: 256.
+---@field top_cap Kinematic.Track<boolean> Closes the top of the prism when true. Default: true.
+---@field bottom_cap Kinematic.Track<boolean> Closes the bottom of the prism when true. Default: true.
+---@field unlit Kinematic.Track<boolean> Draws the surface without lighting when true. Default: false.
+---@field albedo Kinematic.ColorTrack Base surface color used by lighting. Default: [1, 1, 1, 1].
+---@field metallic Kinematic.Track<number> Metallic fraction, from zero for a dielectric to one for a metal. Default: 0. Minimum: 0. Maximum: 1.
+---@field roughness Kinematic.Track<number> Surface roughness, from 0.04 for a smooth surface to one for a rough surface. Default: 0.7. Minimum: 0.04. Maximum: 1.
+---@field outline_color Kinematic.ColorTrack Color of the mesh outline. Default: [1, 1, 1, 1].
+---@field outline_width Kinematic.Track<number> Width of the mesh outline in screen pixels. Default: 0. Minimum: 0.
+---@field opacity Kinematic.Track<number> Surface opacity, from zero for transparent to one for opaque. Default: 1. Minimum: 0. Maximum: 1.
+---@field position Kinematic.Vec3Track Position relative to the parent in local coordinates. Default: [0, 0, 0].
+---@field origin Kinematic.Vec3Track Pivot relative to half the entity size. Values are not clamped. Default: [0, 0, 0].
+---@field rotation Kinematic.QuaternionTrack Local orientation as a quaternion. Use k.axis_angle to construct a rotation. Default: [0.0, 0.0, 0.0, 1.0].
+---@field scale Kinematic.Vec3Track Local scale multiplier on each axis. Default: [1, 1, 1].
+---@field visibility Kinematic.Track<boolean> Whether this entity and, for containers, its subtree are drawn. Default: true.
 local Prism = {}
 
---- Initial properties and resources for prism.
+--- Initial track values and resources for prism.
 ---@class Kinematic.PrismOptions: Kinematic.ResourceOptions
 ---@field id? string Stable identifier used to preserve object identity across reloads.
 ---@field name? string Display name in the scene tree.
----@field size? Kinematic.Vec3|{x?:number,y?:number,z?:number} Geometry dimensions in local coordinates. Default: [1, 1, 1].
----@field sides? integer Number of sides of the regular polygon, between 3 and 256. Default: 4. Minimum: 3. Maximum: 256.
----@field top_cap? boolean Closes the top of the prism when true. Default: true.
----@field bottom_cap? boolean Closes the bottom of the prism when true. Default: true.
----@field unlit? boolean Draws the surface without lighting when true. Default: false.
----@field albedo? Kinematic.Color|{r?:number,g?:number,b?:number,a?:number} Base surface color used by lighting. Default: [1, 1, 1, 1].
----@field metallic? number Metallic fraction, from zero for a dielectric to one for a metal. Default: 0. Minimum: 0. Maximum: 1.
----@field roughness? number Surface roughness, from 0.04 for a smooth surface to one for a rough surface. Default: 0.7. Minimum: 0.04. Maximum: 1.
----@field outline_color? Kinematic.Color|{r?:number,g?:number,b?:number,a?:number} Color of the mesh outline. Default: [1, 1, 1, 1].
----@field outline_width? number Width of the mesh outline in screen pixels. Default: 0. Minimum: 0.
----@field opacity? number Surface opacity, from zero for transparent to one for opaque. Default: 1. Minimum: 0. Maximum: 1.
----@field position? Kinematic.Vec3|{x?:number,y?:number,z?:number} Position relative to the parent in local coordinates. Default: [0, 0, 0].
----@field origin? Kinematic.Vec3|{x?:number,y?:number,z?:number} Pivot relative to half the entity size. Values are not clamped. Default: [0, 0, 0].
----@field rotation? Kinematic.Quaternion Local orientation as a quaternion. Use k.axis_angle to construct a rotation. Default: [0.0, 0.0, 0.0, 1.0].
----@field scale? Kinematic.Vec3|{x?:number,y?:number,z?:number} Local scale multiplier on each axis. Default: [1, 1, 1].
----@field visibility? boolean Whether this entity and, for containers, its subtree are drawn. Default: true.
+---@field size? Kinematic.TrackInput<Kinematic.Vec3>|{x?:Kinematic.TrackInput<number>,y?:Kinematic.TrackInput<number>,z?:Kinematic.TrackInput<number>} Geometry dimensions in local coordinates. Default: [1, 1, 1].
+---@field sides? Kinematic.TrackInput<integer> Number of sides of the regular polygon, between 3 and 256. Default: 4. Minimum: 3. Maximum: 256.
+---@field top_cap? Kinematic.TrackInput<boolean> Closes the top of the prism when true. Default: true.
+---@field bottom_cap? Kinematic.TrackInput<boolean> Closes the bottom of the prism when true. Default: true.
+---@field unlit? Kinematic.TrackInput<boolean> Draws the surface without lighting when true. Default: false.
+---@field albedo? Kinematic.TrackInput<Kinematic.Color>|{r?:Kinematic.TrackInput<number>,g?:Kinematic.TrackInput<number>,b?:Kinematic.TrackInput<number>,a?:Kinematic.TrackInput<number>} Base surface color used by lighting. Default: [1, 1, 1, 1].
+---@field metallic? Kinematic.TrackInput<number> Metallic fraction, from zero for a dielectric to one for a metal. Default: 0. Minimum: 0. Maximum: 1.
+---@field roughness? Kinematic.TrackInput<number> Surface roughness, from 0.04 for a smooth surface to one for a rough surface. Default: 0.7. Minimum: 0.04. Maximum: 1.
+---@field outline_color? Kinematic.TrackInput<Kinematic.Color>|{r?:Kinematic.TrackInput<number>,g?:Kinematic.TrackInput<number>,b?:Kinematic.TrackInput<number>,a?:Kinematic.TrackInput<number>} Color of the mesh outline. Default: [1, 1, 1, 1].
+---@field outline_width? Kinematic.TrackInput<number> Width of the mesh outline in screen pixels. Default: 0. Minimum: 0.
+---@field opacity? Kinematic.TrackInput<number> Surface opacity, from zero for transparent to one for opaque. Default: 1. Minimum: 0. Maximum: 1.
+---@field position? Kinematic.TrackInput<Kinematic.Vec3>|{x?:Kinematic.TrackInput<number>,y?:Kinematic.TrackInput<number>,z?:Kinematic.TrackInput<number>} Position relative to the parent in local coordinates. Default: [0, 0, 0].
+---@field origin? Kinematic.TrackInput<Kinematic.Vec3>|{x?:Kinematic.TrackInput<number>,y?:Kinematic.TrackInput<number>,z?:Kinematic.TrackInput<number>} Pivot relative to half the entity size. Values are not clamped. Default: [0, 0, 0].
+---@field rotation? Kinematic.TrackInput<Kinematic.Quaternion> Local orientation as a quaternion. Use k.axis_angle to construct a rotation. Default: [0.0, 0.0, 0.0, 1.0].
+---@field scale? Kinematic.TrackInput<Kinematic.Vec3>|{x?:Kinematic.TrackInput<number>,y?:Kinematic.TrackInput<number>,z?:Kinematic.TrackInput<number>} Local scale multiplier on each axis. Default: [1, 1, 1].
+---@field visibility? Kinematic.TrackInput<boolean> Whether this entity and, for containers, its subtree are drawn. Default: true.
 
 --- Regular-base prism centered on its local origin.
 --- Creates an object in this scene; attach it to a group or canvas to activate it.
----@param options? Kinematic.PrismOptions Initial properties, name, identifier, and resources.
+---@param options? Kinematic.PrismOptions Track initializers, name, identifier, and resources.
 ---@return Kinematic.Prism
 function k.prism(options) end
 
 --- Regular-base pyramid centered on its local origin with its apex facing positive Y.
 ---@class Kinematic.Pyramid: Kinematic.Spatial3D
 ---@field signal fun(self:Kinematic.Pyramid, callback:fun(object:Kinematic.Pyramid, frame:Kinematic.Frame)):Kinematic.Signal Runs a callback after scene evaluation at each frame; returns a signal that can be stopped.
----@field size Kinematic.Vec3Property Geometry dimensions in local coordinates. Default: [1, 1, 1].
----@field sides Kinematic.Property<integer> Number of sides of the regular polygon, between 3 and 256. Default: 4. Minimum: 3. Maximum: 256.
----@field cap Kinematic.Property<boolean> Closes the base of the pyramid when true. Default: true.
----@field unlit Kinematic.Property<boolean> Draws the surface without lighting when true. Default: false.
----@field albedo Kinematic.ColorProperty Base surface color used by lighting. Default: [1, 1, 1, 1].
----@field metallic Kinematic.Property<number> Metallic fraction, from zero for a dielectric to one for a metal. Default: 0. Minimum: 0. Maximum: 1.
----@field roughness Kinematic.Property<number> Surface roughness, from 0.04 for a smooth surface to one for a rough surface. Default: 0.7. Minimum: 0.04. Maximum: 1.
----@field outline_color Kinematic.ColorProperty Color of the mesh outline. Default: [1, 1, 1, 1].
----@field outline_width Kinematic.Property<number> Width of the mesh outline in screen pixels. Default: 0. Minimum: 0.
----@field opacity Kinematic.Property<number> Surface opacity, from zero for transparent to one for opaque. Default: 1. Minimum: 0. Maximum: 1.
----@field position Kinematic.Vec3Property Position relative to the parent in local coordinates. Default: [0, 0, 0].
----@field origin Kinematic.Vec3Property Pivot relative to half the entity size. Values are not clamped. Default: [0, 0, 0].
----@field rotation Kinematic.QuaternionProperty Local orientation as a quaternion. Use k.axis_angle to construct a rotation. Default: [0.0, 0.0, 0.0, 1.0].
----@field scale Kinematic.Vec3Property Local scale multiplier on each axis. Default: [1, 1, 1].
----@field visibility Kinematic.Property<boolean> Whether this entity and, for containers, its subtree are drawn. Default: true.
+---@field size Kinematic.Vec3Track Geometry dimensions in local coordinates. Default: [1, 1, 1].
+---@field sides Kinematic.Track<integer> Number of sides of the regular polygon, between 3 and 256. Default: 4. Minimum: 3. Maximum: 256.
+---@field cap Kinematic.Track<boolean> Closes the base of the pyramid when true. Default: true.
+---@field unlit Kinematic.Track<boolean> Draws the surface without lighting when true. Default: false.
+---@field albedo Kinematic.ColorTrack Base surface color used by lighting. Default: [1, 1, 1, 1].
+---@field metallic Kinematic.Track<number> Metallic fraction, from zero for a dielectric to one for a metal. Default: 0. Minimum: 0. Maximum: 1.
+---@field roughness Kinematic.Track<number> Surface roughness, from 0.04 for a smooth surface to one for a rough surface. Default: 0.7. Minimum: 0.04. Maximum: 1.
+---@field outline_color Kinematic.ColorTrack Color of the mesh outline. Default: [1, 1, 1, 1].
+---@field outline_width Kinematic.Track<number> Width of the mesh outline in screen pixels. Default: 0. Minimum: 0.
+---@field opacity Kinematic.Track<number> Surface opacity, from zero for transparent to one for opaque. Default: 1. Minimum: 0. Maximum: 1.
+---@field position Kinematic.Vec3Track Position relative to the parent in local coordinates. Default: [0, 0, 0].
+---@field origin Kinematic.Vec3Track Pivot relative to half the entity size. Values are not clamped. Default: [0, 0, 0].
+---@field rotation Kinematic.QuaternionTrack Local orientation as a quaternion. Use k.axis_angle to construct a rotation. Default: [0.0, 0.0, 0.0, 1.0].
+---@field scale Kinematic.Vec3Track Local scale multiplier on each axis. Default: [1, 1, 1].
+---@field visibility Kinematic.Track<boolean> Whether this entity and, for containers, its subtree are drawn. Default: true.
 local Pyramid = {}
 
---- Initial properties and resources for pyramid.
+--- Initial track values and resources for pyramid.
 ---@class Kinematic.PyramidOptions: Kinematic.ResourceOptions
 ---@field id? string Stable identifier used to preserve object identity across reloads.
 ---@field name? string Display name in the scene tree.
----@field size? Kinematic.Vec3|{x?:number,y?:number,z?:number} Geometry dimensions in local coordinates. Default: [1, 1, 1].
----@field sides? integer Number of sides of the regular polygon, between 3 and 256. Default: 4. Minimum: 3. Maximum: 256.
----@field cap? boolean Closes the base of the pyramid when true. Default: true.
----@field unlit? boolean Draws the surface without lighting when true. Default: false.
----@field albedo? Kinematic.Color|{r?:number,g?:number,b?:number,a?:number} Base surface color used by lighting. Default: [1, 1, 1, 1].
----@field metallic? number Metallic fraction, from zero for a dielectric to one for a metal. Default: 0. Minimum: 0. Maximum: 1.
----@field roughness? number Surface roughness, from 0.04 for a smooth surface to one for a rough surface. Default: 0.7. Minimum: 0.04. Maximum: 1.
----@field outline_color? Kinematic.Color|{r?:number,g?:number,b?:number,a?:number} Color of the mesh outline. Default: [1, 1, 1, 1].
----@field outline_width? number Width of the mesh outline in screen pixels. Default: 0. Minimum: 0.
----@field opacity? number Surface opacity, from zero for transparent to one for opaque. Default: 1. Minimum: 0. Maximum: 1.
----@field position? Kinematic.Vec3|{x?:number,y?:number,z?:number} Position relative to the parent in local coordinates. Default: [0, 0, 0].
----@field origin? Kinematic.Vec3|{x?:number,y?:number,z?:number} Pivot relative to half the entity size. Values are not clamped. Default: [0, 0, 0].
----@field rotation? Kinematic.Quaternion Local orientation as a quaternion. Use k.axis_angle to construct a rotation. Default: [0.0, 0.0, 0.0, 1.0].
----@field scale? Kinematic.Vec3|{x?:number,y?:number,z?:number} Local scale multiplier on each axis. Default: [1, 1, 1].
----@field visibility? boolean Whether this entity and, for containers, its subtree are drawn. Default: true.
+---@field size? Kinematic.TrackInput<Kinematic.Vec3>|{x?:Kinematic.TrackInput<number>,y?:Kinematic.TrackInput<number>,z?:Kinematic.TrackInput<number>} Geometry dimensions in local coordinates. Default: [1, 1, 1].
+---@field sides? Kinematic.TrackInput<integer> Number of sides of the regular polygon, between 3 and 256. Default: 4. Minimum: 3. Maximum: 256.
+---@field cap? Kinematic.TrackInput<boolean> Closes the base of the pyramid when true. Default: true.
+---@field unlit? Kinematic.TrackInput<boolean> Draws the surface without lighting when true. Default: false.
+---@field albedo? Kinematic.TrackInput<Kinematic.Color>|{r?:Kinematic.TrackInput<number>,g?:Kinematic.TrackInput<number>,b?:Kinematic.TrackInput<number>,a?:Kinematic.TrackInput<number>} Base surface color used by lighting. Default: [1, 1, 1, 1].
+---@field metallic? Kinematic.TrackInput<number> Metallic fraction, from zero for a dielectric to one for a metal. Default: 0. Minimum: 0. Maximum: 1.
+---@field roughness? Kinematic.TrackInput<number> Surface roughness, from 0.04 for a smooth surface to one for a rough surface. Default: 0.7. Minimum: 0.04. Maximum: 1.
+---@field outline_color? Kinematic.TrackInput<Kinematic.Color>|{r?:Kinematic.TrackInput<number>,g?:Kinematic.TrackInput<number>,b?:Kinematic.TrackInput<number>,a?:Kinematic.TrackInput<number>} Color of the mesh outline. Default: [1, 1, 1, 1].
+---@field outline_width? Kinematic.TrackInput<number> Width of the mesh outline in screen pixels. Default: 0. Minimum: 0.
+---@field opacity? Kinematic.TrackInput<number> Surface opacity, from zero for transparent to one for opaque. Default: 1. Minimum: 0. Maximum: 1.
+---@field position? Kinematic.TrackInput<Kinematic.Vec3>|{x?:Kinematic.TrackInput<number>,y?:Kinematic.TrackInput<number>,z?:Kinematic.TrackInput<number>} Position relative to the parent in local coordinates. Default: [0, 0, 0].
+---@field origin? Kinematic.TrackInput<Kinematic.Vec3>|{x?:Kinematic.TrackInput<number>,y?:Kinematic.TrackInput<number>,z?:Kinematic.TrackInput<number>} Pivot relative to half the entity size. Values are not clamped. Default: [0, 0, 0].
+---@field rotation? Kinematic.TrackInput<Kinematic.Quaternion> Local orientation as a quaternion. Use k.axis_angle to construct a rotation. Default: [0.0, 0.0, 0.0, 1.0].
+---@field scale? Kinematic.TrackInput<Kinematic.Vec3>|{x?:Kinematic.TrackInput<number>,y?:Kinematic.TrackInput<number>,z?:Kinematic.TrackInput<number>} Local scale multiplier on each axis. Default: [1, 1, 1].
+---@field visibility? Kinematic.TrackInput<boolean> Whether this entity and, for containers, its subtree are drawn. Default: true.
 
 --- Regular-base pyramid centered on its local origin with its apex facing positive Y.
 --- Creates an object in this scene; attach it to a group or canvas to activate it.
----@param options? Kinematic.PyramidOptions Initial properties, name, identifier, and resources.
+---@param options? Kinematic.PyramidOptions Track initializers, name, identifier, and resources.
 ---@return Kinematic.Pyramid
 function k.pyramid(options) end
 
 --- Plane in local XY with its front facing positive Z.
 ---@class Kinematic.Plane: Kinematic.Spatial3D
 ---@field signal fun(self:Kinematic.Plane, callback:fun(object:Kinematic.Plane, frame:Kinematic.Frame)):Kinematic.Signal Runs a callback after scene evaluation at each frame; returns a signal that can be stopped.
----@field size Kinematic.Vec2Property Geometry dimensions in local coordinates. Default: [1, 1].
----@field unlit Kinematic.Property<boolean> Draws the surface without lighting when true. Default: false.
----@field albedo Kinematic.ColorProperty Base surface color used by lighting. Default: [1, 1, 1, 1].
----@field metallic Kinematic.Property<number> Metallic fraction, from zero for a dielectric to one for a metal. Default: 0. Minimum: 0. Maximum: 1.
----@field roughness Kinematic.Property<number> Surface roughness, from 0.04 for a smooth surface to one for a rough surface. Default: 0.7. Minimum: 0.04. Maximum: 1.
----@field outline_color Kinematic.ColorProperty Color of the mesh outline. Default: [1, 1, 1, 1].
----@field outline_width Kinematic.Property<number> Width of the mesh outline in screen pixels. Default: 0. Minimum: 0.
----@field opacity Kinematic.Property<number> Surface opacity, from zero for transparent to one for opaque. Default: 1. Minimum: 0. Maximum: 1.
----@field position Kinematic.Vec3Property Position relative to the parent in local coordinates. Default: [0, 0, 0].
----@field origin Kinematic.Vec3Property Pivot relative to half the entity size. Values are not clamped. Default: [0, 0, 0].
----@field rotation Kinematic.QuaternionProperty Local orientation as a quaternion. Use k.axis_angle to construct a rotation. Default: [0.0, 0.0, 0.0, 1.0].
----@field scale Kinematic.Vec3Property Local scale multiplier on each axis. Default: [1, 1, 1].
----@field visibility Kinematic.Property<boolean> Whether this entity and, for containers, its subtree are drawn. Default: true.
+---@field size Kinematic.Vec2Track Geometry dimensions in local coordinates. Default: [1, 1].
+---@field unlit Kinematic.Track<boolean> Draws the surface without lighting when true. Default: false.
+---@field albedo Kinematic.ColorTrack Base surface color used by lighting. Default: [1, 1, 1, 1].
+---@field metallic Kinematic.Track<number> Metallic fraction, from zero for a dielectric to one for a metal. Default: 0. Minimum: 0. Maximum: 1.
+---@field roughness Kinematic.Track<number> Surface roughness, from 0.04 for a smooth surface to one for a rough surface. Default: 0.7. Minimum: 0.04. Maximum: 1.
+---@field outline_color Kinematic.ColorTrack Color of the mesh outline. Default: [1, 1, 1, 1].
+---@field outline_width Kinematic.Track<number> Width of the mesh outline in screen pixels. Default: 0. Minimum: 0.
+---@field opacity Kinematic.Track<number> Surface opacity, from zero for transparent to one for opaque. Default: 1. Minimum: 0. Maximum: 1.
+---@field position Kinematic.Vec3Track Position relative to the parent in local coordinates. Default: [0, 0, 0].
+---@field origin Kinematic.Vec3Track Pivot relative to half the entity size. Values are not clamped. Default: [0, 0, 0].
+---@field rotation Kinematic.QuaternionTrack Local orientation as a quaternion. Use k.axis_angle to construct a rotation. Default: [0.0, 0.0, 0.0, 1.0].
+---@field scale Kinematic.Vec3Track Local scale multiplier on each axis. Default: [1, 1, 1].
+---@field visibility Kinematic.Track<boolean> Whether this entity and, for containers, its subtree are drawn. Default: true.
 local Plane = {}
 
---- Initial properties and resources for plane.
+--- Initial track values and resources for plane.
 ---@class Kinematic.PlaneOptions: Kinematic.ResourceOptions
 ---@field id? string Stable identifier used to preserve object identity across reloads.
 ---@field name? string Display name in the scene tree.
----@field size? Kinematic.Vec2|{x?:number,y?:number} Geometry dimensions in local coordinates. Default: [1, 1].
----@field unlit? boolean Draws the surface without lighting when true. Default: false.
----@field albedo? Kinematic.Color|{r?:number,g?:number,b?:number,a?:number} Base surface color used by lighting. Default: [1, 1, 1, 1].
----@field metallic? number Metallic fraction, from zero for a dielectric to one for a metal. Default: 0. Minimum: 0. Maximum: 1.
----@field roughness? number Surface roughness, from 0.04 for a smooth surface to one for a rough surface. Default: 0.7. Minimum: 0.04. Maximum: 1.
----@field outline_color? Kinematic.Color|{r?:number,g?:number,b?:number,a?:number} Color of the mesh outline. Default: [1, 1, 1, 1].
----@field outline_width? number Width of the mesh outline in screen pixels. Default: 0. Minimum: 0.
----@field opacity? number Surface opacity, from zero for transparent to one for opaque. Default: 1. Minimum: 0. Maximum: 1.
----@field position? Kinematic.Vec3|{x?:number,y?:number,z?:number} Position relative to the parent in local coordinates. Default: [0, 0, 0].
----@field origin? Kinematic.Vec3|{x?:number,y?:number,z?:number} Pivot relative to half the entity size. Values are not clamped. Default: [0, 0, 0].
----@field rotation? Kinematic.Quaternion Local orientation as a quaternion. Use k.axis_angle to construct a rotation. Default: [0.0, 0.0, 0.0, 1.0].
----@field scale? Kinematic.Vec3|{x?:number,y?:number,z?:number} Local scale multiplier on each axis. Default: [1, 1, 1].
----@field visibility? boolean Whether this entity and, for containers, its subtree are drawn. Default: true.
+---@field size? Kinematic.TrackInput<Kinematic.Vec2>|{x?:Kinematic.TrackInput<number>,y?:Kinematic.TrackInput<number>} Geometry dimensions in local coordinates. Default: [1, 1].
+---@field unlit? Kinematic.TrackInput<boolean> Draws the surface without lighting when true. Default: false.
+---@field albedo? Kinematic.TrackInput<Kinematic.Color>|{r?:Kinematic.TrackInput<number>,g?:Kinematic.TrackInput<number>,b?:Kinematic.TrackInput<number>,a?:Kinematic.TrackInput<number>} Base surface color used by lighting. Default: [1, 1, 1, 1].
+---@field metallic? Kinematic.TrackInput<number> Metallic fraction, from zero for a dielectric to one for a metal. Default: 0. Minimum: 0. Maximum: 1.
+---@field roughness? Kinematic.TrackInput<number> Surface roughness, from 0.04 for a smooth surface to one for a rough surface. Default: 0.7. Minimum: 0.04. Maximum: 1.
+---@field outline_color? Kinematic.TrackInput<Kinematic.Color>|{r?:Kinematic.TrackInput<number>,g?:Kinematic.TrackInput<number>,b?:Kinematic.TrackInput<number>,a?:Kinematic.TrackInput<number>} Color of the mesh outline. Default: [1, 1, 1, 1].
+---@field outline_width? Kinematic.TrackInput<number> Width of the mesh outline in screen pixels. Default: 0. Minimum: 0.
+---@field opacity? Kinematic.TrackInput<number> Surface opacity, from zero for transparent to one for opaque. Default: 1. Minimum: 0. Maximum: 1.
+---@field position? Kinematic.TrackInput<Kinematic.Vec3>|{x?:Kinematic.TrackInput<number>,y?:Kinematic.TrackInput<number>,z?:Kinematic.TrackInput<number>} Position relative to the parent in local coordinates. Default: [0, 0, 0].
+---@field origin? Kinematic.TrackInput<Kinematic.Vec3>|{x?:Kinematic.TrackInput<number>,y?:Kinematic.TrackInput<number>,z?:Kinematic.TrackInput<number>} Pivot relative to half the entity size. Values are not clamped. Default: [0, 0, 0].
+---@field rotation? Kinematic.TrackInput<Kinematic.Quaternion> Local orientation as a quaternion. Use k.axis_angle to construct a rotation. Default: [0.0, 0.0, 0.0, 1.0].
+---@field scale? Kinematic.TrackInput<Kinematic.Vec3>|{x?:Kinematic.TrackInput<number>,y?:Kinematic.TrackInput<number>,z?:Kinematic.TrackInput<number>} Local scale multiplier on each axis. Default: [1, 1, 1].
+---@field visibility? Kinematic.TrackInput<boolean> Whether this entity and, for containers, its subtree are drawn. Default: true.
 
 --- Plane in local XY with its front facing positive Z.
 --- Creates an object in this scene; attach it to a group or canvas to activate it.
----@param options? Kinematic.PlaneOptions Initial properties, name, identifier, and resources.
+---@param options? Kinematic.PlaneOptions Track initializers, name, identifier, and resources.
 ---@return Kinematic.Plane
 function k.plane(options) end
 
 --- Flat regular polygon with its front facing positive Z.
 ---@class Kinematic.RegularPolygon3D: Kinematic.Spatial3D
 ---@field signal fun(self:Kinematic.RegularPolygon3D, callback:fun(object:Kinematic.RegularPolygon3D, frame:Kinematic.Frame)):Kinematic.Signal Runs a callback after scene evaluation at each frame; returns a signal that can be stopped.
----@field size Kinematic.Vec2Property Geometry dimensions in local coordinates. Default: [1, 1].
----@field sides Kinematic.Property<integer> Number of sides of the regular polygon, between 3 and 256. Default: 4. Minimum: 3. Maximum: 256.
----@field unlit Kinematic.Property<boolean> Draws the surface without lighting when true. Default: false.
----@field albedo Kinematic.ColorProperty Base surface color used by lighting. Default: [1, 1, 1, 1].
----@field metallic Kinematic.Property<number> Metallic fraction, from zero for a dielectric to one for a metal. Default: 0. Minimum: 0. Maximum: 1.
----@field roughness Kinematic.Property<number> Surface roughness, from 0.04 for a smooth surface to one for a rough surface. Default: 0.7. Minimum: 0.04. Maximum: 1.
----@field outline_color Kinematic.ColorProperty Color of the mesh outline. Default: [1, 1, 1, 1].
----@field outline_width Kinematic.Property<number> Width of the mesh outline in screen pixels. Default: 0. Minimum: 0.
----@field opacity Kinematic.Property<number> Surface opacity, from zero for transparent to one for opaque. Default: 1. Minimum: 0. Maximum: 1.
----@field position Kinematic.Vec3Property Position relative to the parent in local coordinates. Default: [0, 0, 0].
----@field origin Kinematic.Vec3Property Pivot relative to half the entity size. Values are not clamped. Default: [0, 0, 0].
----@field rotation Kinematic.QuaternionProperty Local orientation as a quaternion. Use k.axis_angle to construct a rotation. Default: [0.0, 0.0, 0.0, 1.0].
----@field scale Kinematic.Vec3Property Local scale multiplier on each axis. Default: [1, 1, 1].
----@field visibility Kinematic.Property<boolean> Whether this entity and, for containers, its subtree are drawn. Default: true.
+---@field size Kinematic.Vec2Track Geometry dimensions in local coordinates. Default: [1, 1].
+---@field sides Kinematic.Track<integer> Number of sides of the regular polygon, between 3 and 256. Default: 4. Minimum: 3. Maximum: 256.
+---@field unlit Kinematic.Track<boolean> Draws the surface without lighting when true. Default: false.
+---@field albedo Kinematic.ColorTrack Base surface color used by lighting. Default: [1, 1, 1, 1].
+---@field metallic Kinematic.Track<number> Metallic fraction, from zero for a dielectric to one for a metal. Default: 0. Minimum: 0. Maximum: 1.
+---@field roughness Kinematic.Track<number> Surface roughness, from 0.04 for a smooth surface to one for a rough surface. Default: 0.7. Minimum: 0.04. Maximum: 1.
+---@field outline_color Kinematic.ColorTrack Color of the mesh outline. Default: [1, 1, 1, 1].
+---@field outline_width Kinematic.Track<number> Width of the mesh outline in screen pixels. Default: 0. Minimum: 0.
+---@field opacity Kinematic.Track<number> Surface opacity, from zero for transparent to one for opaque. Default: 1. Minimum: 0. Maximum: 1.
+---@field position Kinematic.Vec3Track Position relative to the parent in local coordinates. Default: [0, 0, 0].
+---@field origin Kinematic.Vec3Track Pivot relative to half the entity size. Values are not clamped. Default: [0, 0, 0].
+---@field rotation Kinematic.QuaternionTrack Local orientation as a quaternion. Use k.axis_angle to construct a rotation. Default: [0.0, 0.0, 0.0, 1.0].
+---@field scale Kinematic.Vec3Track Local scale multiplier on each axis. Default: [1, 1, 1].
+---@field visibility Kinematic.Track<boolean> Whether this entity and, for containers, its subtree are drawn. Default: true.
 local RegularPolygon3D = {}
 
---- Initial properties and resources for regular_polygon_3d.
+--- Initial track values and resources for regular_polygon_3d.
 ---@class Kinematic.RegularPolygon3DOptions: Kinematic.ResourceOptions
 ---@field id? string Stable identifier used to preserve object identity across reloads.
 ---@field name? string Display name in the scene tree.
----@field size? Kinematic.Vec2|{x?:number,y?:number} Geometry dimensions in local coordinates. Default: [1, 1].
----@field sides? integer Number of sides of the regular polygon, between 3 and 256. Default: 4. Minimum: 3. Maximum: 256.
----@field unlit? boolean Draws the surface without lighting when true. Default: false.
----@field albedo? Kinematic.Color|{r?:number,g?:number,b?:number,a?:number} Base surface color used by lighting. Default: [1, 1, 1, 1].
----@field metallic? number Metallic fraction, from zero for a dielectric to one for a metal. Default: 0. Minimum: 0. Maximum: 1.
----@field roughness? number Surface roughness, from 0.04 for a smooth surface to one for a rough surface. Default: 0.7. Minimum: 0.04. Maximum: 1.
----@field outline_color? Kinematic.Color|{r?:number,g?:number,b?:number,a?:number} Color of the mesh outline. Default: [1, 1, 1, 1].
----@field outline_width? number Width of the mesh outline in screen pixels. Default: 0. Minimum: 0.
----@field opacity? number Surface opacity, from zero for transparent to one for opaque. Default: 1. Minimum: 0. Maximum: 1.
----@field position? Kinematic.Vec3|{x?:number,y?:number,z?:number} Position relative to the parent in local coordinates. Default: [0, 0, 0].
----@field origin? Kinematic.Vec3|{x?:number,y?:number,z?:number} Pivot relative to half the entity size. Values are not clamped. Default: [0, 0, 0].
----@field rotation? Kinematic.Quaternion Local orientation as a quaternion. Use k.axis_angle to construct a rotation. Default: [0.0, 0.0, 0.0, 1.0].
----@field scale? Kinematic.Vec3|{x?:number,y?:number,z?:number} Local scale multiplier on each axis. Default: [1, 1, 1].
----@field visibility? boolean Whether this entity and, for containers, its subtree are drawn. Default: true.
+---@field size? Kinematic.TrackInput<Kinematic.Vec2>|{x?:Kinematic.TrackInput<number>,y?:Kinematic.TrackInput<number>} Geometry dimensions in local coordinates. Default: [1, 1].
+---@field sides? Kinematic.TrackInput<integer> Number of sides of the regular polygon, between 3 and 256. Default: 4. Minimum: 3. Maximum: 256.
+---@field unlit? Kinematic.TrackInput<boolean> Draws the surface without lighting when true. Default: false.
+---@field albedo? Kinematic.TrackInput<Kinematic.Color>|{r?:Kinematic.TrackInput<number>,g?:Kinematic.TrackInput<number>,b?:Kinematic.TrackInput<number>,a?:Kinematic.TrackInput<number>} Base surface color used by lighting. Default: [1, 1, 1, 1].
+---@field metallic? Kinematic.TrackInput<number> Metallic fraction, from zero for a dielectric to one for a metal. Default: 0. Minimum: 0. Maximum: 1.
+---@field roughness? Kinematic.TrackInput<number> Surface roughness, from 0.04 for a smooth surface to one for a rough surface. Default: 0.7. Minimum: 0.04. Maximum: 1.
+---@field outline_color? Kinematic.TrackInput<Kinematic.Color>|{r?:Kinematic.TrackInput<number>,g?:Kinematic.TrackInput<number>,b?:Kinematic.TrackInput<number>,a?:Kinematic.TrackInput<number>} Color of the mesh outline. Default: [1, 1, 1, 1].
+---@field outline_width? Kinematic.TrackInput<number> Width of the mesh outline in screen pixels. Default: 0. Minimum: 0.
+---@field opacity? Kinematic.TrackInput<number> Surface opacity, from zero for transparent to one for opaque. Default: 1. Minimum: 0. Maximum: 1.
+---@field position? Kinematic.TrackInput<Kinematic.Vec3>|{x?:Kinematic.TrackInput<number>,y?:Kinematic.TrackInput<number>,z?:Kinematic.TrackInput<number>} Position relative to the parent in local coordinates. Default: [0, 0, 0].
+---@field origin? Kinematic.TrackInput<Kinematic.Vec3>|{x?:Kinematic.TrackInput<number>,y?:Kinematic.TrackInput<number>,z?:Kinematic.TrackInput<number>} Pivot relative to half the entity size. Values are not clamped. Default: [0, 0, 0].
+---@field rotation? Kinematic.TrackInput<Kinematic.Quaternion> Local orientation as a quaternion. Use k.axis_angle to construct a rotation. Default: [0.0, 0.0, 0.0, 1.0].
+---@field scale? Kinematic.TrackInput<Kinematic.Vec3>|{x?:Kinematic.TrackInput<number>,y?:Kinematic.TrackInput<number>,z?:Kinematic.TrackInput<number>} Local scale multiplier on each axis. Default: [1, 1, 1].
+---@field visibility? Kinematic.TrackInput<boolean> Whether this entity and, for containers, its subtree are drawn. Default: true.
 
 --- Flat regular polygon with its front facing positive Z.
 --- Creates an object in this scene; attach it to a group or canvas to activate it.
----@param options? Kinematic.RegularPolygon3DOptions Initial properties, name, identifier, and resources.
+---@param options? Kinematic.RegularPolygon3DOptions Track initializers, name, identifier, and resources.
 ---@return Kinematic.RegularPolygon3D
 function k.regular_polygon_3d(options) end
 
 --- Built-in 3D line scene object with independently animatable arrowheads.
 ---@class Kinematic.Line3D: Kinematic.Spatial3D
 ---@field signal fun(self:Kinematic.Line3D, callback:fun(object:Kinematic.Line3D, frame:Kinematic.Frame)):Kinematic.Signal Runs a callback after scene evaluation at each frame; returns a signal that can be stopped.
----@field from Kinematic.Vec3Property Starting point in local coordinates. Default: [-0.5, 0, 0].
----@field to Kinematic.Vec3Property Ending point in local coordinates. Default: [0.5, 0, 0].
----@field thickness Kinematic.Property<number> Diameter of the line body. Default: 0.05. Minimum: 0.
----@field from_arrow_size Kinematic.Property<number> Length of the arrowhead at the starting point. Default: 0. Minimum: 0.
----@field to_arrow_size Kinematic.Property<number> Length of the arrowhead at the ending point. Default: 0. Minimum: 0.
----@field line_sides Kinematic.Property<integer> Number of sides around the line body. Default: 32. Minimum: 3. Maximum: 256.
----@field arrow_sides Kinematic.Property<integer> Number of sides around each arrowhead. Default: 32. Minimum: 3. Maximum: 256.
----@field unlit Kinematic.Property<boolean> Draws the surface without lighting when true. Default: false.
----@field albedo Kinematic.ColorProperty Base surface color used by lighting. Default: [1, 1, 1, 1].
----@field metallic Kinematic.Property<number> Metallic fraction, from zero for a dielectric to one for a metal. Default: 0. Minimum: 0. Maximum: 1.
----@field roughness Kinematic.Property<number> Surface roughness, from 0.04 for a smooth surface to one for a rough surface. Default: 0.7. Minimum: 0.04. Maximum: 1.
----@field outline_color Kinematic.ColorProperty Color of the mesh outline. Default: [1, 1, 1, 1].
----@field outline_width Kinematic.Property<number> Width of the mesh outline in screen pixels. Default: 0. Minimum: 0.
----@field opacity Kinematic.Property<number> Surface opacity, from zero for transparent to one for opaque. Default: 1. Minimum: 0. Maximum: 1.
----@field position Kinematic.Vec3Property Position relative to the parent in local coordinates. Default: [0, 0, 0].
----@field origin Kinematic.Vec3Property Pivot relative to half the entity size. Values are not clamped. Default: [0, 0, 0].
----@field rotation Kinematic.QuaternionProperty Local orientation as a quaternion. Use k.axis_angle to construct a rotation. Default: [0.0, 0.0, 0.0, 1.0].
----@field scale Kinematic.Vec3Property Local scale multiplier on each axis. Default: [1, 1, 1].
----@field visibility Kinematic.Property<boolean> Whether this entity and, for containers, its subtree are drawn. Default: true.
+---@field from Kinematic.Vec3Track Starting point in local coordinates. Default: [-0.5, 0, 0].
+---@field to Kinematic.Vec3Track Ending point in local coordinates. Default: [0.5, 0, 0].
+---@field thickness Kinematic.Track<number> Diameter of the line body. Default: 0.05. Minimum: 0.
+---@field from_arrow_size Kinematic.Track<number> Length of the arrowhead at the starting point. Default: 0. Minimum: 0.
+---@field to_arrow_size Kinematic.Track<number> Length of the arrowhead at the ending point. Default: 0. Minimum: 0.
+---@field line_sides Kinematic.Track<integer> Number of sides around the line body. Default: 32. Minimum: 3. Maximum: 256.
+---@field arrow_sides Kinematic.Track<integer> Number of sides around each arrowhead. Default: 32. Minimum: 3. Maximum: 256.
+---@field unlit Kinematic.Track<boolean> Draws the surface without lighting when true. Default: false.
+---@field albedo Kinematic.ColorTrack Base surface color used by lighting. Default: [1, 1, 1, 1].
+---@field metallic Kinematic.Track<number> Metallic fraction, from zero for a dielectric to one for a metal. Default: 0. Minimum: 0. Maximum: 1.
+---@field roughness Kinematic.Track<number> Surface roughness, from 0.04 for a smooth surface to one for a rough surface. Default: 0.7. Minimum: 0.04. Maximum: 1.
+---@field outline_color Kinematic.ColorTrack Color of the mesh outline. Default: [1, 1, 1, 1].
+---@field outline_width Kinematic.Track<number> Width of the mesh outline in screen pixels. Default: 0. Minimum: 0.
+---@field opacity Kinematic.Track<number> Surface opacity, from zero for transparent to one for opaque. Default: 1. Minimum: 0. Maximum: 1.
+---@field position Kinematic.Vec3Track Position relative to the parent in local coordinates. Default: [0, 0, 0].
+---@field origin Kinematic.Vec3Track Pivot relative to half the entity size. Values are not clamped. Default: [0, 0, 0].
+---@field rotation Kinematic.QuaternionTrack Local orientation as a quaternion. Use k.axis_angle to construct a rotation. Default: [0.0, 0.0, 0.0, 1.0].
+---@field scale Kinematic.Vec3Track Local scale multiplier on each axis. Default: [1, 1, 1].
+---@field visibility Kinematic.Track<boolean> Whether this entity and, for containers, its subtree are drawn. Default: true.
 local Line3D = {}
 
---- Initial properties and resources for line_3d.
+--- Initial track values and resources for line_3d.
 ---@class Kinematic.Line3DOptions: Kinematic.ResourceOptions
 ---@field id? string Stable identifier used to preserve object identity across reloads.
 ---@field name? string Display name in the scene tree.
----@field from? Kinematic.Vec3|{x?:number,y?:number,z?:number} Starting point in local coordinates. Default: [-0.5, 0, 0].
----@field to? Kinematic.Vec3|{x?:number,y?:number,z?:number} Ending point in local coordinates. Default: [0.5, 0, 0].
----@field thickness? number Diameter of the line body. Default: 0.05. Minimum: 0.
----@field from_arrow_size? number Length of the arrowhead at the starting point. Default: 0. Minimum: 0.
----@field to_arrow_size? number Length of the arrowhead at the ending point. Default: 0. Minimum: 0.
----@field line_sides? integer Number of sides around the line body. Default: 32. Minimum: 3. Maximum: 256.
----@field arrow_sides? integer Number of sides around each arrowhead. Default: 32. Minimum: 3. Maximum: 256.
----@field unlit? boolean Draws the surface without lighting when true. Default: false.
----@field albedo? Kinematic.Color|{r?:number,g?:number,b?:number,a?:number} Base surface color used by lighting. Default: [1, 1, 1, 1].
----@field metallic? number Metallic fraction, from zero for a dielectric to one for a metal. Default: 0. Minimum: 0. Maximum: 1.
----@field roughness? number Surface roughness, from 0.04 for a smooth surface to one for a rough surface. Default: 0.7. Minimum: 0.04. Maximum: 1.
----@field outline_color? Kinematic.Color|{r?:number,g?:number,b?:number,a?:number} Color of the mesh outline. Default: [1, 1, 1, 1].
----@field outline_width? number Width of the mesh outline in screen pixels. Default: 0. Minimum: 0.
----@field opacity? number Surface opacity, from zero for transparent to one for opaque. Default: 1. Minimum: 0. Maximum: 1.
----@field position? Kinematic.Vec3|{x?:number,y?:number,z?:number} Position relative to the parent in local coordinates. Default: [0, 0, 0].
----@field origin? Kinematic.Vec3|{x?:number,y?:number,z?:number} Pivot relative to half the entity size. Values are not clamped. Default: [0, 0, 0].
----@field rotation? Kinematic.Quaternion Local orientation as a quaternion. Use k.axis_angle to construct a rotation. Default: [0.0, 0.0, 0.0, 1.0].
----@field scale? Kinematic.Vec3|{x?:number,y?:number,z?:number} Local scale multiplier on each axis. Default: [1, 1, 1].
----@field visibility? boolean Whether this entity and, for containers, its subtree are drawn. Default: true.
+---@field from? Kinematic.TrackInput<Kinematic.Vec3>|{x?:Kinematic.TrackInput<number>,y?:Kinematic.TrackInput<number>,z?:Kinematic.TrackInput<number>} Starting point in local coordinates. Default: [-0.5, 0, 0].
+---@field to? Kinematic.TrackInput<Kinematic.Vec3>|{x?:Kinematic.TrackInput<number>,y?:Kinematic.TrackInput<number>,z?:Kinematic.TrackInput<number>} Ending point in local coordinates. Default: [0.5, 0, 0].
+---@field thickness? Kinematic.TrackInput<number> Diameter of the line body. Default: 0.05. Minimum: 0.
+---@field from_arrow_size? Kinematic.TrackInput<number> Length of the arrowhead at the starting point. Default: 0. Minimum: 0.
+---@field to_arrow_size? Kinematic.TrackInput<number> Length of the arrowhead at the ending point. Default: 0. Minimum: 0.
+---@field line_sides? Kinematic.TrackInput<integer> Number of sides around the line body. Default: 32. Minimum: 3. Maximum: 256.
+---@field arrow_sides? Kinematic.TrackInput<integer> Number of sides around each arrowhead. Default: 32. Minimum: 3. Maximum: 256.
+---@field unlit? Kinematic.TrackInput<boolean> Draws the surface without lighting when true. Default: false.
+---@field albedo? Kinematic.TrackInput<Kinematic.Color>|{r?:Kinematic.TrackInput<number>,g?:Kinematic.TrackInput<number>,b?:Kinematic.TrackInput<number>,a?:Kinematic.TrackInput<number>} Base surface color used by lighting. Default: [1, 1, 1, 1].
+---@field metallic? Kinematic.TrackInput<number> Metallic fraction, from zero for a dielectric to one for a metal. Default: 0. Minimum: 0. Maximum: 1.
+---@field roughness? Kinematic.TrackInput<number> Surface roughness, from 0.04 for a smooth surface to one for a rough surface. Default: 0.7. Minimum: 0.04. Maximum: 1.
+---@field outline_color? Kinematic.TrackInput<Kinematic.Color>|{r?:Kinematic.TrackInput<number>,g?:Kinematic.TrackInput<number>,b?:Kinematic.TrackInput<number>,a?:Kinematic.TrackInput<number>} Color of the mesh outline. Default: [1, 1, 1, 1].
+---@field outline_width? Kinematic.TrackInput<number> Width of the mesh outline in screen pixels. Default: 0. Minimum: 0.
+---@field opacity? Kinematic.TrackInput<number> Surface opacity, from zero for transparent to one for opaque. Default: 1. Minimum: 0. Maximum: 1.
+---@field position? Kinematic.TrackInput<Kinematic.Vec3>|{x?:Kinematic.TrackInput<number>,y?:Kinematic.TrackInput<number>,z?:Kinematic.TrackInput<number>} Position relative to the parent in local coordinates. Default: [0, 0, 0].
+---@field origin? Kinematic.TrackInput<Kinematic.Vec3>|{x?:Kinematic.TrackInput<number>,y?:Kinematic.TrackInput<number>,z?:Kinematic.TrackInput<number>} Pivot relative to half the entity size. Values are not clamped. Default: [0, 0, 0].
+---@field rotation? Kinematic.TrackInput<Kinematic.Quaternion> Local orientation as a quaternion. Use k.axis_angle to construct a rotation. Default: [0.0, 0.0, 0.0, 1.0].
+---@field scale? Kinematic.TrackInput<Kinematic.Vec3>|{x?:Kinematic.TrackInput<number>,y?:Kinematic.TrackInput<number>,z?:Kinematic.TrackInput<number>} Local scale multiplier on each axis. Default: [1, 1, 1].
+---@field visibility? Kinematic.TrackInput<boolean> Whether this entity and, for containers, its subtree are drawn. Default: true.
 
 --- Built-in 3D line scene object with independently animatable arrowheads.
 --- Creates an object in this scene; attach it to a group or canvas to activate it.
----@param options? Kinematic.Line3DOptions Initial properties, name, identifier, and resources.
+---@param options? Kinematic.Line3DOptions Track initializers, name, identifier, and resources.
 ---@return Kinematic.Line3D
 function k.line_3d(options) end
 
 --- Textured plane in local XY with its front facing positive Z.
 ---@class Kinematic.Image3D: Kinematic.Spatial3D
 ---@field signal fun(self:Kinematic.Image3D, callback:fun(object:Kinematic.Image3D, frame:Kinematic.Frame)):Kinematic.Signal Runs a callback after scene evaluation at each frame; returns a signal that can be stopped.
----@field size Kinematic.Vec2Property Geometry dimensions in local coordinates. Default: [1, 1].
----@field unlit Kinematic.Property<boolean> Draws the surface without lighting when true. Default: true.
----@field albedo Kinematic.ColorProperty Base surface color used by lighting. Default: [1, 1, 1, 1].
----@field metallic Kinematic.Property<number> Metallic fraction, from zero for a dielectric to one for a metal. Default: 0. Minimum: 0. Maximum: 1.
----@field roughness Kinematic.Property<number> Surface roughness, from 0.04 for a smooth surface to one for a rough surface. Default: 0.7. Minimum: 0.04. Maximum: 1.
----@field outline_color Kinematic.ColorProperty Color of the mesh outline. Default: [1, 1, 1, 1].
----@field outline_width Kinematic.Property<number> Width of the mesh outline in screen pixels. Default: 0. Minimum: 0.
----@field opacity Kinematic.Property<number> Surface opacity, from zero for transparent to one for opaque. Default: 1. Minimum: 0. Maximum: 1.
----@field position Kinematic.Vec3Property Position relative to the parent in local coordinates. Default: [0, 0, 0].
----@field origin Kinematic.Vec3Property Pivot relative to half the entity size. Values are not clamped. Default: [0, 0, 0].
----@field rotation Kinematic.QuaternionProperty Local orientation as a quaternion. Use k.axis_angle to construct a rotation. Default: [0.0, 0.0, 0.0, 1.0].
----@field scale Kinematic.Vec3Property Local scale multiplier on each axis. Default: [1, 1, 1].
----@field visibility Kinematic.Property<boolean> Whether this entity and, for containers, its subtree are drawn. Default: true.
+---@field size Kinematic.Vec2Track Geometry dimensions in local coordinates. Default: [1, 1].
+---@field unlit Kinematic.Track<boolean> Draws the surface without lighting when true. Default: true.
+---@field albedo Kinematic.ColorTrack Base surface color used by lighting. Default: [1, 1, 1, 1].
+---@field metallic Kinematic.Track<number> Metallic fraction, from zero for a dielectric to one for a metal. Default: 0. Minimum: 0. Maximum: 1.
+---@field roughness Kinematic.Track<number> Surface roughness, from 0.04 for a smooth surface to one for a rough surface. Default: 0.7. Minimum: 0.04. Maximum: 1.
+---@field outline_color Kinematic.ColorTrack Color of the mesh outline. Default: [1, 1, 1, 1].
+---@field outline_width Kinematic.Track<number> Width of the mesh outline in screen pixels. Default: 0. Minimum: 0.
+---@field opacity Kinematic.Track<number> Surface opacity, from zero for transparent to one for opaque. Default: 1. Minimum: 0. Maximum: 1.
+---@field position Kinematic.Vec3Track Position relative to the parent in local coordinates. Default: [0, 0, 0].
+---@field origin Kinematic.Vec3Track Pivot relative to half the entity size. Values are not clamped. Default: [0, 0, 0].
+---@field rotation Kinematic.QuaternionTrack Local orientation as a quaternion. Use k.axis_angle to construct a rotation. Default: [0.0, 0.0, 0.0, 1.0].
+---@field scale Kinematic.Vec3Track Local scale multiplier on each axis. Default: [1, 1, 1].
+---@field visibility Kinematic.Track<boolean> Whether this entity and, for containers, its subtree are drawn. Default: true.
 local Image3D = {}
 
 --- Samples a 2D or 3D image object at a local vec2 position and returns its color.
@@ -2958,50 +2971,50 @@ local Image3D = {}
 ---@return Kinematic.Color
 function Image3D:get_pixel_color(position) end
 
---- Initial properties and resources for image_3d.
+--- Initial track values and resources for image_3d.
 ---@class Kinematic.Image3DOptions: Kinematic.ResourceOptions
 ---@field id? string Stable identifier used to preserve object identity across reloads.
 ---@field name? string Display name in the scene tree.
----@field size? Kinematic.Vec2|{x?:number,y?:number} Geometry dimensions in local coordinates. Default: [1, 1].
----@field unlit? boolean Draws the surface without lighting when true. Default: true.
----@field albedo? Kinematic.Color|{r?:number,g?:number,b?:number,a?:number} Base surface color used by lighting. Default: [1, 1, 1, 1].
----@field metallic? number Metallic fraction, from zero for a dielectric to one for a metal. Default: 0. Minimum: 0. Maximum: 1.
----@field roughness? number Surface roughness, from 0.04 for a smooth surface to one for a rough surface. Default: 0.7. Minimum: 0.04. Maximum: 1.
----@field outline_color? Kinematic.Color|{r?:number,g?:number,b?:number,a?:number} Color of the mesh outline. Default: [1, 1, 1, 1].
----@field outline_width? number Width of the mesh outline in screen pixels. Default: 0. Minimum: 0.
----@field opacity? number Surface opacity, from zero for transparent to one for opaque. Default: 1. Minimum: 0. Maximum: 1.
----@field position? Kinematic.Vec3|{x?:number,y?:number,z?:number} Position relative to the parent in local coordinates. Default: [0, 0, 0].
----@field origin? Kinematic.Vec3|{x?:number,y?:number,z?:number} Pivot relative to half the entity size. Values are not clamped. Default: [0, 0, 0].
----@field rotation? Kinematic.Quaternion Local orientation as a quaternion. Use k.axis_angle to construct a rotation. Default: [0.0, 0.0, 0.0, 1.0].
----@field scale? Kinematic.Vec3|{x?:number,y?:number,z?:number} Local scale multiplier on each axis. Default: [1, 1, 1].
----@field visibility? boolean Whether this entity and, for containers, its subtree are drawn. Default: true.
+---@field size? Kinematic.TrackInput<Kinematic.Vec2>|{x?:Kinematic.TrackInput<number>,y?:Kinematic.TrackInput<number>} Geometry dimensions in local coordinates. Default: [1, 1].
+---@field unlit? Kinematic.TrackInput<boolean> Draws the surface without lighting when true. Default: true.
+---@field albedo? Kinematic.TrackInput<Kinematic.Color>|{r?:Kinematic.TrackInput<number>,g?:Kinematic.TrackInput<number>,b?:Kinematic.TrackInput<number>,a?:Kinematic.TrackInput<number>} Base surface color used by lighting. Default: [1, 1, 1, 1].
+---@field metallic? Kinematic.TrackInput<number> Metallic fraction, from zero for a dielectric to one for a metal. Default: 0. Minimum: 0. Maximum: 1.
+---@field roughness? Kinematic.TrackInput<number> Surface roughness, from 0.04 for a smooth surface to one for a rough surface. Default: 0.7. Minimum: 0.04. Maximum: 1.
+---@field outline_color? Kinematic.TrackInput<Kinematic.Color>|{r?:Kinematic.TrackInput<number>,g?:Kinematic.TrackInput<number>,b?:Kinematic.TrackInput<number>,a?:Kinematic.TrackInput<number>} Color of the mesh outline. Default: [1, 1, 1, 1].
+---@field outline_width? Kinematic.TrackInput<number> Width of the mesh outline in screen pixels. Default: 0. Minimum: 0.
+---@field opacity? Kinematic.TrackInput<number> Surface opacity, from zero for transparent to one for opaque. Default: 1. Minimum: 0. Maximum: 1.
+---@field position? Kinematic.TrackInput<Kinematic.Vec3>|{x?:Kinematic.TrackInput<number>,y?:Kinematic.TrackInput<number>,z?:Kinematic.TrackInput<number>} Position relative to the parent in local coordinates. Default: [0, 0, 0].
+---@field origin? Kinematic.TrackInput<Kinematic.Vec3>|{x?:Kinematic.TrackInput<number>,y?:Kinematic.TrackInput<number>,z?:Kinematic.TrackInput<number>} Pivot relative to half the entity size. Values are not clamped. Default: [0, 0, 0].
+---@field rotation? Kinematic.TrackInput<Kinematic.Quaternion> Local orientation as a quaternion. Use k.axis_angle to construct a rotation. Default: [0.0, 0.0, 0.0, 1.0].
+---@field scale? Kinematic.TrackInput<Kinematic.Vec3>|{x?:Kinematic.TrackInput<number>,y?:Kinematic.TrackInput<number>,z?:Kinematic.TrackInput<number>} Local scale multiplier on each axis. Default: [1, 1, 1].
+---@field visibility? Kinematic.TrackInput<boolean> Whether this entity and, for containers, its subtree are drawn. Default: true.
 
 --- Textured plane in local XY with its front facing positive Z.
 --- Creates an object in this scene; attach it to a group or canvas to activate it.
----@param options? Kinematic.Image3DOptions Initial properties, name, identifier, and resources.
+---@param options? Kinematic.Image3DOptions Track initializers, name, identifier, and resources.
 ---@return Kinematic.Image3D
 function k.image_3d(options) end
 
 --- Built-in extruded text scene object.
 ---@class Kinematic.Text3D: Kinematic.Spatial3D
 ---@field signal fun(self:Kinematic.Text3D, callback:fun(object:Kinematic.Text3D, frame:Kinematic.Frame)):Kinematic.Signal Runs a callback after scene evaluation at each frame; returns a signal that can be stopped.
----@field text Kinematic.Property<string> Text displayed by the object. Default: "Text!".
----@field size Kinematic.Property<number> Font size in world units. Default: 1. Minimum: 0.
----@field align Kinematic.Property<number> Horizontal line alignment from `-1` left to `1` right. Default: 0. Minimum: -1. Maximum: 1.
----@field thickness Kinematic.Property<number> Extra glyph thickness in world units. Default: 0. Minimum: 0.
----@field depth Kinematic.Property<number> Extrusion depth in world units. Default: 0.1. Minimum: 0.
----@field unlit Kinematic.Property<boolean> Draws the surface without lighting when true. Default: false.
----@field albedo Kinematic.ColorProperty Base surface color used by lighting. Default: [1, 1, 1, 1].
----@field metallic Kinematic.Property<number> Metallic fraction, from zero for a dielectric to one for a metal. Default: 0. Minimum: 0. Maximum: 1.
----@field roughness Kinematic.Property<number> Surface roughness, from 0.04 for a smooth surface to one for a rough surface. Default: 0.7. Minimum: 0.04. Maximum: 1.
----@field outline_color Kinematic.ColorProperty Color of the mesh outline. Default: [1, 1, 1, 1].
----@field outline_width Kinematic.Property<number> Width of the mesh outline in screen pixels. Default: 0. Minimum: 0.
----@field opacity Kinematic.Property<number> Surface opacity, from zero for transparent to one for opaque. Default: 1. Minimum: 0. Maximum: 1.
----@field position Kinematic.Vec3Property Position relative to the parent in local coordinates. Default: [0, 0, 0].
----@field origin Kinematic.Vec3Property Pivot relative to half the entity size. Values are not clamped. Default: [0, 0, 0].
----@field rotation Kinematic.QuaternionProperty Local orientation as a quaternion. Use k.axis_angle to construct a rotation. Default: [0.0, 0.0, 0.0, 1.0].
----@field scale Kinematic.Vec3Property Local scale multiplier on each axis. Default: [1, 1, 1].
----@field visibility Kinematic.Property<boolean> Whether this entity and, for containers, its subtree are drawn. Default: true.
+---@field text Kinematic.Track<string> Text displayed by the object. Default: "Text!".
+---@field size Kinematic.Track<number> Font size in world units. Default: 1. Minimum: 0.
+---@field align Kinematic.Track<number> Horizontal line alignment from `-1` left to `1` right. Default: 0. Minimum: -1. Maximum: 1.
+---@field thickness Kinematic.Track<number> Extra glyph thickness in world units. Default: 0. Minimum: 0.
+---@field depth Kinematic.Track<number> Extrusion depth in world units. Default: 0.1. Minimum: 0.
+---@field unlit Kinematic.Track<boolean> Draws the surface without lighting when true. Default: false.
+---@field albedo Kinematic.ColorTrack Base surface color used by lighting. Default: [1, 1, 1, 1].
+---@field metallic Kinematic.Track<number> Metallic fraction, from zero for a dielectric to one for a metal. Default: 0. Minimum: 0. Maximum: 1.
+---@field roughness Kinematic.Track<number> Surface roughness, from 0.04 for a smooth surface to one for a rough surface. Default: 0.7. Minimum: 0.04. Maximum: 1.
+---@field outline_color Kinematic.ColorTrack Color of the mesh outline. Default: [1, 1, 1, 1].
+---@field outline_width Kinematic.Track<number> Width of the mesh outline in screen pixels. Default: 0. Minimum: 0.
+---@field opacity Kinematic.Track<number> Surface opacity, from zero for transparent to one for opaque. Default: 1. Minimum: 0. Maximum: 1.
+---@field position Kinematic.Vec3Track Position relative to the parent in local coordinates. Default: [0, 0, 0].
+---@field origin Kinematic.Vec3Track Pivot relative to half the entity size. Values are not clamped. Default: [0, 0, 0].
+---@field rotation Kinematic.QuaternionTrack Local orientation as a quaternion. Use k.axis_angle to construct a rotation. Default: [0.0, 0.0, 0.0, 1.0].
+---@field scale Kinematic.Vec3Track Local scale multiplier on each axis. Default: [1, 1, 1].
+---@field visibility Kinematic.Track<boolean> Whether this entity and, for containers, its subtree are drawn. Default: true.
 local Text3D = {}
 
 --- Moves matching glyphs and fades added or removed glyphs.
@@ -3012,31 +3025,31 @@ local Text3D = {}
 ---@return Kinematic.Animation
 function Text3D:morph(text, group) end
 
---- Initial properties and resources for text_3d.
+--- Initial track values and resources for text_3d.
 ---@class Kinematic.Text3DOptions: Kinematic.ResourceOptions
 ---@field id? string Stable identifier used to preserve object identity across reloads.
 ---@field name? string Display name in the scene tree.
----@field text? string Text displayed by the object. Default: "Text!".
----@field size? number Font size in world units. Default: 1. Minimum: 0.
----@field align? number Horizontal line alignment from `-1` left to `1` right. Default: 0. Minimum: -1. Maximum: 1.
----@field thickness? number Extra glyph thickness in world units. Default: 0. Minimum: 0.
----@field depth? number Extrusion depth in world units. Default: 0.1. Minimum: 0.
----@field unlit? boolean Draws the surface without lighting when true. Default: false.
----@field albedo? Kinematic.Color|{r?:number,g?:number,b?:number,a?:number} Base surface color used by lighting. Default: [1, 1, 1, 1].
----@field metallic? number Metallic fraction, from zero for a dielectric to one for a metal. Default: 0. Minimum: 0. Maximum: 1.
----@field roughness? number Surface roughness, from 0.04 for a smooth surface to one for a rough surface. Default: 0.7. Minimum: 0.04. Maximum: 1.
----@field outline_color? Kinematic.Color|{r?:number,g?:number,b?:number,a?:number} Color of the mesh outline. Default: [1, 1, 1, 1].
----@field outline_width? number Width of the mesh outline in screen pixels. Default: 0. Minimum: 0.
----@field opacity? number Surface opacity, from zero for transparent to one for opaque. Default: 1. Minimum: 0. Maximum: 1.
----@field position? Kinematic.Vec3|{x?:number,y?:number,z?:number} Position relative to the parent in local coordinates. Default: [0, 0, 0].
----@field origin? Kinematic.Vec3|{x?:number,y?:number,z?:number} Pivot relative to half the entity size. Values are not clamped. Default: [0, 0, 0].
----@field rotation? Kinematic.Quaternion Local orientation as a quaternion. Use k.axis_angle to construct a rotation. Default: [0.0, 0.0, 0.0, 1.0].
----@field scale? Kinematic.Vec3|{x?:number,y?:number,z?:number} Local scale multiplier on each axis. Default: [1, 1, 1].
----@field visibility? boolean Whether this entity and, for containers, its subtree are drawn. Default: true.
+---@field text? Kinematic.TrackInput<string> Text displayed by the object. Default: "Text!".
+---@field size? Kinematic.TrackInput<number> Font size in world units. Default: 1. Minimum: 0.
+---@field align? Kinematic.TrackInput<number> Horizontal line alignment from `-1` left to `1` right. Default: 0. Minimum: -1. Maximum: 1.
+---@field thickness? Kinematic.TrackInput<number> Extra glyph thickness in world units. Default: 0. Minimum: 0.
+---@field depth? Kinematic.TrackInput<number> Extrusion depth in world units. Default: 0.1. Minimum: 0.
+---@field unlit? Kinematic.TrackInput<boolean> Draws the surface without lighting when true. Default: false.
+---@field albedo? Kinematic.TrackInput<Kinematic.Color>|{r?:Kinematic.TrackInput<number>,g?:Kinematic.TrackInput<number>,b?:Kinematic.TrackInput<number>,a?:Kinematic.TrackInput<number>} Base surface color used by lighting. Default: [1, 1, 1, 1].
+---@field metallic? Kinematic.TrackInput<number> Metallic fraction, from zero for a dielectric to one for a metal. Default: 0. Minimum: 0. Maximum: 1.
+---@field roughness? Kinematic.TrackInput<number> Surface roughness, from 0.04 for a smooth surface to one for a rough surface. Default: 0.7. Minimum: 0.04. Maximum: 1.
+---@field outline_color? Kinematic.TrackInput<Kinematic.Color>|{r?:Kinematic.TrackInput<number>,g?:Kinematic.TrackInput<number>,b?:Kinematic.TrackInput<number>,a?:Kinematic.TrackInput<number>} Color of the mesh outline. Default: [1, 1, 1, 1].
+---@field outline_width? Kinematic.TrackInput<number> Width of the mesh outline in screen pixels. Default: 0. Minimum: 0.
+---@field opacity? Kinematic.TrackInput<number> Surface opacity, from zero for transparent to one for opaque. Default: 1. Minimum: 0. Maximum: 1.
+---@field position? Kinematic.TrackInput<Kinematic.Vec3>|{x?:Kinematic.TrackInput<number>,y?:Kinematic.TrackInput<number>,z?:Kinematic.TrackInput<number>} Position relative to the parent in local coordinates. Default: [0, 0, 0].
+---@field origin? Kinematic.TrackInput<Kinematic.Vec3>|{x?:Kinematic.TrackInput<number>,y?:Kinematic.TrackInput<number>,z?:Kinematic.TrackInput<number>} Pivot relative to half the entity size. Values are not clamped. Default: [0, 0, 0].
+---@field rotation? Kinematic.TrackInput<Kinematic.Quaternion> Local orientation as a quaternion. Use k.axis_angle to construct a rotation. Default: [0.0, 0.0, 0.0, 1.0].
+---@field scale? Kinematic.TrackInput<Kinematic.Vec3>|{x?:Kinematic.TrackInput<number>,y?:Kinematic.TrackInput<number>,z?:Kinematic.TrackInput<number>} Local scale multiplier on each axis. Default: [1, 1, 1].
+---@field visibility? Kinematic.TrackInput<boolean> Whether this entity and, for containers, its subtree are drawn. Default: true.
 
 --- Built-in extruded text scene object.
 --- Creates an object in this scene; attach it to a group or canvas to activate it.
----@param options? Kinematic.Text3DOptions Initial properties, name, identifier, and resources.
+---@param options? Kinematic.Text3DOptions Track initializers, name, identifier, and resources.
 ---@return Kinematic.Text3D
 function k.text_3d(options) end
 
@@ -3046,24 +3059,24 @@ function k.text_3d(options) end
 --- Invalid or unsupported Lua source is reported as a runtime error.
 ---@class Kinematic.Latex3D: Kinematic.Spatial3D
 ---@field signal fun(self:Kinematic.Latex3D, callback:fun(object:Kinematic.Latex3D, frame:Kinematic.Frame)):Kinematic.Signal Runs a callback after scene evaluation at each frame; returns a signal that can be stopped.
----@field text Kinematic.Property<string> LaTeX math source, without dollar delimiters. Default: "e^{i\\pi}+1=0".
----@field size Kinematic.Property<number> Formula size in world units. Default: 1. Minimum: 0.
----@field thickness Kinematic.Property<number> Extra glyph thickness in world units. Default: 0. Minimum: 0.
----@field depth Kinematic.Property<number> Extrusion depth in world units. Default: 0.1. Minimum: 0.
----@field selection Kinematic.Property<Kinematic.LatexSelection> Mark identifiers that retain full opacity. An empty list restores the whole formula. Default: [].
----@field dim_opacity Kinematic.Property<number> Relative opacity outside the selection. Default: 0.25. Minimum: 0. Maximum: 1.
----@field unlit Kinematic.Property<boolean> Draws the surface without lighting when true. Default: false.
----@field albedo Kinematic.ColorProperty Base surface color used by lighting. Default: [1, 1, 1, 1].
----@field metallic Kinematic.Property<number> Metallic fraction, from zero for a dielectric to one for a metal. Default: 0. Minimum: 0. Maximum: 1.
----@field roughness Kinematic.Property<number> Surface roughness, from 0.04 for a smooth surface to one for a rough surface. Default: 0.7. Minimum: 0.04. Maximum: 1.
----@field outline_color Kinematic.ColorProperty Color of the mesh outline. Default: [1, 1, 1, 1].
----@field outline_width Kinematic.Property<number> Width of the mesh outline in screen pixels. Default: 0. Minimum: 0.
----@field opacity Kinematic.Property<number> Surface opacity, from zero for transparent to one for opaque. Default: 1. Minimum: 0. Maximum: 1.
----@field position Kinematic.Vec3Property Position relative to the parent in local coordinates. Default: [0, 0, 0].
----@field origin Kinematic.Vec3Property Pivot relative to half the entity size. Values are not clamped. Default: [0, 0, 0].
----@field rotation Kinematic.QuaternionProperty Local orientation as a quaternion. Use k.axis_angle to construct a rotation. Default: [0.0, 0.0, 0.0, 1.0].
----@field scale Kinematic.Vec3Property Local scale multiplier on each axis. Default: [1, 1, 1].
----@field visibility Kinematic.Property<boolean> Whether this entity and, for containers, its subtree are drawn. Default: true.
+---@field text Kinematic.Track<string> LaTeX math source, without dollar delimiters. Default: "e^{i\\pi}+1=0".
+---@field size Kinematic.Track<number> Formula size in world units. Default: 1. Minimum: 0.
+---@field thickness Kinematic.Track<number> Extra glyph thickness in world units. Default: 0. Minimum: 0.
+---@field depth Kinematic.Track<number> Extrusion depth in world units. Default: 0.1. Minimum: 0.
+---@field selection Kinematic.Track<Kinematic.LatexSelection> Mark identifiers that retain full opacity. An empty list restores the whole formula. Default: [].
+---@field dim_opacity Kinematic.Track<number> Relative opacity outside the selection. Default: 0.25. Minimum: 0. Maximum: 1.
+---@field unlit Kinematic.Track<boolean> Draws the surface without lighting when true. Default: false.
+---@field albedo Kinematic.ColorTrack Base surface color used by lighting. Default: [1, 1, 1, 1].
+---@field metallic Kinematic.Track<number> Metallic fraction, from zero for a dielectric to one for a metal. Default: 0. Minimum: 0. Maximum: 1.
+---@field roughness Kinematic.Track<number> Surface roughness, from 0.04 for a smooth surface to one for a rough surface. Default: 0.7. Minimum: 0.04. Maximum: 1.
+---@field outline_color Kinematic.ColorTrack Color of the mesh outline. Default: [1, 1, 1, 1].
+---@field outline_width Kinematic.Track<number> Width of the mesh outline in screen pixels. Default: 0. Minimum: 0.
+---@field opacity Kinematic.Track<number> Surface opacity, from zero for transparent to one for opaque. Default: 1. Minimum: 0. Maximum: 1.
+---@field position Kinematic.Vec3Track Position relative to the parent in local coordinates. Default: [0, 0, 0].
+---@field origin Kinematic.Vec3Track Pivot relative to half the entity size. Values are not clamped. Default: [0, 0, 0].
+---@field rotation Kinematic.QuaternionTrack Local orientation as a quaternion. Use k.axis_angle to construct a rotation. Default: [0.0, 0.0, 0.0, 1.0].
+---@field scale Kinematic.Vec3Track Local scale multiplier on each axis. Default: [1, 1, 1].
+---@field visibility Kinematic.Track<boolean> Whether this entity and, for containers, its subtree are drawn. Default: true.
 local Latex3D = {}
 
 --- Moves matching glyphs and fades added or removed glyphs.
@@ -3085,108 +3098,108 @@ function Latex3D:fade(text) end
 ---@return Kinematic.Animation
 function Latex3D:select(marks) end
 
---- Initial properties and resources for latex_3d.
+--- Initial track values and resources for latex_3d.
 ---@class Kinematic.Latex3DOptions: Kinematic.ResourceOptions
 ---@field id? string Stable identifier used to preserve object identity across reloads.
 ---@field name? string Display name in the scene tree.
----@field text? string LaTeX math source, without dollar delimiters. Default: "e^{i\\pi}+1=0".
----@field size? number Formula size in world units. Default: 1. Minimum: 0.
----@field thickness? number Extra glyph thickness in world units. Default: 0. Minimum: 0.
----@field depth? number Extrusion depth in world units. Default: 0.1. Minimum: 0.
----@field selection? Kinematic.LatexSelection Mark identifiers that retain full opacity. An empty list restores the whole formula. Default: [].
----@field dim_opacity? number Relative opacity outside the selection. Default: 0.25. Minimum: 0. Maximum: 1.
----@field unlit? boolean Draws the surface without lighting when true. Default: false.
----@field albedo? Kinematic.Color|{r?:number,g?:number,b?:number,a?:number} Base surface color used by lighting. Default: [1, 1, 1, 1].
----@field metallic? number Metallic fraction, from zero for a dielectric to one for a metal. Default: 0. Minimum: 0. Maximum: 1.
----@field roughness? number Surface roughness, from 0.04 for a smooth surface to one for a rough surface. Default: 0.7. Minimum: 0.04. Maximum: 1.
----@field outline_color? Kinematic.Color|{r?:number,g?:number,b?:number,a?:number} Color of the mesh outline. Default: [1, 1, 1, 1].
----@field outline_width? number Width of the mesh outline in screen pixels. Default: 0. Minimum: 0.
----@field opacity? number Surface opacity, from zero for transparent to one for opaque. Default: 1. Minimum: 0. Maximum: 1.
----@field position? Kinematic.Vec3|{x?:number,y?:number,z?:number} Position relative to the parent in local coordinates. Default: [0, 0, 0].
----@field origin? Kinematic.Vec3|{x?:number,y?:number,z?:number} Pivot relative to half the entity size. Values are not clamped. Default: [0, 0, 0].
----@field rotation? Kinematic.Quaternion Local orientation as a quaternion. Use k.axis_angle to construct a rotation. Default: [0.0, 0.0, 0.0, 1.0].
----@field scale? Kinematic.Vec3|{x?:number,y?:number,z?:number} Local scale multiplier on each axis. Default: [1, 1, 1].
----@field visibility? boolean Whether this entity and, for containers, its subtree are drawn. Default: true.
+---@field text? Kinematic.TrackInput<string> LaTeX math source, without dollar delimiters. Default: "e^{i\\pi}+1=0".
+---@field size? Kinematic.TrackInput<number> Formula size in world units. Default: 1. Minimum: 0.
+---@field thickness? Kinematic.TrackInput<number> Extra glyph thickness in world units. Default: 0. Minimum: 0.
+---@field depth? Kinematic.TrackInput<number> Extrusion depth in world units. Default: 0.1. Minimum: 0.
+---@field selection? Kinematic.TrackInput<Kinematic.LatexSelection> Mark identifiers that retain full opacity. An empty list restores the whole formula. Default: [].
+---@field dim_opacity? Kinematic.TrackInput<number> Relative opacity outside the selection. Default: 0.25. Minimum: 0. Maximum: 1.
+---@field unlit? Kinematic.TrackInput<boolean> Draws the surface without lighting when true. Default: false.
+---@field albedo? Kinematic.TrackInput<Kinematic.Color>|{r?:Kinematic.TrackInput<number>,g?:Kinematic.TrackInput<number>,b?:Kinematic.TrackInput<number>,a?:Kinematic.TrackInput<number>} Base surface color used by lighting. Default: [1, 1, 1, 1].
+---@field metallic? Kinematic.TrackInput<number> Metallic fraction, from zero for a dielectric to one for a metal. Default: 0. Minimum: 0. Maximum: 1.
+---@field roughness? Kinematic.TrackInput<number> Surface roughness, from 0.04 for a smooth surface to one for a rough surface. Default: 0.7. Minimum: 0.04. Maximum: 1.
+---@field outline_color? Kinematic.TrackInput<Kinematic.Color>|{r?:Kinematic.TrackInput<number>,g?:Kinematic.TrackInput<number>,b?:Kinematic.TrackInput<number>,a?:Kinematic.TrackInput<number>} Color of the mesh outline. Default: [1, 1, 1, 1].
+---@field outline_width? Kinematic.TrackInput<number> Width of the mesh outline in screen pixels. Default: 0. Minimum: 0.
+---@field opacity? Kinematic.TrackInput<number> Surface opacity, from zero for transparent to one for opaque. Default: 1. Minimum: 0. Maximum: 1.
+---@field position? Kinematic.TrackInput<Kinematic.Vec3>|{x?:Kinematic.TrackInput<number>,y?:Kinematic.TrackInput<number>,z?:Kinematic.TrackInput<number>} Position relative to the parent in local coordinates. Default: [0, 0, 0].
+---@field origin? Kinematic.TrackInput<Kinematic.Vec3>|{x?:Kinematic.TrackInput<number>,y?:Kinematic.TrackInput<number>,z?:Kinematic.TrackInput<number>} Pivot relative to half the entity size. Values are not clamped. Default: [0, 0, 0].
+---@field rotation? Kinematic.TrackInput<Kinematic.Quaternion> Local orientation as a quaternion. Use k.axis_angle to construct a rotation. Default: [0.0, 0.0, 0.0, 1.0].
+---@field scale? Kinematic.TrackInput<Kinematic.Vec3>|{x?:Kinematic.TrackInput<number>,y?:Kinematic.TrackInput<number>,z?:Kinematic.TrackInput<number>} Local scale multiplier on each axis. Default: [1, 1, 1].
+---@field visibility? Kinematic.TrackInput<boolean> Whether this entity and, for containers, its subtree are drawn. Default: true.
 
 --- Built-in extruded LaTeX math scene object.
 --- 
 --- Supports mathematical LaTeX accepted by RaTeX in display style.
 --- Invalid or unsupported Lua source is reported as a runtime error.
 --- Creates an object in this scene; attach it to a group or canvas to activate it.
----@param options? Kinematic.Latex3DOptions Initial properties, name, identifier, and resources.
+---@param options? Kinematic.Latex3DOptions Track initializers, name, identifier, and resources.
 ---@return Kinematic.Latex3D
 function k.latex_3d(options) end
 
 --- Container inheriting three-dimensional transforms.
 ---@class Kinematic.Group3D: Kinematic.Spatial3D
 ---@field signal fun(self:Kinematic.Group3D, callback:fun(object:Kinematic.Group3D, frame:Kinematic.Frame)):Kinematic.Signal Runs a callback after scene evaluation at each frame; returns a signal that can be stopped.
----@field position Kinematic.Vec3Property Position relative to the parent in local coordinates. Default: [0, 0, 0].
----@field origin Kinematic.Vec3Property Pivot relative to half the entity size. Values are not clamped. Default: [0, 0, 0].
----@field rotation Kinematic.QuaternionProperty Local orientation as a quaternion. Use k.axis_angle to construct a rotation. Default: [0.0, 0.0, 0.0, 1.0].
----@field scale Kinematic.Vec3Property Local scale multiplier on each axis. Default: [1, 1, 1].
----@field visibility Kinematic.Property<boolean> Whether this entity and, for containers, its subtree are drawn. Default: true.
+---@field position Kinematic.Vec3Track Position relative to the parent in local coordinates. Default: [0, 0, 0].
+---@field origin Kinematic.Vec3Track Pivot relative to half the entity size. Values are not clamped. Default: [0, 0, 0].
+---@field rotation Kinematic.QuaternionTrack Local orientation as a quaternion. Use k.axis_angle to construct a rotation. Default: [0.0, 0.0, 0.0, 1.0].
+---@field scale Kinematic.Vec3Track Local scale multiplier on each axis. Default: [1, 1, 1].
+---@field visibility Kinematic.Track<boolean> Whether this entity and, for containers, its subtree are drawn. Default: true.
 local Group3D = {}
 
---- Initial properties and resources for group_3d.
+--- Initial track values and resources for group_3d.
 ---@class Kinematic.Group3DOptions: Kinematic.ResourceOptions
 ---@field id? string Stable identifier used to preserve object identity across reloads.
 ---@field name? string Display name in the scene tree.
----@field position? Kinematic.Vec3|{x?:number,y?:number,z?:number} Position relative to the parent in local coordinates. Default: [0, 0, 0].
----@field origin? Kinematic.Vec3|{x?:number,y?:number,z?:number} Pivot relative to half the entity size. Values are not clamped. Default: [0, 0, 0].
----@field rotation? Kinematic.Quaternion Local orientation as a quaternion. Use k.axis_angle to construct a rotation. Default: [0.0, 0.0, 0.0, 1.0].
----@field scale? Kinematic.Vec3|{x?:number,y?:number,z?:number} Local scale multiplier on each axis. Default: [1, 1, 1].
----@field visibility? boolean Whether this entity and, for containers, its subtree are drawn. Default: true.
+---@field position? Kinematic.TrackInput<Kinematic.Vec3>|{x?:Kinematic.TrackInput<number>,y?:Kinematic.TrackInput<number>,z?:Kinematic.TrackInput<number>} Position relative to the parent in local coordinates. Default: [0, 0, 0].
+---@field origin? Kinematic.TrackInput<Kinematic.Vec3>|{x?:Kinematic.TrackInput<number>,y?:Kinematic.TrackInput<number>,z?:Kinematic.TrackInput<number>} Pivot relative to half the entity size. Values are not clamped. Default: [0, 0, 0].
+---@field rotation? Kinematic.TrackInput<Kinematic.Quaternion> Local orientation as a quaternion. Use k.axis_angle to construct a rotation. Default: [0.0, 0.0, 0.0, 1.0].
+---@field scale? Kinematic.TrackInput<Kinematic.Vec3>|{x?:Kinematic.TrackInput<number>,y?:Kinematic.TrackInput<number>,z?:Kinematic.TrackInput<number>} Local scale multiplier on each axis. Default: [1, 1, 1].
+---@field visibility? Kinematic.TrackInput<boolean> Whether this entity and, for containers, its subtree are drawn. Default: true.
 
 --- Container inheriting three-dimensional transforms.
 --- Creates an object in this scene; attach it to a group or canvas to activate it.
----@param options? Kinematic.Group3DOptions Initial properties, name, identifier, and resources.
+---@param options? Kinematic.Group3DOptions Track initializers, name, identifier, and resources.
 ---@return Kinematic.Group3D
 function k.group_3d(options) end
 
 --- A three-dimensional node that lays out its children procedurally.
 ---@class Kinematic.Container3D: Kinematic.Spatial3D
 ---@field signal fun(self:Kinematic.Container3D, callback:fun(object:Kinematic.Container3D, frame:Kinematic.Frame)):Kinematic.Signal Runs a callback after scene evaluation at each frame; returns a signal that can be stopped.
----@field gap Kinematic.Vec3Property Spacing between children on each layout axis in local coordinates. Default: [0, 0, 0].
----@field direction Kinematic.Property<'horizontal'|'horizontal_reverse'|'vertical'|'vertical_reverse'|'depth'|'depth_reverse'> Axis and direction used to arrange the container children. Default: "horizontal".
----@field position Kinematic.Vec3Property Position relative to the parent in local coordinates. Default: [0, 0, 0].
----@field origin Kinematic.Vec3Property Pivot relative to half the entity size. Values are not clamped. Default: [0, 0, 0].
----@field rotation Kinematic.QuaternionProperty Local orientation as a quaternion. Use k.axis_angle to construct a rotation. Default: [0.0, 0.0, 0.0, 1.0].
----@field scale Kinematic.Vec3Property Local scale multiplier on each axis. Default: [1, 1, 1].
----@field visibility Kinematic.Property<boolean> Whether this entity and, for containers, its subtree are drawn. Default: true.
+---@field gap Kinematic.Vec3Track Spacing between children on each layout axis in local coordinates. Default: [0, 0, 0].
+---@field direction Kinematic.Track<'horizontal'|'horizontal_reverse'|'vertical'|'vertical_reverse'|'depth'|'depth_reverse'> Axis and direction used to arrange the container children. Default: "horizontal".
+---@field position Kinematic.Vec3Track Position relative to the parent in local coordinates. Default: [0, 0, 0].
+---@field origin Kinematic.Vec3Track Pivot relative to half the entity size. Values are not clamped. Default: [0, 0, 0].
+---@field rotation Kinematic.QuaternionTrack Local orientation as a quaternion. Use k.axis_angle to construct a rotation. Default: [0.0, 0.0, 0.0, 1.0].
+---@field scale Kinematic.Vec3Track Local scale multiplier on each axis. Default: [1, 1, 1].
+---@field visibility Kinematic.Track<boolean> Whether this entity and, for containers, its subtree are drawn. Default: true.
 local Container3D = {}
 
---- Initial properties and resources for container_3d.
+--- Initial track values and resources for container_3d.
 ---@class Kinematic.Container3DOptions: Kinematic.ResourceOptions
 ---@field id? string Stable identifier used to preserve object identity across reloads.
 ---@field name? string Display name in the scene tree.
----@field gap? Kinematic.Vec3|{x?:number,y?:number,z?:number} Spacing between children on each layout axis in local coordinates. Default: [0, 0, 0].
----@field direction? 'horizontal'|'horizontal_reverse'|'vertical'|'vertical_reverse'|'depth'|'depth_reverse' Axis and direction used to arrange the container children. Default: "horizontal".
----@field position? Kinematic.Vec3|{x?:number,y?:number,z?:number} Position relative to the parent in local coordinates. Default: [0, 0, 0].
----@field origin? Kinematic.Vec3|{x?:number,y?:number,z?:number} Pivot relative to half the entity size. Values are not clamped. Default: [0, 0, 0].
----@field rotation? Kinematic.Quaternion Local orientation as a quaternion. Use k.axis_angle to construct a rotation. Default: [0.0, 0.0, 0.0, 1.0].
----@field scale? Kinematic.Vec3|{x?:number,y?:number,z?:number} Local scale multiplier on each axis. Default: [1, 1, 1].
----@field visibility? boolean Whether this entity and, for containers, its subtree are drawn. Default: true.
+---@field gap? Kinematic.TrackInput<Kinematic.Vec3>|{x?:Kinematic.TrackInput<number>,y?:Kinematic.TrackInput<number>,z?:Kinematic.TrackInput<number>} Spacing between children on each layout axis in local coordinates. Default: [0, 0, 0].
+---@field direction? Kinematic.TrackInput<'horizontal'|'horizontal_reverse'|'vertical'|'vertical_reverse'|'depth'|'depth_reverse'> Axis and direction used to arrange the container children. Default: "horizontal".
+---@field position? Kinematic.TrackInput<Kinematic.Vec3>|{x?:Kinematic.TrackInput<number>,y?:Kinematic.TrackInput<number>,z?:Kinematic.TrackInput<number>} Position relative to the parent in local coordinates. Default: [0, 0, 0].
+---@field origin? Kinematic.TrackInput<Kinematic.Vec3>|{x?:Kinematic.TrackInput<number>,y?:Kinematic.TrackInput<number>,z?:Kinematic.TrackInput<number>} Pivot relative to half the entity size. Values are not clamped. Default: [0, 0, 0].
+---@field rotation? Kinematic.TrackInput<Kinematic.Quaternion> Local orientation as a quaternion. Use k.axis_angle to construct a rotation. Default: [0.0, 0.0, 0.0, 1.0].
+---@field scale? Kinematic.TrackInput<Kinematic.Vec3>|{x?:Kinematic.TrackInput<number>,y?:Kinematic.TrackInput<number>,z?:Kinematic.TrackInput<number>} Local scale multiplier on each axis. Default: [1, 1, 1].
+---@field visibility? Kinematic.TrackInput<boolean> Whether this entity and, for containers, its subtree are drawn. Default: true.
 
 --- A three-dimensional node that lays out its children procedurally.
 --- Creates an object in this scene; attach it to a group or canvas to activate it.
----@param options? Kinematic.Container3DOptions Initial properties, name, identifier, and resources.
+---@param options? Kinematic.Container3DOptions Track initializers, name, identifier, and resources.
 ---@return Kinematic.Container3D
 function k.container_3d(options) end
 
 --- Independent 3D perspective viewport with its own camera.
 ---@class Kinematic.Canvas3D: Kinematic.Object
 ---@field signal fun(self:Kinematic.Canvas3D, callback:fun(object:Kinematic.Canvas3D, frame:Kinematic.Frame)):Kinematic.Signal Runs a callback after scene evaluation at each frame; returns a signal that can be stopped.
----@field clear Kinematic.ColorProperty Color used to clear the canvas before drawing its children. Default: [0, 0, 0, 0].
----@field filter Kinematic.Property<'nearest'|'linear'> Sampling used by previews and projections of this canvas. Defaults to "nearest". Default: "nearest".
----@field camera_mode Kinematic.Property<'perspective'|'orthogonal'> Projection mode. Default: "perspective".
----@field camera_position Kinematic.Vec3Property Position in canvas coordinates. Defaults to `(0, 0, 3)`. Default: [0, 0, 3].
----@field camera_rotation Kinematic.QuaternionProperty Orientation looking along local negative Z, with positive Y up. Default: [0.0, 0.0, 0.0, 1.0].
----@field camera_fov Kinematic.Property<number> Vertical field of view in radians, or view height in orthogonal mode. Default: 0.7853982. Minimum: 0.000001.
----@field camera_near Kinematic.Property<number> Near clipping plane distance. Default: 0.1. Minimum: 0.000001.
----@field camera_far Kinematic.Property<number> Far clipping plane distance. Default: 1000. Minimum: 0.000001.
----@field ambient_color Kinematic.ColorProperty Ambient light color. Alpha does not affect lighting. Default: [1, 1, 1, 1].
----@field ambient_intensity Kinematic.Property<number> Nonnegative ambient light intensity multiplier. Default: 0.4. Minimum: 0.
----@field visibility Kinematic.Property<boolean> Whether this entity and, for containers, its subtree are drawn. Default: true.
+---@field clear Kinematic.ColorTrack Color used to clear the canvas before drawing its children. Default: [0, 0, 0, 0].
+---@field filter Kinematic.Track<'nearest'|'linear'> Sampling used by previews and projections of this canvas. Defaults to "nearest". Default: "nearest".
+---@field camera_mode Kinematic.Track<'perspective'|'orthogonal'> Projection mode. Default: "perspective".
+---@field camera_position Kinematic.Vec3Track Position in canvas coordinates. Defaults to `(0, 0, 3)`. Default: [0, 0, 3].
+---@field camera_rotation Kinematic.QuaternionTrack Orientation looking along local negative Z, with positive Y up. Default: [0.0, 0.0, 0.0, 1.0].
+---@field camera_fov Kinematic.Track<number> Vertical field of view in radians, or view height in orthogonal mode. Default: 0.7853982. Minimum: 0.000001.
+---@field camera_near Kinematic.Track<number> Near clipping plane distance. Default: 0.1. Minimum: 0.000001.
+---@field camera_far Kinematic.Track<number> Far clipping plane distance. Default: 1000. Minimum: 0.000001.
+---@field ambient_color Kinematic.ColorTrack Ambient light color. Alpha does not affect lighting. Default: [1, 1, 1, 1].
+---@field ambient_intensity Kinematic.Track<number> Nonnegative ambient light intensity multiplier. Default: 0.4. Minimum: 0.
+---@field visibility Kinematic.Track<boolean> Whether this entity and, for containers, its subtree are drawn. Default: true.
 local Canvas3D = {}
 
 --- Creates an animation moving a 3D canvas camera to position and aiming at target.
@@ -3200,394 +3213,394 @@ function Canvas3D:focus_camera(options) end
 ---@return Kinematic.Texture
 function Canvas3D:texture() end
 
---- Initial properties and resources for canvas_3d.
+--- Initial track values and resources for canvas_3d.
 ---@class Kinematic.Canvas3DOptions: Kinematic.ResourceOptions
 ---@field id? string Stable identifier used to preserve object identity across reloads.
 ---@field name? string Display name in the scene tree.
----@field clear? Kinematic.Color|{r?:number,g?:number,b?:number,a?:number} Color used to clear the canvas before drawing its children. Default: [0, 0, 0, 0].
----@field filter? 'nearest'|'linear' Sampling used by previews and projections of this canvas. Defaults to "nearest". Default: "nearest".
----@field camera_mode? 'perspective'|'orthogonal' Projection mode. Default: "perspective".
----@field camera_position? Kinematic.Vec3|{x?:number,y?:number,z?:number} Position in canvas coordinates. Defaults to `(0, 0, 3)`. Default: [0, 0, 3].
----@field camera_rotation? Kinematic.Quaternion Orientation looking along local negative Z, with positive Y up. Default: [0.0, 0.0, 0.0, 1.0].
----@field camera_fov? number Vertical field of view in radians, or view height in orthogonal mode. Default: 0.7853982. Minimum: 0.000001.
----@field camera_near? number Near clipping plane distance. Default: 0.1. Minimum: 0.000001.
----@field camera_far? number Far clipping plane distance. Default: 1000. Minimum: 0.000001.
----@field ambient_color? Kinematic.Color|{r?:number,g?:number,b?:number,a?:number} Ambient light color. Alpha does not affect lighting. Default: [1, 1, 1, 1].
----@field ambient_intensity? number Nonnegative ambient light intensity multiplier. Default: 0.4. Minimum: 0.
----@field visibility? boolean Whether this entity and, for containers, its subtree are drawn. Default: true.
+---@field clear? Kinematic.TrackInput<Kinematic.Color>|{r?:Kinematic.TrackInput<number>,g?:Kinematic.TrackInput<number>,b?:Kinematic.TrackInput<number>,a?:Kinematic.TrackInput<number>} Color used to clear the canvas before drawing its children. Default: [0, 0, 0, 0].
+---@field filter? Kinematic.TrackInput<'nearest'|'linear'> Sampling used by previews and projections of this canvas. Defaults to "nearest". Default: "nearest".
+---@field camera_mode? Kinematic.TrackInput<'perspective'|'orthogonal'> Projection mode. Default: "perspective".
+---@field camera_position? Kinematic.TrackInput<Kinematic.Vec3>|{x?:Kinematic.TrackInput<number>,y?:Kinematic.TrackInput<number>,z?:Kinematic.TrackInput<number>} Position in canvas coordinates. Defaults to `(0, 0, 3)`. Default: [0, 0, 3].
+---@field camera_rotation? Kinematic.TrackInput<Kinematic.Quaternion> Orientation looking along local negative Z, with positive Y up. Default: [0.0, 0.0, 0.0, 1.0].
+---@field camera_fov? Kinematic.TrackInput<number> Vertical field of view in radians, or view height in orthogonal mode. Default: 0.7853982. Minimum: 0.000001.
+---@field camera_near? Kinematic.TrackInput<number> Near clipping plane distance. Default: 0.1. Minimum: 0.000001.
+---@field camera_far? Kinematic.TrackInput<number> Far clipping plane distance. Default: 1000. Minimum: 0.000001.
+---@field ambient_color? Kinematic.TrackInput<Kinematic.Color>|{r?:Kinematic.TrackInput<number>,g?:Kinematic.TrackInput<number>,b?:Kinematic.TrackInput<number>,a?:Kinematic.TrackInput<number>} Ambient light color. Alpha does not affect lighting. Default: [1, 1, 1, 1].
+---@field ambient_intensity? Kinematic.TrackInput<number> Nonnegative ambient light intensity multiplier. Default: 0.4. Minimum: 0.
+---@field visibility? Kinematic.TrackInput<boolean> Whether this entity and, for containers, its subtree are drawn. Default: true.
 
 --- Independent 3D perspective viewport with its own camera.
 --- Creates an object in this scene; attach it to a group or canvas to activate it.
----@param options? Kinematic.Canvas3DOptions Initial properties, name, identifier, and resources.
+---@param options? Kinematic.Canvas3DOptions Track initializers, name, identifier, and resources.
 ---@return Kinematic.Canvas3D
 function k.canvas_3d(options) end
 
 --- Unlit 3D plane sampling the premultiplied output of a canvas.
 ---@class Kinematic.Projection3D: Kinematic.Spatial3D
 ---@field signal fun(self:Kinematic.Projection3D, callback:fun(object:Kinematic.Projection3D, frame:Kinematic.Frame)):Kinematic.Signal Runs a callback after scene evaluation at each frame; returns a signal that can be stopped.
----@field size Kinematic.Vec2Property Geometry dimensions in local coordinates. Default: [1, 1].
----@field position Kinematic.Vec3Property Position relative to the parent in local coordinates. Default: [0, 0, 0].
----@field origin Kinematic.Vec3Property Pivot relative to half the entity size. Values are not clamped. Default: [0, 0, 0].
----@field rotation Kinematic.QuaternionProperty Local orientation as a quaternion. Use k.axis_angle to construct a rotation. Default: [0.0, 0.0, 0.0, 1.0].
----@field scale Kinematic.Vec3Property Local scale multiplier on each axis. Default: [1, 1, 1].
----@field visibility Kinematic.Property<boolean> Whether this entity and, for containers, its subtree are drawn. Default: true.
+---@field size Kinematic.Vec2Track Geometry dimensions in local coordinates. Default: [1, 1].
+---@field position Kinematic.Vec3Track Position relative to the parent in local coordinates. Default: [0, 0, 0].
+---@field origin Kinematic.Vec3Track Pivot relative to half the entity size. Values are not clamped. Default: [0, 0, 0].
+---@field rotation Kinematic.QuaternionTrack Local orientation as a quaternion. Use k.axis_angle to construct a rotation. Default: [0.0, 0.0, 0.0, 1.0].
+---@field scale Kinematic.Vec3Track Local scale multiplier on each axis. Default: [1, 1, 1].
+---@field visibility Kinematic.Track<boolean> Whether this entity and, for containers, its subtree are drawn. Default: true.
 local Projection3D = {}
 
---- Initial properties and resources for projection_3d.
+--- Initial track values and resources for projection_3d.
 ---@class Kinematic.Projection3DOptions: Kinematic.ResourceOptions
 ---@field id? string Stable identifier used to preserve object identity across reloads.
 ---@field name? string Display name in the scene tree.
----@field size? Kinematic.Vec2|{x?:number,y?:number} Geometry dimensions in local coordinates. Default: [1, 1].
----@field position? Kinematic.Vec3|{x?:number,y?:number,z?:number} Position relative to the parent in local coordinates. Default: [0, 0, 0].
----@field origin? Kinematic.Vec3|{x?:number,y?:number,z?:number} Pivot relative to half the entity size. Values are not clamped. Default: [0, 0, 0].
----@field rotation? Kinematic.Quaternion Local orientation as a quaternion. Use k.axis_angle to construct a rotation. Default: [0.0, 0.0, 0.0, 1.0].
----@field scale? Kinematic.Vec3|{x?:number,y?:number,z?:number} Local scale multiplier on each axis. Default: [1, 1, 1].
----@field visibility? boolean Whether this entity and, for containers, its subtree are drawn. Default: true.
+---@field size? Kinematic.TrackInput<Kinematic.Vec2>|{x?:Kinematic.TrackInput<number>,y?:Kinematic.TrackInput<number>} Geometry dimensions in local coordinates. Default: [1, 1].
+---@field position? Kinematic.TrackInput<Kinematic.Vec3>|{x?:Kinematic.TrackInput<number>,y?:Kinematic.TrackInput<number>,z?:Kinematic.TrackInput<number>} Position relative to the parent in local coordinates. Default: [0, 0, 0].
+---@field origin? Kinematic.TrackInput<Kinematic.Vec3>|{x?:Kinematic.TrackInput<number>,y?:Kinematic.TrackInput<number>,z?:Kinematic.TrackInput<number>} Pivot relative to half the entity size. Values are not clamped. Default: [0, 0, 0].
+---@field rotation? Kinematic.TrackInput<Kinematic.Quaternion> Local orientation as a quaternion. Use k.axis_angle to construct a rotation. Default: [0.0, 0.0, 0.0, 1.0].
+---@field scale? Kinematic.TrackInput<Kinematic.Vec3>|{x?:Kinematic.TrackInput<number>,y?:Kinematic.TrackInput<number>,z?:Kinematic.TrackInput<number>} Local scale multiplier on each axis. Default: [1, 1, 1].
+---@field visibility? Kinematic.TrackInput<boolean> Whether this entity and, for containers, its subtree are drawn. Default: true.
 
 --- Unlit 3D plane sampling the premultiplied output of a canvas.
 --- Creates an object in this scene; attach it to a group or canvas to activate it.
----@param options? Kinematic.Projection3DOptions Initial properties, name, identifier, and resources.
+---@param options? Kinematic.Projection3DOptions Track initializers, name, identifier, and resources.
 ---@return Kinematic.Projection3D
 function k.projection_3d(options) end
 
 --- Light shining along its local negative Z axis.
 ---@class Kinematic.DirectionalLight3D: Kinematic.Spatial3D
 ---@field signal fun(self:Kinematic.DirectionalLight3D, callback:fun(object:Kinematic.DirectionalLight3D, frame:Kinematic.Frame)):Kinematic.Signal Runs a callback after scene evaluation at each frame; returns a signal that can be stopped.
----@field color Kinematic.ColorProperty Color emitted by the light. Default: [1, 1, 1, 1].
----@field intensity Kinematic.Property<number> Nonnegative light intensity multiplier. Default: 1. Minimum: 0.
----@field position Kinematic.Vec3Property Position relative to the parent in local coordinates. Default: [0, 0, 0].
----@field origin Kinematic.Vec3Property Pivot relative to half the entity size. Values are not clamped. Default: [0, 0, 0].
----@field rotation Kinematic.QuaternionProperty Local orientation as a quaternion. Use k.axis_angle to construct a rotation. Default: [0.0, 0.0, 0.0, 1.0].
----@field scale Kinematic.Vec3Property Local scale multiplier on each axis. Default: [1, 1, 1].
----@field visibility Kinematic.Property<boolean> Whether this entity and, for containers, its subtree are drawn. Default: true.
+---@field color Kinematic.ColorTrack Color emitted by the light. Default: [1, 1, 1, 1].
+---@field intensity Kinematic.Track<number> Nonnegative light intensity multiplier. Default: 1. Minimum: 0.
+---@field position Kinematic.Vec3Track Position relative to the parent in local coordinates. Default: [0, 0, 0].
+---@field origin Kinematic.Vec3Track Pivot relative to half the entity size. Values are not clamped. Default: [0, 0, 0].
+---@field rotation Kinematic.QuaternionTrack Local orientation as a quaternion. Use k.axis_angle to construct a rotation. Default: [0.0, 0.0, 0.0, 1.0].
+---@field scale Kinematic.Vec3Track Local scale multiplier on each axis. Default: [1, 1, 1].
+---@field visibility Kinematic.Track<boolean> Whether this entity and, for containers, its subtree are drawn. Default: true.
 local DirectionalLight3D = {}
 
---- Initial properties and resources for directional_light.
+--- Initial track values and resources for directional_light.
 ---@class Kinematic.DirectionalLight3DOptions: Kinematic.ResourceOptions
 ---@field id? string Stable identifier used to preserve object identity across reloads.
 ---@field name? string Display name in the scene tree.
----@field color? Kinematic.Color|{r?:number,g?:number,b?:number,a?:number} Color emitted by the light. Default: [1, 1, 1, 1].
----@field intensity? number Nonnegative light intensity multiplier. Default: 1. Minimum: 0.
----@field position? Kinematic.Vec3|{x?:number,y?:number,z?:number} Position relative to the parent in local coordinates. Default: [0, 0, 0].
----@field origin? Kinematic.Vec3|{x?:number,y?:number,z?:number} Pivot relative to half the entity size. Values are not clamped. Default: [0, 0, 0].
----@field rotation? Kinematic.Quaternion Local orientation as a quaternion. Use k.axis_angle to construct a rotation. Default: [0.0, 0.0, 0.0, 1.0].
----@field scale? Kinematic.Vec3|{x?:number,y?:number,z?:number} Local scale multiplier on each axis. Default: [1, 1, 1].
----@field visibility? boolean Whether this entity and, for containers, its subtree are drawn. Default: true.
+---@field color? Kinematic.TrackInput<Kinematic.Color>|{r?:Kinematic.TrackInput<number>,g?:Kinematic.TrackInput<number>,b?:Kinematic.TrackInput<number>,a?:Kinematic.TrackInput<number>} Color emitted by the light. Default: [1, 1, 1, 1].
+---@field intensity? Kinematic.TrackInput<number> Nonnegative light intensity multiplier. Default: 1. Minimum: 0.
+---@field position? Kinematic.TrackInput<Kinematic.Vec3>|{x?:Kinematic.TrackInput<number>,y?:Kinematic.TrackInput<number>,z?:Kinematic.TrackInput<number>} Position relative to the parent in local coordinates. Default: [0, 0, 0].
+---@field origin? Kinematic.TrackInput<Kinematic.Vec3>|{x?:Kinematic.TrackInput<number>,y?:Kinematic.TrackInput<number>,z?:Kinematic.TrackInput<number>} Pivot relative to half the entity size. Values are not clamped. Default: [0, 0, 0].
+---@field rotation? Kinematic.TrackInput<Kinematic.Quaternion> Local orientation as a quaternion. Use k.axis_angle to construct a rotation. Default: [0.0, 0.0, 0.0, 1.0].
+---@field scale? Kinematic.TrackInput<Kinematic.Vec3>|{x?:Kinematic.TrackInput<number>,y?:Kinematic.TrackInput<number>,z?:Kinematic.TrackInput<number>} Local scale multiplier on each axis. Default: [1, 1, 1].
+---@field visibility? Kinematic.TrackInput<boolean> Whether this entity and, for containers, its subtree are drawn. Default: true.
 
 --- Light shining along its local negative Z axis.
 --- Creates an object in this scene; attach it to a group or canvas to activate it.
----@param options? Kinematic.DirectionalLight3DOptions Initial properties, name, identifier, and resources.
+---@param options? Kinematic.DirectionalLight3DOptions Track initializers, name, identifier, and resources.
 ---@return Kinematic.DirectionalLight3D
 function k.directional_light(options) end
 
 --- Light shining in every direction from its position.
 ---@class Kinematic.PointLight3D: Kinematic.Spatial3D
 ---@field signal fun(self:Kinematic.PointLight3D, callback:fun(object:Kinematic.PointLight3D, frame:Kinematic.Frame)):Kinematic.Signal Runs a callback after scene evaluation at each frame; returns a signal that can be stopped.
----@field color Kinematic.ColorProperty Color emitted by the light. Default: [1, 1, 1, 1].
----@field intensity Kinematic.Property<number> Nonnegative light intensity multiplier. Default: 1. Minimum: 0.
----@field constant Kinematic.Property<number> Constant term of light falloff: 1 / (constant + linear * distance + quadratic * distance squared). Default: 1. Minimum: 0.
----@field linear Kinematic.Property<number> Linear coefficient of light falloff with distance. Default: 0. Minimum: 0.
----@field quadratic Kinematic.Property<number> Quadratic coefficient of light falloff with distance squared. Default: 0. Minimum: 0.
----@field position Kinematic.Vec3Property Position relative to the parent in local coordinates. Default: [0, 0, 0].
----@field origin Kinematic.Vec3Property Pivot relative to half the entity size. Values are not clamped. Default: [0, 0, 0].
----@field rotation Kinematic.QuaternionProperty Local orientation as a quaternion. Use k.axis_angle to construct a rotation. Default: [0.0, 0.0, 0.0, 1.0].
----@field scale Kinematic.Vec3Property Local scale multiplier on each axis. Default: [1, 1, 1].
----@field visibility Kinematic.Property<boolean> Whether this entity and, for containers, its subtree are drawn. Default: true.
+---@field color Kinematic.ColorTrack Color emitted by the light. Default: [1, 1, 1, 1].
+---@field intensity Kinematic.Track<number> Nonnegative light intensity multiplier. Default: 1. Minimum: 0.
+---@field constant Kinematic.Track<number> Constant term of light falloff: 1 / (constant + linear * distance + quadratic * distance squared). Default: 1. Minimum: 0.
+---@field linear Kinematic.Track<number> Linear coefficient of light falloff with distance. Default: 0. Minimum: 0.
+---@field quadratic Kinematic.Track<number> Quadratic coefficient of light falloff with distance squared. Default: 0. Minimum: 0.
+---@field position Kinematic.Vec3Track Position relative to the parent in local coordinates. Default: [0, 0, 0].
+---@field origin Kinematic.Vec3Track Pivot relative to half the entity size. Values are not clamped. Default: [0, 0, 0].
+---@field rotation Kinematic.QuaternionTrack Local orientation as a quaternion. Use k.axis_angle to construct a rotation. Default: [0.0, 0.0, 0.0, 1.0].
+---@field scale Kinematic.Vec3Track Local scale multiplier on each axis. Default: [1, 1, 1].
+---@field visibility Kinematic.Track<boolean> Whether this entity and, for containers, its subtree are drawn. Default: true.
 local PointLight3D = {}
 
---- Initial properties and resources for point_light.
+--- Initial track values and resources for point_light.
 ---@class Kinematic.PointLight3DOptions: Kinematic.ResourceOptions
 ---@field id? string Stable identifier used to preserve object identity across reloads.
 ---@field name? string Display name in the scene tree.
----@field color? Kinematic.Color|{r?:number,g?:number,b?:number,a?:number} Color emitted by the light. Default: [1, 1, 1, 1].
----@field intensity? number Nonnegative light intensity multiplier. Default: 1. Minimum: 0.
----@field constant? number Constant term of light falloff: 1 / (constant + linear * distance + quadratic * distance squared). Default: 1. Minimum: 0.
----@field linear? number Linear coefficient of light falloff with distance. Default: 0. Minimum: 0.
----@field quadratic? number Quadratic coefficient of light falloff with distance squared. Default: 0. Minimum: 0.
----@field position? Kinematic.Vec3|{x?:number,y?:number,z?:number} Position relative to the parent in local coordinates. Default: [0, 0, 0].
----@field origin? Kinematic.Vec3|{x?:number,y?:number,z?:number} Pivot relative to half the entity size. Values are not clamped. Default: [0, 0, 0].
----@field rotation? Kinematic.Quaternion Local orientation as a quaternion. Use k.axis_angle to construct a rotation. Default: [0.0, 0.0, 0.0, 1.0].
----@field scale? Kinematic.Vec3|{x?:number,y?:number,z?:number} Local scale multiplier on each axis. Default: [1, 1, 1].
----@field visibility? boolean Whether this entity and, for containers, its subtree are drawn. Default: true.
+---@field color? Kinematic.TrackInput<Kinematic.Color>|{r?:Kinematic.TrackInput<number>,g?:Kinematic.TrackInput<number>,b?:Kinematic.TrackInput<number>,a?:Kinematic.TrackInput<number>} Color emitted by the light. Default: [1, 1, 1, 1].
+---@field intensity? Kinematic.TrackInput<number> Nonnegative light intensity multiplier. Default: 1. Minimum: 0.
+---@field constant? Kinematic.TrackInput<number> Constant term of light falloff: 1 / (constant + linear * distance + quadratic * distance squared). Default: 1. Minimum: 0.
+---@field linear? Kinematic.TrackInput<number> Linear coefficient of light falloff with distance. Default: 0. Minimum: 0.
+---@field quadratic? Kinematic.TrackInput<number> Quadratic coefficient of light falloff with distance squared. Default: 0. Minimum: 0.
+---@field position? Kinematic.TrackInput<Kinematic.Vec3>|{x?:Kinematic.TrackInput<number>,y?:Kinematic.TrackInput<number>,z?:Kinematic.TrackInput<number>} Position relative to the parent in local coordinates. Default: [0, 0, 0].
+---@field origin? Kinematic.TrackInput<Kinematic.Vec3>|{x?:Kinematic.TrackInput<number>,y?:Kinematic.TrackInput<number>,z?:Kinematic.TrackInput<number>} Pivot relative to half the entity size. Values are not clamped. Default: [0, 0, 0].
+---@field rotation? Kinematic.TrackInput<Kinematic.Quaternion> Local orientation as a quaternion. Use k.axis_angle to construct a rotation. Default: [0.0, 0.0, 0.0, 1.0].
+---@field scale? Kinematic.TrackInput<Kinematic.Vec3>|{x?:Kinematic.TrackInput<number>,y?:Kinematic.TrackInput<number>,z?:Kinematic.TrackInput<number>} Local scale multiplier on each axis. Default: [1, 1, 1].
+---@field visibility? Kinematic.TrackInput<boolean> Whether this entity and, for containers, its subtree are drawn. Default: true.
 
 --- Light shining in every direction from its position.
 --- Creates an object in this scene; attach it to a group or canvas to activate it.
----@param options? Kinematic.PointLight3DOptions Initial properties, name, identifier, and resources.
+---@param options? Kinematic.PointLight3DOptions Track initializers, name, identifier, and resources.
 ---@return Kinematic.PointLight3D
 function k.point_light(options) end
 
 --- Light shining in a cone along its local negative Z axis.
 ---@class Kinematic.SpotLight3D: Kinematic.Spatial3D
 ---@field signal fun(self:Kinematic.SpotLight3D, callback:fun(object:Kinematic.SpotLight3D, frame:Kinematic.Frame)):Kinematic.Signal Runs a callback after scene evaluation at each frame; returns a signal that can be stopped.
----@field color Kinematic.ColorProperty Color emitted by the light. Default: [1, 1, 1, 1].
----@field intensity Kinematic.Property<number> Nonnegative light intensity multiplier. Default: 1. Minimum: 0.
----@field constant Kinematic.Property<number> Constant term of light falloff: 1 / (constant + linear * distance + quadratic * distance squared). Default: 1. Minimum: 0.
----@field linear Kinematic.Property<number> Linear coefficient of light falloff with distance. Default: 0. Minimum: 0.
----@field quadratic Kinematic.Property<number> Quadratic coefficient of light falloff with distance squared. Default: 0. Minimum: 0.
----@field cutoff Kinematic.Property<number> Spotlight cone cutoff angle in radians. Default: 0.7853982. Minimum: 0.001. Maximum: 3.14159.
----@field position Kinematic.Vec3Property Position relative to the parent in local coordinates. Default: [0, 0, 0].
----@field origin Kinematic.Vec3Property Pivot relative to half the entity size. Values are not clamped. Default: [0, 0, 0].
----@field rotation Kinematic.QuaternionProperty Local orientation as a quaternion. Use k.axis_angle to construct a rotation. Default: [0.0, 0.0, 0.0, 1.0].
----@field scale Kinematic.Vec3Property Local scale multiplier on each axis. Default: [1, 1, 1].
----@field visibility Kinematic.Property<boolean> Whether this entity and, for containers, its subtree are drawn. Default: true.
+---@field color Kinematic.ColorTrack Color emitted by the light. Default: [1, 1, 1, 1].
+---@field intensity Kinematic.Track<number> Nonnegative light intensity multiplier. Default: 1. Minimum: 0.
+---@field constant Kinematic.Track<number> Constant term of light falloff: 1 / (constant + linear * distance + quadratic * distance squared). Default: 1. Minimum: 0.
+---@field linear Kinematic.Track<number> Linear coefficient of light falloff with distance. Default: 0. Minimum: 0.
+---@field quadratic Kinematic.Track<number> Quadratic coefficient of light falloff with distance squared. Default: 0. Minimum: 0.
+---@field cutoff Kinematic.Track<number> Spotlight cone cutoff angle in radians. Default: 0.7853982. Minimum: 0.001. Maximum: 3.14159.
+---@field position Kinematic.Vec3Track Position relative to the parent in local coordinates. Default: [0, 0, 0].
+---@field origin Kinematic.Vec3Track Pivot relative to half the entity size. Values are not clamped. Default: [0, 0, 0].
+---@field rotation Kinematic.QuaternionTrack Local orientation as a quaternion. Use k.axis_angle to construct a rotation. Default: [0.0, 0.0, 0.0, 1.0].
+---@field scale Kinematic.Vec3Track Local scale multiplier on each axis. Default: [1, 1, 1].
+---@field visibility Kinematic.Track<boolean> Whether this entity and, for containers, its subtree are drawn. Default: true.
 local SpotLight3D = {}
 
---- Initial properties and resources for spot_light.
+--- Initial track values and resources for spot_light.
 ---@class Kinematic.SpotLight3DOptions: Kinematic.ResourceOptions
 ---@field id? string Stable identifier used to preserve object identity across reloads.
 ---@field name? string Display name in the scene tree.
----@field color? Kinematic.Color|{r?:number,g?:number,b?:number,a?:number} Color emitted by the light. Default: [1, 1, 1, 1].
----@field intensity? number Nonnegative light intensity multiplier. Default: 1. Minimum: 0.
----@field constant? number Constant term of light falloff: 1 / (constant + linear * distance + quadratic * distance squared). Default: 1. Minimum: 0.
----@field linear? number Linear coefficient of light falloff with distance. Default: 0. Minimum: 0.
----@field quadratic? number Quadratic coefficient of light falloff with distance squared. Default: 0. Minimum: 0.
----@field cutoff? number Spotlight cone cutoff angle in radians. Default: 0.7853982. Minimum: 0.001. Maximum: 3.14159.
----@field position? Kinematic.Vec3|{x?:number,y?:number,z?:number} Position relative to the parent in local coordinates. Default: [0, 0, 0].
----@field origin? Kinematic.Vec3|{x?:number,y?:number,z?:number} Pivot relative to half the entity size. Values are not clamped. Default: [0, 0, 0].
----@field rotation? Kinematic.Quaternion Local orientation as a quaternion. Use k.axis_angle to construct a rotation. Default: [0.0, 0.0, 0.0, 1.0].
----@field scale? Kinematic.Vec3|{x?:number,y?:number,z?:number} Local scale multiplier on each axis. Default: [1, 1, 1].
----@field visibility? boolean Whether this entity and, for containers, its subtree are drawn. Default: true.
+---@field color? Kinematic.TrackInput<Kinematic.Color>|{r?:Kinematic.TrackInput<number>,g?:Kinematic.TrackInput<number>,b?:Kinematic.TrackInput<number>,a?:Kinematic.TrackInput<number>} Color emitted by the light. Default: [1, 1, 1, 1].
+---@field intensity? Kinematic.TrackInput<number> Nonnegative light intensity multiplier. Default: 1. Minimum: 0.
+---@field constant? Kinematic.TrackInput<number> Constant term of light falloff: 1 / (constant + linear * distance + quadratic * distance squared). Default: 1. Minimum: 0.
+---@field linear? Kinematic.TrackInput<number> Linear coefficient of light falloff with distance. Default: 0. Minimum: 0.
+---@field quadratic? Kinematic.TrackInput<number> Quadratic coefficient of light falloff with distance squared. Default: 0. Minimum: 0.
+---@field cutoff? Kinematic.TrackInput<number> Spotlight cone cutoff angle in radians. Default: 0.7853982. Minimum: 0.001. Maximum: 3.14159.
+---@field position? Kinematic.TrackInput<Kinematic.Vec3>|{x?:Kinematic.TrackInput<number>,y?:Kinematic.TrackInput<number>,z?:Kinematic.TrackInput<number>} Position relative to the parent in local coordinates. Default: [0, 0, 0].
+---@field origin? Kinematic.TrackInput<Kinematic.Vec3>|{x?:Kinematic.TrackInput<number>,y?:Kinematic.TrackInput<number>,z?:Kinematic.TrackInput<number>} Pivot relative to half the entity size. Values are not clamped. Default: [0, 0, 0].
+---@field rotation? Kinematic.TrackInput<Kinematic.Quaternion> Local orientation as a quaternion. Use k.axis_angle to construct a rotation. Default: [0.0, 0.0, 0.0, 1.0].
+---@field scale? Kinematic.TrackInput<Kinematic.Vec3>|{x?:Kinematic.TrackInput<number>,y?:Kinematic.TrackInput<number>,z?:Kinematic.TrackInput<number>} Local scale multiplier on each axis. Default: [1, 1, 1].
+---@field visibility? Kinematic.TrackInput<boolean> Whether this entity and, for containers, its subtree are drawn. Default: true.
 
 --- Light shining in a cone along its local negative Z axis.
 --- Creates an object in this scene; attach it to a group or canvas to activate it.
----@param options? Kinematic.SpotLight3DOptions Initial properties, name, identifier, and resources.
+---@param options? Kinematic.SpotLight3DOptions Track initializers, name, identifier, and resources.
 ---@return Kinematic.SpotLight3D
 function k.spot_light(options) end
 
---- Initial properties and resources for square.
+--- Initial track values and resources for square.
 ---@class Kinematic.RegularPolygon2DOptions_square: Kinematic.ResourceOptions
 ---@field id? string Stable identifier used to preserve object identity across reloads.
 ---@field name? string Display name in the scene tree.
----@field size? Kinematic.Vec2|{x?:number,y?:number} Geometry dimensions in local coordinates. Default: [256, 256].
----@field sides? integer Number of sides of the regular polygon, between 3 and 256. Default: 4. Minimum: 3. Maximum: 256.
----@field fill? Kinematic.Paint|{r?:number,g?:number,b?:number,a?:number} Paint used to fill the style. Default: [1.0, 1.0, 1.0, 1.0].
----@field stroke? Kinematic.Paint|{r?:number,g?:number,b?:number,a?:number} Paint used to outline the style. Default: [1.0, 1.0, 1.0, 1.0].
----@field stroke_width? number Width used to outline the style. Default: 0. Minimum: 0.
----@field position? Kinematic.Vec2|{x?:number,y?:number} Position of the entity. Default: [0, 0].
----@field origin? Kinematic.Vec2|{x?:number,y?:number} Pivot relative to half the entity size. Values are not clamped. Default: [0, 0].
----@field scale? Kinematic.Vec2|{x?:number,y?:number} Scale of the entity on each axis. Default: [1, 1].
----@field rotation? number Rotation of the entity in radians. Default: 0.
----@field visibility? boolean Whether this entity and, for containers, its subtree are drawn. Default: true.
----@field opacity? number Transparency applied while drawing this entity, from `0` to `1`. Default: 1. Minimum: 0. Maximum: 1.
----@field z_index? integer Stacking order among sibling objects. Higher values are drawn in front. Default: 0.
----@field follows_camera? boolean Whether this entity and its subtree are affected by the canvas camera. Default: true.
----@field blur? number Gaussian blur sigma in local canvas units. Default: 0. Minimum: 0.
----@field shadow_offset? Kinematic.Vec2|{x?:number,y?:number} Shadow offset in local canvas units. Default: [0, 0].
----@field shadow_blur? number Shadow blur sigma in local canvas units. Default: 0. Minimum: 0.
----@field shadow_color? Kinematic.Color|{r?:number,g?:number,b?:number,a?:number} Shadow color. Default: [0, 0, 0, 0].
+---@field size? Kinematic.TrackInput<Kinematic.Vec2>|{x?:Kinematic.TrackInput<number>,y?:Kinematic.TrackInput<number>} Geometry dimensions in local coordinates. Default: [256, 256].
+---@field sides? Kinematic.TrackInput<integer> Number of sides of the regular polygon, between 3 and 256. Default: 4. Minimum: 3. Maximum: 256.
+---@field fill? Kinematic.TrackInput<Kinematic.Paint>|{r?:Kinematic.TrackInput<number>,g?:Kinematic.TrackInput<number>,b?:Kinematic.TrackInput<number>,a?:Kinematic.TrackInput<number>} Paint used to fill the style. Default: [1.0, 1.0, 1.0, 1.0].
+---@field stroke? Kinematic.TrackInput<Kinematic.Paint>|{r?:Kinematic.TrackInput<number>,g?:Kinematic.TrackInput<number>,b?:Kinematic.TrackInput<number>,a?:Kinematic.TrackInput<number>} Paint used to outline the style. Default: [1.0, 1.0, 1.0, 1.0].
+---@field stroke_width? Kinematic.TrackInput<number> Width used to outline the style. Default: 0. Minimum: 0.
+---@field position? Kinematic.TrackInput<Kinematic.Vec2>|{x?:Kinematic.TrackInput<number>,y?:Kinematic.TrackInput<number>} Position of the entity. Default: [0, 0].
+---@field origin? Kinematic.TrackInput<Kinematic.Vec2>|{x?:Kinematic.TrackInput<number>,y?:Kinematic.TrackInput<number>} Pivot relative to half the entity size. Values are not clamped. Default: [0, 0].
+---@field scale? Kinematic.TrackInput<Kinematic.Vec2>|{x?:Kinematic.TrackInput<number>,y?:Kinematic.TrackInput<number>} Scale of the entity on each axis. Default: [1, 1].
+---@field rotation? Kinematic.TrackInput<number> Rotation of the entity in radians. Default: 0.
+---@field visibility? Kinematic.TrackInput<boolean> Whether this entity and, for containers, its subtree are drawn. Default: true.
+---@field opacity? Kinematic.TrackInput<number> Transparency applied while drawing this entity, from `0` to `1`. Default: 1. Minimum: 0. Maximum: 1.
+---@field z_index? Kinematic.TrackInput<integer> Stacking order among sibling objects. Higher values are drawn in front. Default: 0.
+---@field follows_camera? Kinematic.TrackInput<boolean> Whether this entity and its subtree are affected by the canvas camera. Default: true.
+---@field blur? Kinematic.TrackInput<number> Gaussian blur sigma in local canvas units. Default: 0. Minimum: 0.
+---@field shadow_offset? Kinematic.TrackInput<Kinematic.Vec2>|{x?:Kinematic.TrackInput<number>,y?:Kinematic.TrackInput<number>} Shadow offset in local canvas units. Default: [0, 0].
+---@field shadow_blur? Kinematic.TrackInput<number> Shadow blur sigma in local canvas units. Default: 0. Minimum: 0.
+---@field shadow_color? Kinematic.TrackInput<Kinematic.Color>|{r?:Kinematic.TrackInput<number>,g?:Kinematic.TrackInput<number>,b?:Kinematic.TrackInput<number>,a?:Kinematic.TrackInput<number>} Shadow color. Default: [0, 0, 0, 0].
 
 --- Built-in regular polygon scene object.
 --- Creates an object in this scene; attach it to a group or canvas to activate it.
----@param options? Kinematic.RegularPolygon2DOptions_square Initial properties, name, identifier, and resources.
+---@param options? Kinematic.RegularPolygon2DOptions_square Track initializers, name, identifier, and resources.
 ---@return Kinematic.RegularPolygon2D
 function k.square(options) end
 
---- Initial properties and resources for triangle_3d.
+--- Initial track values and resources for triangle_3d.
 ---@class Kinematic.RegularPolygon3DOptions_triangle_3d: Kinematic.ResourceOptions
 ---@field id? string Stable identifier used to preserve object identity across reloads.
 ---@field name? string Display name in the scene tree.
----@field size? Kinematic.Vec2|{x?:number,y?:number} Geometry dimensions in local coordinates. Default: [1, 1].
----@field sides? integer Number of sides of the regular polygon, between 3 and 256. Default: 3. Minimum: 3. Maximum: 256.
----@field unlit? boolean Draws the surface without lighting when true. Default: false.
----@field albedo? Kinematic.Color|{r?:number,g?:number,b?:number,a?:number} Base surface color used by lighting. Default: [1, 1, 1, 1].
----@field metallic? number Metallic fraction, from zero for a dielectric to one for a metal. Default: 0. Minimum: 0. Maximum: 1.
----@field roughness? number Surface roughness, from 0.04 for a smooth surface to one for a rough surface. Default: 0.7. Minimum: 0.04. Maximum: 1.
----@field outline_color? Kinematic.Color|{r?:number,g?:number,b?:number,a?:number} Color of the mesh outline. Default: [1, 1, 1, 1].
----@field outline_width? number Width of the mesh outline in screen pixels. Default: 0. Minimum: 0.
----@field opacity? number Surface opacity, from zero for transparent to one for opaque. Default: 1. Minimum: 0. Maximum: 1.
----@field position? Kinematic.Vec3|{x?:number,y?:number,z?:number} Position relative to the parent in local coordinates. Default: [0, 0, 0].
----@field origin? Kinematic.Vec3|{x?:number,y?:number,z?:number} Pivot relative to half the entity size. Values are not clamped. Default: [0, 0, 0].
----@field rotation? Kinematic.Quaternion Local orientation as a quaternion. Use k.axis_angle to construct a rotation. Default: [0.0, 0.0, 0.0, 1.0].
----@field scale? Kinematic.Vec3|{x?:number,y?:number,z?:number} Local scale multiplier on each axis. Default: [1, 1, 1].
----@field visibility? boolean Whether this entity and, for containers, its subtree are drawn. Default: true.
+---@field size? Kinematic.TrackInput<Kinematic.Vec2>|{x?:Kinematic.TrackInput<number>,y?:Kinematic.TrackInput<number>} Geometry dimensions in local coordinates. Default: [1, 1].
+---@field sides? Kinematic.TrackInput<integer> Number of sides of the regular polygon, between 3 and 256. Default: 3. Minimum: 3. Maximum: 256.
+---@field unlit? Kinematic.TrackInput<boolean> Draws the surface without lighting when true. Default: false.
+---@field albedo? Kinematic.TrackInput<Kinematic.Color>|{r?:Kinematic.TrackInput<number>,g?:Kinematic.TrackInput<number>,b?:Kinematic.TrackInput<number>,a?:Kinematic.TrackInput<number>} Base surface color used by lighting. Default: [1, 1, 1, 1].
+---@field metallic? Kinematic.TrackInput<number> Metallic fraction, from zero for a dielectric to one for a metal. Default: 0. Minimum: 0. Maximum: 1.
+---@field roughness? Kinematic.TrackInput<number> Surface roughness, from 0.04 for a smooth surface to one for a rough surface. Default: 0.7. Minimum: 0.04. Maximum: 1.
+---@field outline_color? Kinematic.TrackInput<Kinematic.Color>|{r?:Kinematic.TrackInput<number>,g?:Kinematic.TrackInput<number>,b?:Kinematic.TrackInput<number>,a?:Kinematic.TrackInput<number>} Color of the mesh outline. Default: [1, 1, 1, 1].
+---@field outline_width? Kinematic.TrackInput<number> Width of the mesh outline in screen pixels. Default: 0. Minimum: 0.
+---@field opacity? Kinematic.TrackInput<number> Surface opacity, from zero for transparent to one for opaque. Default: 1. Minimum: 0. Maximum: 1.
+---@field position? Kinematic.TrackInput<Kinematic.Vec3>|{x?:Kinematic.TrackInput<number>,y?:Kinematic.TrackInput<number>,z?:Kinematic.TrackInput<number>} Position relative to the parent in local coordinates. Default: [0, 0, 0].
+---@field origin? Kinematic.TrackInput<Kinematic.Vec3>|{x?:Kinematic.TrackInput<number>,y?:Kinematic.TrackInput<number>,z?:Kinematic.TrackInput<number>} Pivot relative to half the entity size. Values are not clamped. Default: [0, 0, 0].
+---@field rotation? Kinematic.TrackInput<Kinematic.Quaternion> Local orientation as a quaternion. Use k.axis_angle to construct a rotation. Default: [0.0, 0.0, 0.0, 1.0].
+---@field scale? Kinematic.TrackInput<Kinematic.Vec3>|{x?:Kinematic.TrackInput<number>,y?:Kinematic.TrackInput<number>,z?:Kinematic.TrackInput<number>} Local scale multiplier on each axis. Default: [1, 1, 1].
+---@field visibility? Kinematic.TrackInput<boolean> Whether this entity and, for containers, its subtree are drawn. Default: true.
 
 --- Flat regular polygon with its front facing positive Z.
 --- Creates an object in this scene; attach it to a group or canvas to activate it.
----@param options? Kinematic.RegularPolygon3DOptions_triangle_3d Initial properties, name, identifier, and resources.
+---@param options? Kinematic.RegularPolygon3DOptions_triangle_3d Track initializers, name, identifier, and resources.
 ---@return Kinematic.RegularPolygon3D
 function k.triangle_3d(options) end
 
---- Initial properties and resources for square_3d.
+--- Initial track values and resources for square_3d.
 ---@class Kinematic.RegularPolygon3DOptions_square_3d: Kinematic.ResourceOptions
 ---@field id? string Stable identifier used to preserve object identity across reloads.
 ---@field name? string Display name in the scene tree.
----@field size? Kinematic.Vec2|{x?:number,y?:number} Geometry dimensions in local coordinates. Default: [1, 1].
----@field sides? integer Number of sides of the regular polygon, between 3 and 256. Default: 4. Minimum: 3. Maximum: 256.
----@field unlit? boolean Draws the surface without lighting when true. Default: false.
----@field albedo? Kinematic.Color|{r?:number,g?:number,b?:number,a?:number} Base surface color used by lighting. Default: [1, 1, 1, 1].
----@field metallic? number Metallic fraction, from zero for a dielectric to one for a metal. Default: 0. Minimum: 0. Maximum: 1.
----@field roughness? number Surface roughness, from 0.04 for a smooth surface to one for a rough surface. Default: 0.7. Minimum: 0.04. Maximum: 1.
----@field outline_color? Kinematic.Color|{r?:number,g?:number,b?:number,a?:number} Color of the mesh outline. Default: [1, 1, 1, 1].
----@field outline_width? number Width of the mesh outline in screen pixels. Default: 0. Minimum: 0.
----@field opacity? number Surface opacity, from zero for transparent to one for opaque. Default: 1. Minimum: 0. Maximum: 1.
----@field position? Kinematic.Vec3|{x?:number,y?:number,z?:number} Position relative to the parent in local coordinates. Default: [0, 0, 0].
----@field origin? Kinematic.Vec3|{x?:number,y?:number,z?:number} Pivot relative to half the entity size. Values are not clamped. Default: [0, 0, 0].
----@field rotation? Kinematic.Quaternion Local orientation as a quaternion. Use k.axis_angle to construct a rotation. Default: [0.0, 0.0, 0.0, 1.0].
----@field scale? Kinematic.Vec3|{x?:number,y?:number,z?:number} Local scale multiplier on each axis. Default: [1, 1, 1].
----@field visibility? boolean Whether this entity and, for containers, its subtree are drawn. Default: true.
+---@field size? Kinematic.TrackInput<Kinematic.Vec2>|{x?:Kinematic.TrackInput<number>,y?:Kinematic.TrackInput<number>} Geometry dimensions in local coordinates. Default: [1, 1].
+---@field sides? Kinematic.TrackInput<integer> Number of sides of the regular polygon, between 3 and 256. Default: 4. Minimum: 3. Maximum: 256.
+---@field unlit? Kinematic.TrackInput<boolean> Draws the surface without lighting when true. Default: false.
+---@field albedo? Kinematic.TrackInput<Kinematic.Color>|{r?:Kinematic.TrackInput<number>,g?:Kinematic.TrackInput<number>,b?:Kinematic.TrackInput<number>,a?:Kinematic.TrackInput<number>} Base surface color used by lighting. Default: [1, 1, 1, 1].
+---@field metallic? Kinematic.TrackInput<number> Metallic fraction, from zero for a dielectric to one for a metal. Default: 0. Minimum: 0. Maximum: 1.
+---@field roughness? Kinematic.TrackInput<number> Surface roughness, from 0.04 for a smooth surface to one for a rough surface. Default: 0.7. Minimum: 0.04. Maximum: 1.
+---@field outline_color? Kinematic.TrackInput<Kinematic.Color>|{r?:Kinematic.TrackInput<number>,g?:Kinematic.TrackInput<number>,b?:Kinematic.TrackInput<number>,a?:Kinematic.TrackInput<number>} Color of the mesh outline. Default: [1, 1, 1, 1].
+---@field outline_width? Kinematic.TrackInput<number> Width of the mesh outline in screen pixels. Default: 0. Minimum: 0.
+---@field opacity? Kinematic.TrackInput<number> Surface opacity, from zero for transparent to one for opaque. Default: 1. Minimum: 0. Maximum: 1.
+---@field position? Kinematic.TrackInput<Kinematic.Vec3>|{x?:Kinematic.TrackInput<number>,y?:Kinematic.TrackInput<number>,z?:Kinematic.TrackInput<number>} Position relative to the parent in local coordinates. Default: [0, 0, 0].
+---@field origin? Kinematic.TrackInput<Kinematic.Vec3>|{x?:Kinematic.TrackInput<number>,y?:Kinematic.TrackInput<number>,z?:Kinematic.TrackInput<number>} Pivot relative to half the entity size. Values are not clamped. Default: [0, 0, 0].
+---@field rotation? Kinematic.TrackInput<Kinematic.Quaternion> Local orientation as a quaternion. Use k.axis_angle to construct a rotation. Default: [0.0, 0.0, 0.0, 1.0].
+---@field scale? Kinematic.TrackInput<Kinematic.Vec3>|{x?:Kinematic.TrackInput<number>,y?:Kinematic.TrackInput<number>,z?:Kinematic.TrackInput<number>} Local scale multiplier on each axis. Default: [1, 1, 1].
+---@field visibility? Kinematic.TrackInput<boolean> Whether this entity and, for containers, its subtree are drawn. Default: true.
 
 --- Flat regular polygon with its front facing positive Z.
 --- Creates an object in this scene; attach it to a group or canvas to activate it.
----@param options? Kinematic.RegularPolygon3DOptions_square_3d Initial properties, name, identifier, and resources.
+---@param options? Kinematic.RegularPolygon3DOptions_square_3d Track initializers, name, identifier, and resources.
 ---@return Kinematic.RegularPolygon3D
 function k.square_3d(options) end
 
---- Initial properties and resources for circle_3d.
+--- Initial track values and resources for circle_3d.
 ---@class Kinematic.RegularPolygon3DOptions_circle_3d: Kinematic.ResourceOptions
 ---@field id? string Stable identifier used to preserve object identity across reloads.
 ---@field name? string Display name in the scene tree.
----@field size? Kinematic.Vec2|{x?:number,y?:number} Geometry dimensions in local coordinates. Default: [1, 1].
----@field sides? integer Number of sides of the regular polygon, between 3 and 256. Default: 32. Minimum: 3. Maximum: 256.
----@field unlit? boolean Draws the surface without lighting when true. Default: false.
----@field albedo? Kinematic.Color|{r?:number,g?:number,b?:number,a?:number} Base surface color used by lighting. Default: [1, 1, 1, 1].
----@field metallic? number Metallic fraction, from zero for a dielectric to one for a metal. Default: 0. Minimum: 0. Maximum: 1.
----@field roughness? number Surface roughness, from 0.04 for a smooth surface to one for a rough surface. Default: 0.7. Minimum: 0.04. Maximum: 1.
----@field outline_color? Kinematic.Color|{r?:number,g?:number,b?:number,a?:number} Color of the mesh outline. Default: [1, 1, 1, 1].
----@field outline_width? number Width of the mesh outline in screen pixels. Default: 0. Minimum: 0.
----@field opacity? number Surface opacity, from zero for transparent to one for opaque. Default: 1. Minimum: 0. Maximum: 1.
----@field position? Kinematic.Vec3|{x?:number,y?:number,z?:number} Position relative to the parent in local coordinates. Default: [0, 0, 0].
----@field origin? Kinematic.Vec3|{x?:number,y?:number,z?:number} Pivot relative to half the entity size. Values are not clamped. Default: [0, 0, 0].
----@field rotation? Kinematic.Quaternion Local orientation as a quaternion. Use k.axis_angle to construct a rotation. Default: [0.0, 0.0, 0.0, 1.0].
----@field scale? Kinematic.Vec3|{x?:number,y?:number,z?:number} Local scale multiplier on each axis. Default: [1, 1, 1].
----@field visibility? boolean Whether this entity and, for containers, its subtree are drawn. Default: true.
+---@field size? Kinematic.TrackInput<Kinematic.Vec2>|{x?:Kinematic.TrackInput<number>,y?:Kinematic.TrackInput<number>} Geometry dimensions in local coordinates. Default: [1, 1].
+---@field sides? Kinematic.TrackInput<integer> Number of sides of the regular polygon, between 3 and 256. Default: 32. Minimum: 3. Maximum: 256.
+---@field unlit? Kinematic.TrackInput<boolean> Draws the surface without lighting when true. Default: false.
+---@field albedo? Kinematic.TrackInput<Kinematic.Color>|{r?:Kinematic.TrackInput<number>,g?:Kinematic.TrackInput<number>,b?:Kinematic.TrackInput<number>,a?:Kinematic.TrackInput<number>} Base surface color used by lighting. Default: [1, 1, 1, 1].
+---@field metallic? Kinematic.TrackInput<number> Metallic fraction, from zero for a dielectric to one for a metal. Default: 0. Minimum: 0. Maximum: 1.
+---@field roughness? Kinematic.TrackInput<number> Surface roughness, from 0.04 for a smooth surface to one for a rough surface. Default: 0.7. Minimum: 0.04. Maximum: 1.
+---@field outline_color? Kinematic.TrackInput<Kinematic.Color>|{r?:Kinematic.TrackInput<number>,g?:Kinematic.TrackInput<number>,b?:Kinematic.TrackInput<number>,a?:Kinematic.TrackInput<number>} Color of the mesh outline. Default: [1, 1, 1, 1].
+---@field outline_width? Kinematic.TrackInput<number> Width of the mesh outline in screen pixels. Default: 0. Minimum: 0.
+---@field opacity? Kinematic.TrackInput<number> Surface opacity, from zero for transparent to one for opaque. Default: 1. Minimum: 0. Maximum: 1.
+---@field position? Kinematic.TrackInput<Kinematic.Vec3>|{x?:Kinematic.TrackInput<number>,y?:Kinematic.TrackInput<number>,z?:Kinematic.TrackInput<number>} Position relative to the parent in local coordinates. Default: [0, 0, 0].
+---@field origin? Kinematic.TrackInput<Kinematic.Vec3>|{x?:Kinematic.TrackInput<number>,y?:Kinematic.TrackInput<number>,z?:Kinematic.TrackInput<number>} Pivot relative to half the entity size. Values are not clamped. Default: [0, 0, 0].
+---@field rotation? Kinematic.TrackInput<Kinematic.Quaternion> Local orientation as a quaternion. Use k.axis_angle to construct a rotation. Default: [0.0, 0.0, 0.0, 1.0].
+---@field scale? Kinematic.TrackInput<Kinematic.Vec3>|{x?:Kinematic.TrackInput<number>,y?:Kinematic.TrackInput<number>,z?:Kinematic.TrackInput<number>} Local scale multiplier on each axis. Default: [1, 1, 1].
+---@field visibility? Kinematic.TrackInput<boolean> Whether this entity and, for containers, its subtree are drawn. Default: true.
 
 --- Flat regular polygon with its front facing positive Z.
 --- Creates an object in this scene; attach it to a group or canvas to activate it.
----@param options? Kinematic.RegularPolygon3DOptions_circle_3d Initial properties, name, identifier, and resources.
+---@param options? Kinematic.RegularPolygon3DOptions_circle_3d Track initializers, name, identifier, and resources.
 ---@return Kinematic.RegularPolygon3D
 function k.circle_3d(options) end
 
---- Initial properties and resources for tetrahedron.
+--- Initial track values and resources for tetrahedron.
 ---@class Kinematic.PrismOptions_tetrahedron: Kinematic.ResourceOptions
 ---@field id? string Stable identifier used to preserve object identity across reloads.
 ---@field name? string Display name in the scene tree.
----@field size? Kinematic.Vec3|{x?:number,y?:number,z?:number} Geometry dimensions in local coordinates. Default: [1, 1, 1].
----@field sides? integer Number of sides of the regular polygon, between 3 and 256. Default: 3. Minimum: 3. Maximum: 256.
----@field top_cap? boolean Closes the top of the prism when true. Default: true.
----@field bottom_cap? boolean Closes the bottom of the prism when true. Default: true.
----@field unlit? boolean Draws the surface without lighting when true. Default: false.
----@field albedo? Kinematic.Color|{r?:number,g?:number,b?:number,a?:number} Base surface color used by lighting. Default: [1, 1, 1, 1].
----@field metallic? number Metallic fraction, from zero for a dielectric to one for a metal. Default: 0. Minimum: 0. Maximum: 1.
----@field roughness? number Surface roughness, from 0.04 for a smooth surface to one for a rough surface. Default: 0.7. Minimum: 0.04. Maximum: 1.
----@field outline_color? Kinematic.Color|{r?:number,g?:number,b?:number,a?:number} Color of the mesh outline. Default: [1, 1, 1, 1].
----@field outline_width? number Width of the mesh outline in screen pixels. Default: 0. Minimum: 0.
----@field opacity? number Surface opacity, from zero for transparent to one for opaque. Default: 1. Minimum: 0. Maximum: 1.
----@field position? Kinematic.Vec3|{x?:number,y?:number,z?:number} Position relative to the parent in local coordinates. Default: [0, 0, 0].
----@field origin? Kinematic.Vec3|{x?:number,y?:number,z?:number} Pivot relative to half the entity size. Values are not clamped. Default: [0, 0, 0].
----@field rotation? Kinematic.Quaternion Local orientation as a quaternion. Use k.axis_angle to construct a rotation. Default: [0.0, 0.0, 0.0, 1.0].
----@field scale? Kinematic.Vec3|{x?:number,y?:number,z?:number} Local scale multiplier on each axis. Default: [1, 1, 1].
----@field visibility? boolean Whether this entity and, for containers, its subtree are drawn. Default: true.
+---@field size? Kinematic.TrackInput<Kinematic.Vec3>|{x?:Kinematic.TrackInput<number>,y?:Kinematic.TrackInput<number>,z?:Kinematic.TrackInput<number>} Geometry dimensions in local coordinates. Default: [1, 1, 1].
+---@field sides? Kinematic.TrackInput<integer> Number of sides of the regular polygon, between 3 and 256. Default: 3. Minimum: 3. Maximum: 256.
+---@field top_cap? Kinematic.TrackInput<boolean> Closes the top of the prism when true. Default: true.
+---@field bottom_cap? Kinematic.TrackInput<boolean> Closes the bottom of the prism when true. Default: true.
+---@field unlit? Kinematic.TrackInput<boolean> Draws the surface without lighting when true. Default: false.
+---@field albedo? Kinematic.TrackInput<Kinematic.Color>|{r?:Kinematic.TrackInput<number>,g?:Kinematic.TrackInput<number>,b?:Kinematic.TrackInput<number>,a?:Kinematic.TrackInput<number>} Base surface color used by lighting. Default: [1, 1, 1, 1].
+---@field metallic? Kinematic.TrackInput<number> Metallic fraction, from zero for a dielectric to one for a metal. Default: 0. Minimum: 0. Maximum: 1.
+---@field roughness? Kinematic.TrackInput<number> Surface roughness, from 0.04 for a smooth surface to one for a rough surface. Default: 0.7. Minimum: 0.04. Maximum: 1.
+---@field outline_color? Kinematic.TrackInput<Kinematic.Color>|{r?:Kinematic.TrackInput<number>,g?:Kinematic.TrackInput<number>,b?:Kinematic.TrackInput<number>,a?:Kinematic.TrackInput<number>} Color of the mesh outline. Default: [1, 1, 1, 1].
+---@field outline_width? Kinematic.TrackInput<number> Width of the mesh outline in screen pixels. Default: 0. Minimum: 0.
+---@field opacity? Kinematic.TrackInput<number> Surface opacity, from zero for transparent to one for opaque. Default: 1. Minimum: 0. Maximum: 1.
+---@field position? Kinematic.TrackInput<Kinematic.Vec3>|{x?:Kinematic.TrackInput<number>,y?:Kinematic.TrackInput<number>,z?:Kinematic.TrackInput<number>} Position relative to the parent in local coordinates. Default: [0, 0, 0].
+---@field origin? Kinematic.TrackInput<Kinematic.Vec3>|{x?:Kinematic.TrackInput<number>,y?:Kinematic.TrackInput<number>,z?:Kinematic.TrackInput<number>} Pivot relative to half the entity size. Values are not clamped. Default: [0, 0, 0].
+---@field rotation? Kinematic.TrackInput<Kinematic.Quaternion> Local orientation as a quaternion. Use k.axis_angle to construct a rotation. Default: [0.0, 0.0, 0.0, 1.0].
+---@field scale? Kinematic.TrackInput<Kinematic.Vec3>|{x?:Kinematic.TrackInput<number>,y?:Kinematic.TrackInput<number>,z?:Kinematic.TrackInput<number>} Local scale multiplier on each axis. Default: [1, 1, 1].
+---@field visibility? Kinematic.TrackInput<boolean> Whether this entity and, for containers, its subtree are drawn. Default: true.
 
 --- Regular-base prism centered on its local origin.
 --- Creates an object in this scene; attach it to a group or canvas to activate it.
----@param options? Kinematic.PrismOptions_tetrahedron Initial properties, name, identifier, and resources.
+---@param options? Kinematic.PrismOptions_tetrahedron Track initializers, name, identifier, and resources.
 ---@return Kinematic.Prism
 function k.tetrahedron(options) end
 
---- Initial properties and resources for cube.
+--- Initial track values and resources for cube.
 ---@class Kinematic.PrismOptions_cube: Kinematic.ResourceOptions
 ---@field id? string Stable identifier used to preserve object identity across reloads.
 ---@field name? string Display name in the scene tree.
----@field size? Kinematic.Vec3|{x?:number,y?:number,z?:number} Geometry dimensions in local coordinates. Default: [1, 1, 1].
----@field sides? integer Number of sides of the regular polygon, between 3 and 256. Default: 4. Minimum: 3. Maximum: 256.
----@field top_cap? boolean Closes the top of the prism when true. Default: true.
----@field bottom_cap? boolean Closes the bottom of the prism when true. Default: true.
----@field unlit? boolean Draws the surface without lighting when true. Default: false.
----@field albedo? Kinematic.Color|{r?:number,g?:number,b?:number,a?:number} Base surface color used by lighting. Default: [1, 1, 1, 1].
----@field metallic? number Metallic fraction, from zero for a dielectric to one for a metal. Default: 0. Minimum: 0. Maximum: 1.
----@field roughness? number Surface roughness, from 0.04 for a smooth surface to one for a rough surface. Default: 0.7. Minimum: 0.04. Maximum: 1.
----@field outline_color? Kinematic.Color|{r?:number,g?:number,b?:number,a?:number} Color of the mesh outline. Default: [1, 1, 1, 1].
----@field outline_width? number Width of the mesh outline in screen pixels. Default: 0. Minimum: 0.
----@field opacity? number Surface opacity, from zero for transparent to one for opaque. Default: 1. Minimum: 0. Maximum: 1.
----@field position? Kinematic.Vec3|{x?:number,y?:number,z?:number} Position relative to the parent in local coordinates. Default: [0, 0, 0].
----@field origin? Kinematic.Vec3|{x?:number,y?:number,z?:number} Pivot relative to half the entity size. Values are not clamped. Default: [0, 0, 0].
----@field rotation? Kinematic.Quaternion Local orientation as a quaternion. Use k.axis_angle to construct a rotation. Default: [0.0, 0.0, 0.0, 1.0].
----@field scale? Kinematic.Vec3|{x?:number,y?:number,z?:number} Local scale multiplier on each axis. Default: [1, 1, 1].
----@field visibility? boolean Whether this entity and, for containers, its subtree are drawn. Default: true.
+---@field size? Kinematic.TrackInput<Kinematic.Vec3>|{x?:Kinematic.TrackInput<number>,y?:Kinematic.TrackInput<number>,z?:Kinematic.TrackInput<number>} Geometry dimensions in local coordinates. Default: [1, 1, 1].
+---@field sides? Kinematic.TrackInput<integer> Number of sides of the regular polygon, between 3 and 256. Default: 4. Minimum: 3. Maximum: 256.
+---@field top_cap? Kinematic.TrackInput<boolean> Closes the top of the prism when true. Default: true.
+---@field bottom_cap? Kinematic.TrackInput<boolean> Closes the bottom of the prism when true. Default: true.
+---@field unlit? Kinematic.TrackInput<boolean> Draws the surface without lighting when true. Default: false.
+---@field albedo? Kinematic.TrackInput<Kinematic.Color>|{r?:Kinematic.TrackInput<number>,g?:Kinematic.TrackInput<number>,b?:Kinematic.TrackInput<number>,a?:Kinematic.TrackInput<number>} Base surface color used by lighting. Default: [1, 1, 1, 1].
+---@field metallic? Kinematic.TrackInput<number> Metallic fraction, from zero for a dielectric to one for a metal. Default: 0. Minimum: 0. Maximum: 1.
+---@field roughness? Kinematic.TrackInput<number> Surface roughness, from 0.04 for a smooth surface to one for a rough surface. Default: 0.7. Minimum: 0.04. Maximum: 1.
+---@field outline_color? Kinematic.TrackInput<Kinematic.Color>|{r?:Kinematic.TrackInput<number>,g?:Kinematic.TrackInput<number>,b?:Kinematic.TrackInput<number>,a?:Kinematic.TrackInput<number>} Color of the mesh outline. Default: [1, 1, 1, 1].
+---@field outline_width? Kinematic.TrackInput<number> Width of the mesh outline in screen pixels. Default: 0. Minimum: 0.
+---@field opacity? Kinematic.TrackInput<number> Surface opacity, from zero for transparent to one for opaque. Default: 1. Minimum: 0. Maximum: 1.
+---@field position? Kinematic.TrackInput<Kinematic.Vec3>|{x?:Kinematic.TrackInput<number>,y?:Kinematic.TrackInput<number>,z?:Kinematic.TrackInput<number>} Position relative to the parent in local coordinates. Default: [0, 0, 0].
+---@field origin? Kinematic.TrackInput<Kinematic.Vec3>|{x?:Kinematic.TrackInput<number>,y?:Kinematic.TrackInput<number>,z?:Kinematic.TrackInput<number>} Pivot relative to half the entity size. Values are not clamped. Default: [0, 0, 0].
+---@field rotation? Kinematic.TrackInput<Kinematic.Quaternion> Local orientation as a quaternion. Use k.axis_angle to construct a rotation. Default: [0.0, 0.0, 0.0, 1.0].
+---@field scale? Kinematic.TrackInput<Kinematic.Vec3>|{x?:Kinematic.TrackInput<number>,y?:Kinematic.TrackInput<number>,z?:Kinematic.TrackInput<number>} Local scale multiplier on each axis. Default: [1, 1, 1].
+---@field visibility? Kinematic.TrackInput<boolean> Whether this entity and, for containers, its subtree are drawn. Default: true.
 
 --- Regular-base prism centered on its local origin.
 --- Creates an object in this scene; attach it to a group or canvas to activate it.
----@param options? Kinematic.PrismOptions_cube Initial properties, name, identifier, and resources.
+---@param options? Kinematic.PrismOptions_cube Track initializers, name, identifier, and resources.
 ---@return Kinematic.Prism
 function k.cube(options) end
 
---- Initial properties and resources for cylinder.
+--- Initial track values and resources for cylinder.
 ---@class Kinematic.PrismOptions_cylinder: Kinematic.ResourceOptions
 ---@field id? string Stable identifier used to preserve object identity across reloads.
 ---@field name? string Display name in the scene tree.
----@field size? Kinematic.Vec3|{x?:number,y?:number,z?:number} Geometry dimensions in local coordinates. Default: [1, 1, 1].
----@field sides? integer Number of sides of the regular polygon, between 3 and 256. Default: 32. Minimum: 3. Maximum: 256.
----@field top_cap? boolean Closes the top of the prism when true. Default: true.
----@field bottom_cap? boolean Closes the bottom of the prism when true. Default: true.
----@field unlit? boolean Draws the surface without lighting when true. Default: false.
----@field albedo? Kinematic.Color|{r?:number,g?:number,b?:number,a?:number} Base surface color used by lighting. Default: [1, 1, 1, 1].
----@field metallic? number Metallic fraction, from zero for a dielectric to one for a metal. Default: 0. Minimum: 0. Maximum: 1.
----@field roughness? number Surface roughness, from 0.04 for a smooth surface to one for a rough surface. Default: 0.7. Minimum: 0.04. Maximum: 1.
----@field outline_color? Kinematic.Color|{r?:number,g?:number,b?:number,a?:number} Color of the mesh outline. Default: [1, 1, 1, 1].
----@field outline_width? number Width of the mesh outline in screen pixels. Default: 0. Minimum: 0.
----@field opacity? number Surface opacity, from zero for transparent to one for opaque. Default: 1. Minimum: 0. Maximum: 1.
----@field position? Kinematic.Vec3|{x?:number,y?:number,z?:number} Position relative to the parent in local coordinates. Default: [0, 0, 0].
----@field origin? Kinematic.Vec3|{x?:number,y?:number,z?:number} Pivot relative to half the entity size. Values are not clamped. Default: [0, 0, 0].
----@field rotation? Kinematic.Quaternion Local orientation as a quaternion. Use k.axis_angle to construct a rotation. Default: [0.0, 0.0, 0.0, 1.0].
----@field scale? Kinematic.Vec3|{x?:number,y?:number,z?:number} Local scale multiplier on each axis. Default: [1, 1, 1].
----@field visibility? boolean Whether this entity and, for containers, its subtree are drawn. Default: true.
+---@field size? Kinematic.TrackInput<Kinematic.Vec3>|{x?:Kinematic.TrackInput<number>,y?:Kinematic.TrackInput<number>,z?:Kinematic.TrackInput<number>} Geometry dimensions in local coordinates. Default: [1, 1, 1].
+---@field sides? Kinematic.TrackInput<integer> Number of sides of the regular polygon, between 3 and 256. Default: 32. Minimum: 3. Maximum: 256.
+---@field top_cap? Kinematic.TrackInput<boolean> Closes the top of the prism when true. Default: true.
+---@field bottom_cap? Kinematic.TrackInput<boolean> Closes the bottom of the prism when true. Default: true.
+---@field unlit? Kinematic.TrackInput<boolean> Draws the surface without lighting when true. Default: false.
+---@field albedo? Kinematic.TrackInput<Kinematic.Color>|{r?:Kinematic.TrackInput<number>,g?:Kinematic.TrackInput<number>,b?:Kinematic.TrackInput<number>,a?:Kinematic.TrackInput<number>} Base surface color used by lighting. Default: [1, 1, 1, 1].
+---@field metallic? Kinematic.TrackInput<number> Metallic fraction, from zero for a dielectric to one for a metal. Default: 0. Minimum: 0. Maximum: 1.
+---@field roughness? Kinematic.TrackInput<number> Surface roughness, from 0.04 for a smooth surface to one for a rough surface. Default: 0.7. Minimum: 0.04. Maximum: 1.
+---@field outline_color? Kinematic.TrackInput<Kinematic.Color>|{r?:Kinematic.TrackInput<number>,g?:Kinematic.TrackInput<number>,b?:Kinematic.TrackInput<number>,a?:Kinematic.TrackInput<number>} Color of the mesh outline. Default: [1, 1, 1, 1].
+---@field outline_width? Kinematic.TrackInput<number> Width of the mesh outline in screen pixels. Default: 0. Minimum: 0.
+---@field opacity? Kinematic.TrackInput<number> Surface opacity, from zero for transparent to one for opaque. Default: 1. Minimum: 0. Maximum: 1.
+---@field position? Kinematic.TrackInput<Kinematic.Vec3>|{x?:Kinematic.TrackInput<number>,y?:Kinematic.TrackInput<number>,z?:Kinematic.TrackInput<number>} Position relative to the parent in local coordinates. Default: [0, 0, 0].
+---@field origin? Kinematic.TrackInput<Kinematic.Vec3>|{x?:Kinematic.TrackInput<number>,y?:Kinematic.TrackInput<number>,z?:Kinematic.TrackInput<number>} Pivot relative to half the entity size. Values are not clamped. Default: [0, 0, 0].
+---@field rotation? Kinematic.TrackInput<Kinematic.Quaternion> Local orientation as a quaternion. Use k.axis_angle to construct a rotation. Default: [0.0, 0.0, 0.0, 1.0].
+---@field scale? Kinematic.TrackInput<Kinematic.Vec3>|{x?:Kinematic.TrackInput<number>,y?:Kinematic.TrackInput<number>,z?:Kinematic.TrackInput<number>} Local scale multiplier on each axis. Default: [1, 1, 1].
+---@field visibility? Kinematic.TrackInput<boolean> Whether this entity and, for containers, its subtree are drawn. Default: true.
 
 --- Regular-base prism centered on its local origin.
 --- Creates an object in this scene; attach it to a group or canvas to activate it.
----@param options? Kinematic.PrismOptions_cylinder Initial properties, name, identifier, and resources.
+---@param options? Kinematic.PrismOptions_cylinder Track initializers, name, identifier, and resources.
 ---@return Kinematic.Prism
 function k.cylinder(options) end
 
---- Initial properties and resources for cone.
+--- Initial track values and resources for cone.
 ---@class Kinematic.PyramidOptions_cone: Kinematic.ResourceOptions
 ---@field id? string Stable identifier used to preserve object identity across reloads.
 ---@field name? string Display name in the scene tree.
----@field size? Kinematic.Vec3|{x?:number,y?:number,z?:number} Geometry dimensions in local coordinates. Default: [1, 1, 1].
----@field sides? integer Number of sides of the regular polygon, between 3 and 256. Default: 32. Minimum: 3. Maximum: 256.
----@field cap? boolean Closes the base of the pyramid when true. Default: true.
----@field unlit? boolean Draws the surface without lighting when true. Default: false.
----@field albedo? Kinematic.Color|{r?:number,g?:number,b?:number,a?:number} Base surface color used by lighting. Default: [1, 1, 1, 1].
----@field metallic? number Metallic fraction, from zero for a dielectric to one for a metal. Default: 0. Minimum: 0. Maximum: 1.
----@field roughness? number Surface roughness, from 0.04 for a smooth surface to one for a rough surface. Default: 0.7. Minimum: 0.04. Maximum: 1.
----@field outline_color? Kinematic.Color|{r?:number,g?:number,b?:number,a?:number} Color of the mesh outline. Default: [1, 1, 1, 1].
----@field outline_width? number Width of the mesh outline in screen pixels. Default: 0. Minimum: 0.
----@field opacity? number Surface opacity, from zero for transparent to one for opaque. Default: 1. Minimum: 0. Maximum: 1.
----@field position? Kinematic.Vec3|{x?:number,y?:number,z?:number} Position relative to the parent in local coordinates. Default: [0, 0, 0].
----@field origin? Kinematic.Vec3|{x?:number,y?:number,z?:number} Pivot relative to half the entity size. Values are not clamped. Default: [0, 0, 0].
----@field rotation? Kinematic.Quaternion Local orientation as a quaternion. Use k.axis_angle to construct a rotation. Default: [0.0, 0.0, 0.0, 1.0].
----@field scale? Kinematic.Vec3|{x?:number,y?:number,z?:number} Local scale multiplier on each axis. Default: [1, 1, 1].
----@field visibility? boolean Whether this entity and, for containers, its subtree are drawn. Default: true.
+---@field size? Kinematic.TrackInput<Kinematic.Vec3>|{x?:Kinematic.TrackInput<number>,y?:Kinematic.TrackInput<number>,z?:Kinematic.TrackInput<number>} Geometry dimensions in local coordinates. Default: [1, 1, 1].
+---@field sides? Kinematic.TrackInput<integer> Number of sides of the regular polygon, between 3 and 256. Default: 32. Minimum: 3. Maximum: 256.
+---@field cap? Kinematic.TrackInput<boolean> Closes the base of the pyramid when true. Default: true.
+---@field unlit? Kinematic.TrackInput<boolean> Draws the surface without lighting when true. Default: false.
+---@field albedo? Kinematic.TrackInput<Kinematic.Color>|{r?:Kinematic.TrackInput<number>,g?:Kinematic.TrackInput<number>,b?:Kinematic.TrackInput<number>,a?:Kinematic.TrackInput<number>} Base surface color used by lighting. Default: [1, 1, 1, 1].
+---@field metallic? Kinematic.TrackInput<number> Metallic fraction, from zero for a dielectric to one for a metal. Default: 0. Minimum: 0. Maximum: 1.
+---@field roughness? Kinematic.TrackInput<number> Surface roughness, from 0.04 for a smooth surface to one for a rough surface. Default: 0.7. Minimum: 0.04. Maximum: 1.
+---@field outline_color? Kinematic.TrackInput<Kinematic.Color>|{r?:Kinematic.TrackInput<number>,g?:Kinematic.TrackInput<number>,b?:Kinematic.TrackInput<number>,a?:Kinematic.TrackInput<number>} Color of the mesh outline. Default: [1, 1, 1, 1].
+---@field outline_width? Kinematic.TrackInput<number> Width of the mesh outline in screen pixels. Default: 0. Minimum: 0.
+---@field opacity? Kinematic.TrackInput<number> Surface opacity, from zero for transparent to one for opaque. Default: 1. Minimum: 0. Maximum: 1.
+---@field position? Kinematic.TrackInput<Kinematic.Vec3>|{x?:Kinematic.TrackInput<number>,y?:Kinematic.TrackInput<number>,z?:Kinematic.TrackInput<number>} Position relative to the parent in local coordinates. Default: [0, 0, 0].
+---@field origin? Kinematic.TrackInput<Kinematic.Vec3>|{x?:Kinematic.TrackInput<number>,y?:Kinematic.TrackInput<number>,z?:Kinematic.TrackInput<number>} Pivot relative to half the entity size. Values are not clamped. Default: [0, 0, 0].
+---@field rotation? Kinematic.TrackInput<Kinematic.Quaternion> Local orientation as a quaternion. Use k.axis_angle to construct a rotation. Default: [0.0, 0.0, 0.0, 1.0].
+---@field scale? Kinematic.TrackInput<Kinematic.Vec3>|{x?:Kinematic.TrackInput<number>,y?:Kinematic.TrackInput<number>,z?:Kinematic.TrackInput<number>} Local scale multiplier on each axis. Default: [1, 1, 1].
+---@field visibility? Kinematic.TrackInput<boolean> Whether this entity and, for containers, its subtree are drawn. Default: true.
 
 --- Regular-base pyramid centered on its local origin with its apex facing positive Y.
 --- Creates an object in this scene; attach it to a group or canvas to activate it.
----@param options? Kinematic.PyramidOptions_cone Initial properties, name, identifier, and resources.
+---@param options? Kinematic.PyramidOptions_cone Track initializers, name, identifier, and resources.
 ---@return Kinematic.Pyramid
 function k.cone(options) end
 
 --- Scripted 2D object with local drawing, tracked properties, and fixed-step simulation.
 ---@class Kinematic.Script2D: Kinematic.Spatial2D
 ---@field signal fun(self:Kinematic.Script2D, callback:fun(object:Kinematic.Script2D, frame:Kinematic.Frame)):Kinematic.Signal Runs a callback after scene evaluation at each frame; returns a signal that can be stopped.
----@field position Kinematic.Vec2Property Position of the entity. Default: [0, 0].
----@field origin Kinematic.Vec2Property Pivot relative to half the entity size. Values are not clamped. Default: [0, 0].
----@field scale Kinematic.Vec2Property Scale of the entity on each axis. Default: [1, 1].
----@field rotation Kinematic.Property<number> Rotation of the entity in radians. Default: 0.
----@field visibility Kinematic.Property<boolean> Whether this entity and, for containers, its subtree are drawn. Default: true.
----@field opacity Kinematic.Property<number> Transparency applied while drawing this entity, from `0` to `1`. Default: 1. Minimum: 0. Maximum: 1.
----@field z_index Kinematic.Property<integer> Stacking order among sibling objects. Higher values are drawn in front. Default: 0.
----@field follows_camera Kinematic.Property<boolean> Whether this entity and its subtree are affected by the canvas camera. Default: true.
----@field fill Kinematic.PaintProperty Paint used to fill the style. Default: [1.0, 1.0, 1.0, 1.0].
----@field stroke Kinematic.PaintProperty Paint used to outline the style. Default: [1.0, 1.0, 1.0, 1.0].
----@field stroke_width Kinematic.Property<number> Width used to outline the style. Default: 0. Minimum: 0.
----@field blur Kinematic.Property<number> Gaussian blur sigma in local canvas units. Default: 0. Minimum: 0.
----@field shadow_offset Kinematic.Vec2Property Shadow offset in local canvas units. Default: [0, 0].
----@field shadow_blur Kinematic.Property<number> Shadow blur sigma in local canvas units. Default: 0. Minimum: 0.
----@field shadow_color Kinematic.ColorProperty Shadow color. Default: [0, 0, 0, 0].
----@field auto_update Kinematic.Property<boolean> Whether [`SimulationState::on_update`] runs automatically on project frames. Drawing is unaffected, so a paused simulation keeps showing its latest state. During seek replay, the value is sampled from its historical track at every frame. Default: true.
+---@field position Kinematic.Vec2Track Position of the entity. Default: [0, 0].
+---@field origin Kinematic.Vec2Track Pivot relative to half the entity size. Values are not clamped. Default: [0, 0].
+---@field scale Kinematic.Vec2Track Scale of the entity on each axis. Default: [1, 1].
+---@field rotation Kinematic.Track<number> Rotation of the entity in radians. Default: 0.
+---@field visibility Kinematic.Track<boolean> Whether this entity and, for containers, its subtree are drawn. Default: true.
+---@field opacity Kinematic.Track<number> Transparency applied while drawing this entity, from `0` to `1`. Default: 1. Minimum: 0. Maximum: 1.
+---@field z_index Kinematic.Track<integer> Stacking order among sibling objects. Higher values are drawn in front. Default: 0.
+---@field follows_camera Kinematic.Track<boolean> Whether this entity and its subtree are affected by the canvas camera. Default: true.
+---@field fill Kinematic.PaintTrack Paint used to fill the style. Default: [1.0, 1.0, 1.0, 1.0].
+---@field stroke Kinematic.PaintTrack Paint used to outline the style. Default: [1.0, 1.0, 1.0, 1.0].
+---@field stroke_width Kinematic.Track<number> Width used to outline the style. Default: 0. Minimum: 0.
+---@field blur Kinematic.Track<number> Gaussian blur sigma in local canvas units. Default: 0. Minimum: 0.
+---@field shadow_offset Kinematic.Vec2Track Shadow offset in local canvas units. Default: [0, 0].
+---@field shadow_blur Kinematic.Track<number> Shadow blur sigma in local canvas units. Default: 0. Minimum: 0.
+---@field shadow_color Kinematic.ColorTrack Shadow color. Default: [0, 0, 0, 0].
+---@field auto_update Kinematic.Track<boolean> Whether [`SimulationState::on_update`] runs automatically on project frames. Drawing is unaffected, so a paused simulation keeps showing its latest state. During seek replay, the value is sampled from its historical track at every frame. Default: true.
 local Script2D = {}
 
 --- Sets simulation dependencies from own property names, property handles, or other simulation objects.
 --- Dependencies are sampled at each fixed step. Cyclic dependencies are rejected.
----@param inputs table<string,Kinematic.Property|Kinematic.Object|Kinematic.Audio|string>
+---@param inputs table<string,Kinematic.Track|Kinematic.Object|Kinematic.Audio|string>
 function Script2D:inputs(inputs) end
 
 --- Returns an independent copy of the simulation state for inspection.
@@ -3606,7 +3619,7 @@ function Script2D:checkpoint() end
 ---@param callback fun(state:table)
 function Script2D:mutate(callback) end
 
---- Evaluated properties available to scripted callbacks.
+--- Evaluated track values available to scripted callbacks.
 ---@class Kinematic.Script2DView
 ---@field state table Simulation state; read-only during drawing and bounds.
 ---@field uniforms table<string,number|Kinematic.Value> Evaluated shader uniforms.
@@ -3627,48 +3640,48 @@ function Script2D:mutate(callback) end
 ---@field shadow_color Kinematic.Color Shadow color. Default: [0, 0, 0, 0].
 ---@field auto_update boolean Whether [`SimulationState::on_update`] runs automatically on project frames. Drawing is unaffected, so a paused simulation keeps showing its latest state. During seek replay, the value is sampled from its historical track at every frame. Default: true.
 
---- Initial properties and resources for script_2d.
+--- Initial track values and resources for script_2d.
 ---@class Kinematic.Script2DOptions: Kinematic.ResourceOptions
 ---@field id? string Stable identifier used to preserve object identity across reloads.
 ---@field name? string Display name in the scene tree.
----@field position? Kinematic.Vec2|{x?:number,y?:number} Position of the entity. Default: [0, 0].
----@field origin? Kinematic.Vec2|{x?:number,y?:number} Pivot relative to half the entity size. Values are not clamped. Default: [0, 0].
----@field scale? Kinematic.Vec2|{x?:number,y?:number} Scale of the entity on each axis. Default: [1, 1].
----@field rotation? number Rotation of the entity in radians. Default: 0.
----@field visibility? boolean Whether this entity and, for containers, its subtree are drawn. Default: true.
----@field opacity? number Transparency applied while drawing this entity, from `0` to `1`. Default: 1. Minimum: 0. Maximum: 1.
----@field z_index? integer Stacking order among sibling objects. Higher values are drawn in front. Default: 0.
----@field follows_camera? boolean Whether this entity and its subtree are affected by the canvas camera. Default: true.
----@field fill? Kinematic.Paint|{r?:number,g?:number,b?:number,a?:number} Paint used to fill the style. Default: [1.0, 1.0, 1.0, 1.0].
----@field stroke? Kinematic.Paint|{r?:number,g?:number,b?:number,a?:number} Paint used to outline the style. Default: [1.0, 1.0, 1.0, 1.0].
----@field stroke_width? number Width used to outline the style. Default: 0. Minimum: 0.
----@field blur? number Gaussian blur sigma in local canvas units. Default: 0. Minimum: 0.
----@field shadow_offset? Kinematic.Vec2|{x?:number,y?:number} Shadow offset in local canvas units. Default: [0, 0].
----@field shadow_blur? number Shadow blur sigma in local canvas units. Default: 0. Minimum: 0.
----@field shadow_color? Kinematic.Color|{r?:number,g?:number,b?:number,a?:number} Shadow color. Default: [0, 0, 0, 0].
----@field auto_update? boolean Whether [`SimulationState::on_update`] runs automatically on project frames. Drawing is unaffected, so a paused simulation keeps showing its latest state. During seek replay, the value is sampled from its historical track at every frame. Default: true.
+---@field position? Kinematic.TrackInput<Kinematic.Vec2>|{x?:Kinematic.TrackInput<number>,y?:Kinematic.TrackInput<number>} Position of the entity. Default: [0, 0].
+---@field origin? Kinematic.TrackInput<Kinematic.Vec2>|{x?:Kinematic.TrackInput<number>,y?:Kinematic.TrackInput<number>} Pivot relative to half the entity size. Values are not clamped. Default: [0, 0].
+---@field scale? Kinematic.TrackInput<Kinematic.Vec2>|{x?:Kinematic.TrackInput<number>,y?:Kinematic.TrackInput<number>} Scale of the entity on each axis. Default: [1, 1].
+---@field rotation? Kinematic.TrackInput<number> Rotation of the entity in radians. Default: 0.
+---@field visibility? Kinematic.TrackInput<boolean> Whether this entity and, for containers, its subtree are drawn. Default: true.
+---@field opacity? Kinematic.TrackInput<number> Transparency applied while drawing this entity, from `0` to `1`. Default: 1. Minimum: 0. Maximum: 1.
+---@field z_index? Kinematic.TrackInput<integer> Stacking order among sibling objects. Higher values are drawn in front. Default: 0.
+---@field follows_camera? Kinematic.TrackInput<boolean> Whether this entity and its subtree are affected by the canvas camera. Default: true.
+---@field fill? Kinematic.TrackInput<Kinematic.Paint>|{r?:Kinematic.TrackInput<number>,g?:Kinematic.TrackInput<number>,b?:Kinematic.TrackInput<number>,a?:Kinematic.TrackInput<number>} Paint used to fill the style. Default: [1.0, 1.0, 1.0, 1.0].
+---@field stroke? Kinematic.TrackInput<Kinematic.Paint>|{r?:Kinematic.TrackInput<number>,g?:Kinematic.TrackInput<number>,b?:Kinematic.TrackInput<number>,a?:Kinematic.TrackInput<number>} Paint used to outline the style. Default: [1.0, 1.0, 1.0, 1.0].
+---@field stroke_width? Kinematic.TrackInput<number> Width used to outline the style. Default: 0. Minimum: 0.
+---@field blur? Kinematic.TrackInput<number> Gaussian blur sigma in local canvas units. Default: 0. Minimum: 0.
+---@field shadow_offset? Kinematic.TrackInput<Kinematic.Vec2>|{x?:Kinematic.TrackInput<number>,y?:Kinematic.TrackInput<number>} Shadow offset in local canvas units. Default: [0, 0].
+---@field shadow_blur? Kinematic.TrackInput<number> Shadow blur sigma in local canvas units. Default: 0. Minimum: 0.
+---@field shadow_color? Kinematic.TrackInput<Kinematic.Color>|{r?:Kinematic.TrackInput<number>,g?:Kinematic.TrackInput<number>,b?:Kinematic.TrackInput<number>,a?:Kinematic.TrackInput<number>} Shadow color. Default: [0, 0, 0, 0].
+---@field auto_update? Kinematic.TrackInput<boolean> Whether [`SimulationState::on_update`] runs automatically on project frames. Drawing is unaffected, so a paused simulation keeps showing its latest state. During seek replay, the value is sampled from its historical track at every frame. Default: true.
 
 --- Scripted 3D object with mesh drawing, tracked properties, and fixed-step simulation.
 ---@class Kinematic.Script3D: Kinematic.Spatial3D
 ---@field signal fun(self:Kinematic.Script3D, callback:fun(object:Kinematic.Script3D, frame:Kinematic.Frame)):Kinematic.Signal Runs a callback after scene evaluation at each frame; returns a signal that can be stopped.
----@field position Kinematic.Vec3Property Position relative to the parent in local coordinates. Default: [0, 0, 0].
----@field origin Kinematic.Vec3Property Pivot relative to half the entity size. Values are not clamped. Default: [0, 0, 0].
----@field rotation Kinematic.QuaternionProperty Local orientation as a quaternion. Use k.axis_angle to construct a rotation. Default: [0.0, 0.0, 0.0, 1.0].
----@field scale Kinematic.Vec3Property Local scale multiplier on each axis. Default: [1, 1, 1].
----@field visibility Kinematic.Property<boolean> Whether this entity and, for containers, its subtree are drawn. Default: true.
----@field unlit Kinematic.Property<boolean> Draws the surface without lighting when true. Default: false.
----@field albedo Kinematic.ColorProperty Base surface color used by lighting. Default: [1, 1, 1, 1].
----@field metallic Kinematic.Property<number> Metallic fraction, from zero for a dielectric to one for a metal. Default: 0. Minimum: 0. Maximum: 1.
----@field roughness Kinematic.Property<number> Surface roughness, from 0.04 for a smooth surface to one for a rough surface. Default: 0.7. Minimum: 0.04. Maximum: 1.
----@field outline_color Kinematic.ColorProperty Color of the mesh outline. Default: [1, 1, 1, 1].
----@field outline_width Kinematic.Property<number> Width of the mesh outline in screen pixels. Default: 0. Minimum: 0.
----@field opacity Kinematic.Property<number> Surface opacity, from zero for transparent to one for opaque. Default: 1. Minimum: 0. Maximum: 1.
----@field auto_update Kinematic.Property<boolean> Whether [`SimulationState::on_update`] runs automatically on project frames. Drawing is unaffected, so a paused simulation keeps showing its latest state. During seek replay, the value is sampled from its historical track at every frame. Default: true.
+---@field position Kinematic.Vec3Track Position relative to the parent in local coordinates. Default: [0, 0, 0].
+---@field origin Kinematic.Vec3Track Pivot relative to half the entity size. Values are not clamped. Default: [0, 0, 0].
+---@field rotation Kinematic.QuaternionTrack Local orientation as a quaternion. Use k.axis_angle to construct a rotation. Default: [0.0, 0.0, 0.0, 1.0].
+---@field scale Kinematic.Vec3Track Local scale multiplier on each axis. Default: [1, 1, 1].
+---@field visibility Kinematic.Track<boolean> Whether this entity and, for containers, its subtree are drawn. Default: true.
+---@field unlit Kinematic.Track<boolean> Draws the surface without lighting when true. Default: false.
+---@field albedo Kinematic.ColorTrack Base surface color used by lighting. Default: [1, 1, 1, 1].
+---@field metallic Kinematic.Track<number> Metallic fraction, from zero for a dielectric to one for a metal. Default: 0. Minimum: 0. Maximum: 1.
+---@field roughness Kinematic.Track<number> Surface roughness, from 0.04 for a smooth surface to one for a rough surface. Default: 0.7. Minimum: 0.04. Maximum: 1.
+---@field outline_color Kinematic.ColorTrack Color of the mesh outline. Default: [1, 1, 1, 1].
+---@field outline_width Kinematic.Track<number> Width of the mesh outline in screen pixels. Default: 0. Minimum: 0.
+---@field opacity Kinematic.Track<number> Surface opacity, from zero for transparent to one for opaque. Default: 1. Minimum: 0. Maximum: 1.
+---@field auto_update Kinematic.Track<boolean> Whether [`SimulationState::on_update`] runs automatically on project frames. Drawing is unaffected, so a paused simulation keeps showing its latest state. During seek replay, the value is sampled from its historical track at every frame. Default: true.
 local Script3D = {}
 
 --- Sets simulation dependencies from own property names, property handles, or other simulation objects.
 --- Dependencies are sampled at each fixed step. Cyclic dependencies are rejected.
----@param inputs table<string,Kinematic.Property|Kinematic.Object|Kinematic.Audio|string>
+---@param inputs table<string,Kinematic.Track|Kinematic.Object|Kinematic.Audio|string>
 function Script3D:inputs(inputs) end
 
 --- Returns an independent copy of the simulation state for inspection.
@@ -3687,7 +3700,7 @@ function Script3D:checkpoint() end
 ---@param callback fun(state:table)
 function Script3D:mutate(callback) end
 
---- Evaluated properties available to scripted callbacks.
+--- Evaluated track values available to scripted callbacks.
 ---@class Kinematic.Script3DView
 ---@field state table Simulation state; read-only during drawing and bounds.
 ---@field uniforms table<string,number|Kinematic.Value> Evaluated shader uniforms.
@@ -3705,22 +3718,22 @@ function Script3D:mutate(callback) end
 ---@field opacity number Surface opacity, from zero for transparent to one for opaque. Default: 1. Minimum: 0. Maximum: 1.
 ---@field auto_update boolean Whether [`SimulationState::on_update`] runs automatically on project frames. Drawing is unaffected, so a paused simulation keeps showing its latest state. During seek replay, the value is sampled from its historical track at every frame. Default: true.
 
---- Initial properties and resources for script_3d.
+--- Initial track values and resources for script_3d.
 ---@class Kinematic.Script3DOptions: Kinematic.ResourceOptions
 ---@field id? string Stable identifier used to preserve object identity across reloads.
 ---@field name? string Display name in the scene tree.
----@field position? Kinematic.Vec3|{x?:number,y?:number,z?:number} Position relative to the parent in local coordinates. Default: [0, 0, 0].
----@field origin? Kinematic.Vec3|{x?:number,y?:number,z?:number} Pivot relative to half the entity size. Values are not clamped. Default: [0, 0, 0].
----@field rotation? Kinematic.Quaternion Local orientation as a quaternion. Use k.axis_angle to construct a rotation. Default: [0.0, 0.0, 0.0, 1.0].
----@field scale? Kinematic.Vec3|{x?:number,y?:number,z?:number} Local scale multiplier on each axis. Default: [1, 1, 1].
----@field visibility? boolean Whether this entity and, for containers, its subtree are drawn. Default: true.
----@field unlit? boolean Draws the surface without lighting when true. Default: false.
----@field albedo? Kinematic.Color|{r?:number,g?:number,b?:number,a?:number} Base surface color used by lighting. Default: [1, 1, 1, 1].
----@field metallic? number Metallic fraction, from zero for a dielectric to one for a metal. Default: 0. Minimum: 0. Maximum: 1.
----@field roughness? number Surface roughness, from 0.04 for a smooth surface to one for a rough surface. Default: 0.7. Minimum: 0.04. Maximum: 1.
----@field outline_color? Kinematic.Color|{r?:number,g?:number,b?:number,a?:number} Color of the mesh outline. Default: [1, 1, 1, 1].
----@field outline_width? number Width of the mesh outline in screen pixels. Default: 0. Minimum: 0.
----@field opacity? number Surface opacity, from zero for transparent to one for opaque. Default: 1. Minimum: 0. Maximum: 1.
----@field auto_update? boolean Whether [`SimulationState::on_update`] runs automatically on project frames. Drawing is unaffected, so a paused simulation keeps showing its latest state. During seek replay, the value is sampled from its historical track at every frame. Default: true.
+---@field position? Kinematic.TrackInput<Kinematic.Vec3>|{x?:Kinematic.TrackInput<number>,y?:Kinematic.TrackInput<number>,z?:Kinematic.TrackInput<number>} Position relative to the parent in local coordinates. Default: [0, 0, 0].
+---@field origin? Kinematic.TrackInput<Kinematic.Vec3>|{x?:Kinematic.TrackInput<number>,y?:Kinematic.TrackInput<number>,z?:Kinematic.TrackInput<number>} Pivot relative to half the entity size. Values are not clamped. Default: [0, 0, 0].
+---@field rotation? Kinematic.TrackInput<Kinematic.Quaternion> Local orientation as a quaternion. Use k.axis_angle to construct a rotation. Default: [0.0, 0.0, 0.0, 1.0].
+---@field scale? Kinematic.TrackInput<Kinematic.Vec3>|{x?:Kinematic.TrackInput<number>,y?:Kinematic.TrackInput<number>,z?:Kinematic.TrackInput<number>} Local scale multiplier on each axis. Default: [1, 1, 1].
+---@field visibility? Kinematic.TrackInput<boolean> Whether this entity and, for containers, its subtree are drawn. Default: true.
+---@field unlit? Kinematic.TrackInput<boolean> Draws the surface without lighting when true. Default: false.
+---@field albedo? Kinematic.TrackInput<Kinematic.Color>|{r?:Kinematic.TrackInput<number>,g?:Kinematic.TrackInput<number>,b?:Kinematic.TrackInput<number>,a?:Kinematic.TrackInput<number>} Base surface color used by lighting. Default: [1, 1, 1, 1].
+---@field metallic? Kinematic.TrackInput<number> Metallic fraction, from zero for a dielectric to one for a metal. Default: 0. Minimum: 0. Maximum: 1.
+---@field roughness? Kinematic.TrackInput<number> Surface roughness, from 0.04 for a smooth surface to one for a rough surface. Default: 0.7. Minimum: 0.04. Maximum: 1.
+---@field outline_color? Kinematic.TrackInput<Kinematic.Color>|{r?:Kinematic.TrackInput<number>,g?:Kinematic.TrackInput<number>,b?:Kinematic.TrackInput<number>,a?:Kinematic.TrackInput<number>} Color of the mesh outline. Default: [1, 1, 1, 1].
+---@field outline_width? Kinematic.TrackInput<number> Width of the mesh outline in screen pixels. Default: 0. Minimum: 0.
+---@field opacity? Kinematic.TrackInput<number> Surface opacity, from zero for transparent to one for opaque. Default: 1. Minimum: 0. Maximum: 1.
+---@field auto_update? Kinematic.TrackInput<boolean> Whether [`SimulationState::on_update`] runs automatically on project frames. Drawing is unaffected, so a paused simulation keeps showing its latest state. During seek replay, the value is sampled from its historical track at every frame. Default: true.
 
 return k

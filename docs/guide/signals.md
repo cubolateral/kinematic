@@ -5,9 +5,8 @@ pageClass: guide-page
 # Signals
 
 A signal adjusts a frame after its animation tracks have been evaluated. Use one for
-visual relationships, such as a position driven by an animated phase or a property
-derived from another value. Signals do not accumulate state across frames and are not a
-replacement for simulation.
+visual changes that need the frame time or temporary writes. For a value derived from
+another track, see [track links](animation.md#link-tracks).
 
 ## Derive a follower position
 
@@ -28,8 +27,8 @@ on callback order. Prefer reading the shared driving track.
 
 ## Create and stop a signal
 
-`object:signal(callback)` receives the object and the frame. `property:signal(callback)`
-receives the property handle and the frame. Both return a [Signal](../api/Signal.md)
+`object:signal(callback)` receives the object and the frame. `track:signal(callback)`
+receives the track and the frame. Both return a [Signal](../api/Signal.md)
 with a `stop()` method. Creating and stopping a signal are scheduled at the current
 scene time.
 
@@ -37,7 +36,7 @@ scene time.
 
 `frame.time` is the evaluated time in seconds, `frame.index` is the frame number, and
 `frame.dt` is the frame duration. Seeking can call the callback without drawing earlier
-frames. Derive values from time and evaluated properties instead of incrementing
+frames. Derive values from time and evaluated track values instead of incrementing
 captured variables.
 
 ```lua
@@ -59,8 +58,8 @@ Tracks are evaluated before signals. A `set` call in the callback replaces the v
 value for that frame only. The engine restores the base value before the next
 evaluation. If a callback fails, its partial writes are not applied.
 
-Stopping a signal does not turn its last calculated value into a keyframe. The property
-returns to its track or construction value. To avoid a jump, make the base value match
+Stopping a signal does not turn its last calculated value into a keyframe. The track
+resumes its scheduled values. To avoid a jump, make the base value match
 the end of the relationship, at the scheduled stop time.
 
 ## Stop a derived motion
@@ -110,5 +109,9 @@ collision events, use [simulation](simulation.md) and inputs.
 | Draw an already evaluated state. | Draw callback. |
 
 Signals can work with full vector properties or individual channels. See
-[Property](../api/Property.md), [Vec2Property](../api/Vec2Property.md), and the
+[Track](../api/Track.md), [Vec2Track](../api/Vec2Track.md), and the
 [runnable example](../examples/signals.md).
+
+Track links and expressions are sampled with the timeline. Use a signal when a callback
+needs the frame time or needs to write a temporary value. A signal write lasts for that
+frame and leaves the scheduled link in place for the next evaluation.

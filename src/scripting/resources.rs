@@ -1,4 +1,4 @@
-use super::runtime::{ObjectHandle, Runtime};
+use super::runtime::{ExpressionSource, LuaTrack, ObjectHandle, Runtime};
 use crate::core::{TrackValue, objects::*};
 use mlua::{Lua, Result, Table, UserData, Value};
 use std::{
@@ -215,9 +215,10 @@ pub(super) fn configure(
     options: &Table,
 ) -> Result<()> {
     let entity = object.entity;
-    let world = runtime.world.borrow();
-    let mut world = world.borrow_mut();
+    let world_handle = runtime.world.borrow();
+    let mut world = world_handle.borrow_mut();
     let mut stamp = Vec::new();
+    let mut reactive_uniforms = Vec::new();
 
     if let Some(size) = options.get::<Option<[u32; 2]>>("resolution")? {
         let size = (size[0], size[1]);
@@ -350,14 +351,42 @@ pub(super) fn configure(
             .filter_map(|(name, value)| Some((name.clone(), value.as_ref()?.clone())))
             .collect::<BTreeMap<_, _>>();
 
+        // Initializing a reactive uniform can inspect other tracks in the world.
+        drop(world);
+
         if let Some(uniforms) = uniforms {
             for pair in uniforms.pairs::<String, Value>() {
                 let (name, value) = pair?;
-                let value = uniform_override(lua, &name, value, definitions)?;
+                if let Some(expression) = LuaTrack::expression(&value) {
+                    if !values.contains_key(&name) {
+                        let initial = match expression {
+                            ExpressionSource::Track(source) => {
+                                source.output(lua, source.expected()?)?
+                            }
+                            ExpressionSource::Function(function) if definitions.is_none() => {
+                                runtime.call_track_function(&function)?
+                            }
+                            ExpressionSource::Function(_) => {
+                                return Err(mlua::Error::runtime(format!(
+                                    "Shader uniform `{name}` is missing, inactive, or unsupported."
+                                )));
+                            }
+                        };
+                        values.insert(
+                            name.clone(),
+                            uniform_override(lua, &name, initial, definitions)?,
+                        );
+                    }
 
-                values.insert(name, value);
+                    reactive_uniforms.push((name, value));
+                } else {
+                    let value = uniform_override(lua, &name, value, definitions)?;
+                    values.insert(name, value);
+                }
             }
         }
+
+        world = world_handle.borrow_mut();
 
         match shader.0.as_ref() {
             Shader::Image(shader) => {
@@ -414,6 +443,11 @@ pub(super) fn configure(
         world
             .insert_one(entity, ResourceStamp(stamp))
             .map_err(mlua::Error::external)?;
+    }
+
+    drop(world);
+    for (name, value) in reactive_uniforms {
+        object.uniform(&name)?.initialize(lua, value)?;
     }
 
     Ok(())

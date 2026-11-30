@@ -4,24 +4,50 @@ pageClass: guide-page
 
 # Animation
 
-An animation describes how a property changes over time. Create an object, attach it,
+An animation schedules changes to a track over time. Create an object, attach it,
 and schedule a destination with `play`. Lua prepares the timeline. It does not run a
 frame loop while the video plays.
 
-## Properties, channels, and values
+## Tracks and channels
 
-`ball.position` is a property handle. `ball.position:get()` reads its value. A channel
-such as `ball.position.x` changes only one part of a vector. Use `set` for an immediate
-construction value and `to` with `play` for a timed change:
+`ball.position` and `ball:track("position")` refer to the same scene track.
+`ball.position:get()` reads its current value. A write to `ball.position.x` affects only
+X. Call `set` to schedule an immediate value at the current timeline time:
 
 ```lua
 ball.position.x:set(-200)
-
 ball.position.x:to(200):play(2, "linear")
 ```
 
-This moves from left to right over two seconds, leaving Y unchanged. `set` is not a
-timed transition. For computed values at each evaluated frame, see [signals](signals.md).
+### Link tracks
+
+Pass a track or a function when creating an object or calling `set`. The destination
+keeps its own identity and reads the source at the sampled time. An expression can
+read several tracks with `get()`. Keep expressions free of side effects. Kinematic
+reports dependency cycles and rejects scene writes during expression evaluation.
+
+```lua
+local light = k.track {default = 0.2, min = 0, max = 1}
+local ball = k.world_2d():add(k.circle {opacity = light})
+local echo = k.world_2d():add(k.circle {
+    opacity = function() return light:get() end,
+})
+
+k.all(function()
+    light:to(0.8):play(2, "linear")
+    ball.opacity:to(0):delay(1):play(1, "linear")
+end)
+```
+
+Both circles have opacity 0.35 at 0.5 seconds. At one second, the ball starts its
+tween at 0.5, the sampled value of `light`. At 1.5 seconds, the ball is at 0.25
+and the echo is at 0.65. These values are the same when seeking in either direction
+or reordering the parallel branches.
+
+Writing a concrete value or starting a tween takes over the addressed track or
+channel. Other consumers keep following the source. Use `ball.opacity:set(light)`
+to reconnect the ball at the current timeline time. Tween endpoints in `to`,
+`by`, and `from` take concrete values.
 
 ## Prepare and schedule animations
 
@@ -165,15 +191,17 @@ ball:reset():play(1)
 
 ## Snapshots and time
 
-Snapshots include animatable fields, dynamic properties, and uniforms. They belong to
-the object that created them. `save()` pushes a snapshot. `restore():play(1)` pops it.
-Property snapshots do not replace [simulation state](simulation.md).
+Snapshots capture concrete values of native tracks, custom tracks, and uniforms at
+the scheduling time. They belong to the object that created them. `save()` pushes a
+snapshot. `restore():play(1)` pops it. `reset():play(1)` uses the initial track values,
+sampling any initial binding at construction time. Simulation state has its own
+[checkpoint and replay operations](simulation.md).
 
 ## Timeline events and independent tracks
 
 Use `k.event("Reading")` for a pause you can adjust in Timeline, or `k.wait(seconds)`
 for a fixed pause. See [editable pauses](sequences.md#editable-pauses).
 
-`k.track(initial, id)` creates an independent animated property. Use it for a shared
-parameter that drives several [signals](signals.md), without adding a visible object.
-The optional ID preserves its identity across reloads.
+Use `k.track(value)` or `k.track {default = value, min = ..., max = ...}` for a shared
+parameter without visible geometry. String tracks can declare `choices` using
+snake_case values. Independent tracks also support [signals](signals.md).

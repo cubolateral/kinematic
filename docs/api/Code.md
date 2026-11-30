@@ -11,7 +11,7 @@ outline: 2
 
 [API index](index.md) · [Guides](../guide/start.md) · [Examples](../examples/index.md)
 
-Source: [shared declarations](https://github.com/cubolateral/kinematic/blob/main/src/scripting/api.lua), [properties](https://github.com/cubolateral/kinematic/blob/main/src/scripting/property.lua) and [Rust metadata](https://github.com/cubolateral/kinematic/tree/main/src/core).
+Source: [shared declarations](https://github.com/cubolateral/kinematic/blob/main/src/scripting/api.lua), [tracks](https://github.com/cubolateral/kinematic/blob/main/src/scripting/track.lua) and [Rust metadata](https://github.com/cubolateral/kinematic/tree/main/src/core).
 
 Built-in 2D code object with syntax coloring, animated edits, and emphasis.
 
@@ -40,7 +40,7 @@ Runs a callback after scene evaluation at each frame; returns a signal that can 
 
 <section class="api-member">
 
-### <code class="api-signature"><span class="api-name">code</span><span class="api-punctuation">: </span><a class="api-type-name" href="Property.html">Property</a><span class="api-punctuation">&lt;</span><span class="api-type-name">string</span><span class="api-punctuation">&gt;</span><span class="api-punctuation"> = </span><span class="api-string">&quot;&quot;</span></code> {#property-code}
+### <code class="api-signature"><span class="api-name">code</span><span class="api-punctuation">: </span><a class="api-type-name" href="Track.html">Track</a><span class="api-punctuation">&lt;</span><span class="api-type-name">string</span><span class="api-punctuation">&gt;</span><span class="api-punctuation"> = </span><span class="api-string">&quot;&quot;</span></code> {#property-code}
 
 <div class="api-description">
 
@@ -52,7 +52,7 @@ Code displayed by the object, preserving indentation.
 
 <section class="api-member">
 
-### <code class="api-signature"><span class="api-name">size</span><span class="api-punctuation">: </span><a class="api-type-name" href="Property.html">Property</a><span class="api-punctuation">&lt;</span><span class="api-type-name">number</span><span class="api-punctuation">&gt;</span><span class="api-punctuation"> = </span><span class="api-literal">36</span></code> {#property-size}
+### <code class="api-signature"><span class="api-name">size</span><span class="api-punctuation">: </span><a class="api-type-name" href="Track.html">Track</a><span class="api-punctuation">&lt;</span><span class="api-type-name">number</span><span class="api-punctuation">&gt;</span><span class="api-punctuation"> = </span><span class="api-literal">36</span></code> {#property-size}
 
 <div class="api-description">
 
@@ -64,7 +64,7 @@ Font size in logical canvas units. Minimum: 0.
 
 <section class="api-member">
 
-### <code class="api-signature"><span class="api-name">line_spacing</span><span class="api-punctuation">: </span><a class="api-type-name" href="Property.html">Property</a><span class="api-punctuation">&lt;</span><span class="api-type-name">number</span><span class="api-punctuation">&gt;</span><span class="api-punctuation"> = </span><span class="api-literal">1</span></code> {#property-line_spacing}
+### <code class="api-signature"><span class="api-name">line_spacing</span><span class="api-punctuation">: </span><a class="api-type-name" href="Track.html">Track</a><span class="api-punctuation">&lt;</span><span class="api-type-name">number</span><span class="api-punctuation">&gt;</span><span class="api-punctuation"> = </span><span class="api-literal">1</span></code> {#property-line_spacing}
 
 <div class="api-description">
 
@@ -76,7 +76,7 @@ Line spacing as a multiple of the font's natural spacing. Minimum: 0.1.
 
 <section class="api-member">
 
-### <code class="api-signature"><span class="api-name">tab_size</span><span class="api-punctuation">: </span><a class="api-type-name" href="Property.html">Property</a><span class="api-punctuation">&lt;</span><span class="api-type-name">integer</span><span class="api-punctuation">&gt;</span><span class="api-punctuation"> = </span><span class="api-literal">4</span></code> {#property-tab_size}
+### <code class="api-signature"><span class="api-name">tab_size</span><span class="api-punctuation">: </span><a class="api-type-name" href="Track.html">Track</a><span class="api-punctuation">&lt;</span><span class="api-type-name">integer</span><span class="api-punctuation">&gt;</span><span class="api-punctuation"> = </span><span class="api-literal">4</span></code> {#property-tab_size}
 
 <div class="api-description">
 
@@ -88,7 +88,7 @@ Number of visual columns between tab stops. Minimum: 1. Maximum: 16.
 
 <section class="api-member">
 
-### <code class="api-signature"><span class="api-name">language</span><span class="api-punctuation">: </span><a class="api-type-name" href="Property.html">Property</a><span class="api-punctuation">&lt;</span><span class="api-string">&#x27;lua&#x27;</span> <span class="api-punctuation">|</span> <span class="api-string">&#x27;plain&#x27;</span> <span class="api-punctuation">|</span> <span class="api-string">&#x27;javascript&#x27;</span> <span class="api-punctuation">|</span> <span class="api-string">&#x27;typescript&#x27;</span> <span class="api-punctuation">|</span> <span class="api-string">&#x27;jsx&#x27;</span> <span class="api-punctuation">|</span> <span class="api-string">&#x27;tsx&#x27;</span> <span class="api-punctuation">|</span> <span class="api-string">&#x27;html&#x27;</span> <span class="api-punctuation">|</span> <span class="api-string">&#x27;css&#x27;</span> <span class="api-punctuation">|</span> <span class="api-string">&#x27;scss&#x27;</span> <span class="api-punctuation">|</span> <span class="api-string">&#x27;python&#x27;</span> <span class="api-punctuation">|</span> <span class="api-string">&#x27;c&#x27;</span> <span class="api-punctuation">|</span> <span class="api-string">&#x27;cpp&#x27;</span> <span class="api-punctuation">|</span> <span class="api-string">&#x27;csharp&#x27;</span> <span class="api-punctuation">|</span> <span class="api-string">&#x27;java&#x27;</span> <span class="api-punctuation">|</span> <span class="api-string">&#x27;rust&#x27;</span> <span class="api-punctuation">|</span> <span class="api-string">&#x27;go&#x27;</span> <span class="api-punctuation">|</span> <span class="api-string">&#x27;php&#x27;</span> <span class="api-punctuation">|</span> <span class="api-string">&#x27;ruby&#x27;</span> <span class="api-punctuation">|</span> <span class="api-string">&#x27;swift&#x27;</span> <span class="api-punctuation">|</span> <span class="api-string">&#x27;kotlin&#x27;</span> <span class="api-punctuation">|</span> <span class="api-string">&#x27;dart&#x27;</span> <span class="api-punctuation">|</span> <span class="api-string">&#x27;bash&#x27;</span> <span class="api-punctuation">|</span> <span class="api-string">&#x27;powershell&#x27;</span> <span class="api-punctuation">|</span> <span class="api-string">&#x27;sql&#x27;</span> <span class="api-punctuation">|</span> <span class="api-string">&#x27;r&#x27;</span> <span class="api-punctuation">|</span> <span class="api-string">&#x27;json&#x27;</span> <span class="api-punctuation">|</span> <span class="api-string">&#x27;jsonc&#x27;</span> <span class="api-punctuation">|</span> <span class="api-string">&#x27;yaml&#x27;</span> <span class="api-punctuation">|</span> <span class="api-string">&#x27;toml&#x27;</span> <span class="api-punctuation">|</span> <span class="api-string">&#x27;xml&#x27;</span> <span class="api-punctuation">|</span> <span class="api-string">&#x27;ini&#x27;</span> <span class="api-punctuation">|</span> <span class="api-string">&#x27;markdown&#x27;</span> <span class="api-punctuation">|</span> <span class="api-string">&#x27;latex&#x27;</span> <span class="api-punctuation">|</span> <span class="api-string">&#x27;dockerfile&#x27;</span> <span class="api-punctuation">|</span> <span class="api-string">&#x27;makefile&#x27;</span> <span class="api-punctuation">|</span> <span class="api-string">&#x27;cmake&#x27;</span> <span class="api-punctuation">|</span> <span class="api-string">&#x27;glsl&#x27;</span> <span class="api-punctuation">|</span> <span class="api-string">&#x27;hlsl&#x27;</span> <span class="api-punctuation">|</span> <span class="api-string">&#x27;wgsl&#x27;</span><span class="api-punctuation">&gt;</span><span class="api-punctuation"> = </span><span class="api-string">&quot;plain&quot;</span></code> {#property-language}
+### <code class="api-signature"><span class="api-name">language</span><span class="api-punctuation">: </span><a class="api-type-name" href="Track.html">Track</a><span class="api-punctuation">&lt;</span><span class="api-string">&#x27;lua&#x27;</span> <span class="api-punctuation">|</span> <span class="api-string">&#x27;plain&#x27;</span> <span class="api-punctuation">|</span> <span class="api-string">&#x27;javascript&#x27;</span> <span class="api-punctuation">|</span> <span class="api-string">&#x27;typescript&#x27;</span> <span class="api-punctuation">|</span> <span class="api-string">&#x27;jsx&#x27;</span> <span class="api-punctuation">|</span> <span class="api-string">&#x27;tsx&#x27;</span> <span class="api-punctuation">|</span> <span class="api-string">&#x27;html&#x27;</span> <span class="api-punctuation">|</span> <span class="api-string">&#x27;css&#x27;</span> <span class="api-punctuation">|</span> <span class="api-string">&#x27;scss&#x27;</span> <span class="api-punctuation">|</span> <span class="api-string">&#x27;python&#x27;</span> <span class="api-punctuation">|</span> <span class="api-string">&#x27;c&#x27;</span> <span class="api-punctuation">|</span> <span class="api-string">&#x27;cpp&#x27;</span> <span class="api-punctuation">|</span> <span class="api-string">&#x27;csharp&#x27;</span> <span class="api-punctuation">|</span> <span class="api-string">&#x27;java&#x27;</span> <span class="api-punctuation">|</span> <span class="api-string">&#x27;rust&#x27;</span> <span class="api-punctuation">|</span> <span class="api-string">&#x27;go&#x27;</span> <span class="api-punctuation">|</span> <span class="api-string">&#x27;php&#x27;</span> <span class="api-punctuation">|</span> <span class="api-string">&#x27;ruby&#x27;</span> <span class="api-punctuation">|</span> <span class="api-string">&#x27;swift&#x27;</span> <span class="api-punctuation">|</span> <span class="api-string">&#x27;kotlin&#x27;</span> <span class="api-punctuation">|</span> <span class="api-string">&#x27;dart&#x27;</span> <span class="api-punctuation">|</span> <span class="api-string">&#x27;bash&#x27;</span> <span class="api-punctuation">|</span> <span class="api-string">&#x27;powershell&#x27;</span> <span class="api-punctuation">|</span> <span class="api-string">&#x27;sql&#x27;</span> <span class="api-punctuation">|</span> <span class="api-string">&#x27;r&#x27;</span> <span class="api-punctuation">|</span> <span class="api-string">&#x27;json&#x27;</span> <span class="api-punctuation">|</span> <span class="api-string">&#x27;jsonc&#x27;</span> <span class="api-punctuation">|</span> <span class="api-string">&#x27;yaml&#x27;</span> <span class="api-punctuation">|</span> <span class="api-string">&#x27;toml&#x27;</span> <span class="api-punctuation">|</span> <span class="api-string">&#x27;xml&#x27;</span> <span class="api-punctuation">|</span> <span class="api-string">&#x27;ini&#x27;</span> <span class="api-punctuation">|</span> <span class="api-string">&#x27;markdown&#x27;</span> <span class="api-punctuation">|</span> <span class="api-string">&#x27;latex&#x27;</span> <span class="api-punctuation">|</span> <span class="api-string">&#x27;dockerfile&#x27;</span> <span class="api-punctuation">|</span> <span class="api-string">&#x27;makefile&#x27;</span> <span class="api-punctuation">|</span> <span class="api-string">&#x27;cmake&#x27;</span> <span class="api-punctuation">|</span> <span class="api-string">&#x27;glsl&#x27;</span> <span class="api-punctuation">|</span> <span class="api-string">&#x27;hlsl&#x27;</span> <span class="api-punctuation">|</span> <span class="api-string">&#x27;wgsl&#x27;</span><span class="api-punctuation">&gt;</span><span class="api-punctuation"> = </span><span class="api-string">&quot;plain&quot;</span></code> {#property-language}
 
 <div class="api-description">
 
@@ -100,7 +100,7 @@ Syntax language, defaulting to plain. Web: javascript, typescript, jsx, tsx, htm
 
 <section class="api-member">
 
-### <code class="api-signature"><span class="api-name">keyword_color</span><span class="api-punctuation">: </span><a class="api-type-name" href="ColorProperty.html">ColorProperty</a><span class="api-punctuation"> = </span><span class="api-punctuation">{</span><span class="api-literal">0.78</span><span class="api-punctuation">,</span> <span class="api-literal">0.47</span><span class="api-punctuation">,</span> <span class="api-literal">0.87</span><span class="api-punctuation">,</span> <span class="api-literal">1</span><span class="api-punctuation">}</span></code> {#property-keyword_color}
+### <code class="api-signature"><span class="api-name">keyword_color</span><span class="api-punctuation">: </span><a class="api-type-name" href="ColorTrack.html">ColorTrack</a><span class="api-punctuation"> = </span><span class="api-punctuation">{</span><span class="api-literal">0.78</span><span class="api-punctuation">,</span> <span class="api-literal">0.47</span><span class="api-punctuation">,</span> <span class="api-literal">0.87</span><span class="api-punctuation">,</span> <span class="api-literal">1</span><span class="api-punctuation">}</span></code> {#property-keyword_color}
 
 <div class="api-description">
 
@@ -112,7 +112,7 @@ Color of keywords, types, and language-specific declarations.
 
 <section class="api-member">
 
-### <code class="api-signature"><span class="api-name">string_color</span><span class="api-punctuation">: </span><a class="api-type-name" href="ColorProperty.html">ColorProperty</a><span class="api-punctuation"> = </span><span class="api-punctuation">{</span><span class="api-literal">0.6</span><span class="api-punctuation">,</span> <span class="api-literal">0.76</span><span class="api-punctuation">,</span> <span class="api-literal">0.47</span><span class="api-punctuation">,</span> <span class="api-literal">1</span><span class="api-punctuation">}</span></code> {#property-string_color}
+### <code class="api-signature"><span class="api-name">string_color</span><span class="api-punctuation">: </span><a class="api-type-name" href="ColorTrack.html">ColorTrack</a><span class="api-punctuation"> = </span><span class="api-punctuation">{</span><span class="api-literal">0.6</span><span class="api-punctuation">,</span> <span class="api-literal">0.76</span><span class="api-punctuation">,</span> <span class="api-literal">0.47</span><span class="api-punctuation">,</span> <span class="api-literal">1</span><span class="api-punctuation">}</span></code> {#property-string_color}
 
 <div class="api-description">
 
@@ -124,7 +124,7 @@ Color of string literals and quoted values.
 
 <section class="api-member">
 
-### <code class="api-signature"><span class="api-name">number_color</span><span class="api-punctuation">: </span><a class="api-type-name" href="ColorProperty.html">ColorProperty</a><span class="api-punctuation"> = </span><span class="api-punctuation">{</span><span class="api-literal">0.82</span><span class="api-punctuation">,</span> <span class="api-literal">0.6</span><span class="api-punctuation">,</span> <span class="api-literal">0.4</span><span class="api-punctuation">,</span> <span class="api-literal">1</span><span class="api-punctuation">}</span></code> {#property-number_color}
+### <code class="api-signature"><span class="api-name">number_color</span><span class="api-punctuation">: </span><a class="api-type-name" href="ColorTrack.html">ColorTrack</a><span class="api-punctuation"> = </span><span class="api-punctuation">{</span><span class="api-literal">0.82</span><span class="api-punctuation">,</span> <span class="api-literal">0.6</span><span class="api-punctuation">,</span> <span class="api-literal">0.4</span><span class="api-punctuation">,</span> <span class="api-literal">1</span><span class="api-punctuation">}</span></code> {#property-number_color}
 
 <div class="api-description">
 
@@ -136,7 +136,7 @@ Color of numeric literals.
 
 <section class="api-member">
 
-### <code class="api-signature"><span class="api-name">comment_color</span><span class="api-punctuation">: </span><a class="api-type-name" href="ColorProperty.html">ColorProperty</a><span class="api-punctuation"> = </span><span class="api-punctuation">{</span><span class="api-literal">0.45</span><span class="api-punctuation">,</span> <span class="api-literal">0.51</span><span class="api-punctuation">,</span> <span class="api-literal">0.56</span><span class="api-punctuation">,</span> <span class="api-literal">1</span><span class="api-punctuation">}</span></code> {#property-comment_color}
+### <code class="api-signature"><span class="api-name">comment_color</span><span class="api-punctuation">: </span><a class="api-type-name" href="ColorTrack.html">ColorTrack</a><span class="api-punctuation"> = </span><span class="api-punctuation">{</span><span class="api-literal">0.45</span><span class="api-punctuation">,</span> <span class="api-literal">0.51</span><span class="api-punctuation">,</span> <span class="api-literal">0.56</span><span class="api-punctuation">,</span> <span class="api-literal">1</span><span class="api-punctuation">}</span></code> {#property-comment_color}
 
 <div class="api-description">
 
@@ -148,7 +148,7 @@ Color of line and long bracket comments.
 
 <section class="api-member">
 
-### <code class="api-signature"><span class="api-name">operator_color</span><span class="api-punctuation">: </span><a class="api-type-name" href="ColorProperty.html">ColorProperty</a><span class="api-punctuation"> = </span><span class="api-punctuation">{</span><span class="api-literal">0.34</span><span class="api-punctuation">,</span> <span class="api-literal">0.71</span><span class="api-punctuation">,</span> <span class="api-literal">0.76</span><span class="api-punctuation">,</span> <span class="api-literal">1</span><span class="api-punctuation">}</span></code> {#property-operator_color}
+### <code class="api-signature"><span class="api-name">operator_color</span><span class="api-punctuation">: </span><a class="api-type-name" href="ColorTrack.html">ColorTrack</a><span class="api-punctuation"> = </span><span class="api-punctuation">{</span><span class="api-literal">0.34</span><span class="api-punctuation">,</span> <span class="api-literal">0.71</span><span class="api-punctuation">,</span> <span class="api-literal">0.76</span><span class="api-punctuation">,</span> <span class="api-literal">1</span><span class="api-punctuation">}</span></code> {#property-operator_color}
 
 <div class="api-description">
 
@@ -160,7 +160,7 @@ Color of operators and punctuation.
 
 <section class="api-member">
 
-### <code class="api-signature"><span class="api-name">highlight_color</span><span class="api-punctuation">: </span><a class="api-type-name" href="ColorProperty.html">ColorProperty</a><span class="api-punctuation"> = </span><span class="api-punctuation">{</span><span class="api-literal">0.3</span><span class="api-punctuation">,</span> <span class="api-literal">0.55</span><span class="api-punctuation">,</span> <span class="api-literal">1</span><span class="api-punctuation">,</span> <span class="api-literal">0.3</span><span class="api-punctuation">}</span></code> {#property-highlight_color}
+### <code class="api-signature"><span class="api-name">highlight_color</span><span class="api-punctuation">: </span><a class="api-type-name" href="ColorTrack.html">ColorTrack</a><span class="api-punctuation"> = </span><span class="api-punctuation">{</span><span class="api-literal">0.3</span><span class="api-punctuation">,</span> <span class="api-literal">0.55</span><span class="api-punctuation">,</span> <span class="api-literal">1</span><span class="api-punctuation">,</span> <span class="api-literal">0.3</span><span class="api-punctuation">}</span></code> {#property-highlight_color}
 
 <div class="api-description">
 
@@ -172,7 +172,7 @@ Background color of highlighted code ranges.
 
 <section class="api-member">
 
-### <code class="api-signature"><span class="api-name">dim_opacity</span><span class="api-punctuation">: </span><a class="api-type-name" href="Property.html">Property</a><span class="api-punctuation">&lt;</span><span class="api-type-name">number</span><span class="api-punctuation">&gt;</span><span class="api-punctuation"> = </span><span class="api-literal">0.25</span></code> {#property-dim_opacity}
+### <code class="api-signature"><span class="api-name">dim_opacity</span><span class="api-punctuation">: </span><a class="api-type-name" href="Track.html">Track</a><span class="api-punctuation">&lt;</span><span class="api-type-name">number</span><span class="api-punctuation">&gt;</span><span class="api-punctuation"> = </span><span class="api-literal">0.25</span></code> {#property-dim_opacity}
 
 <div class="api-description">
 
@@ -184,7 +184,7 @@ Opacity multiplier for text outside the selection. Minimum: 0. Maximum: 1.
 
 <section class="api-member">
 
-### <code class="api-signature"><span class="api-name">selection</span><span class="api-punctuation">: </span><a class="api-type-name" href="Property.html">Property</a><span class="api-punctuation">&lt;</span><a class="api-type-name" href="CodeRange.html">CodeRange</a><span class="api-punctuation">[</span><span class="api-punctuation">]</span><span class="api-punctuation">&gt;</span></code> {#property-selection}
+### <code class="api-signature"><span class="api-name">selection</span><span class="api-punctuation">: </span><a class="api-type-name" href="Track.html">Track</a><span class="api-punctuation">&lt;</span><a class="api-type-name" href="CodeRange.html">CodeRange</a><span class="api-punctuation">[</span><span class="api-punctuation">]</span><span class="api-punctuation">&gt;</span></code> {#property-selection}
 
 <div class="api-description">
 
@@ -196,7 +196,7 @@ Selected half-open ranges, using one-based Unicode line and column positions. De
 
 <section class="api-member">
 
-### <code class="api-signature"><span class="api-name">highlights</span><span class="api-punctuation">: </span><a class="api-type-name" href="Property.html">Property</a><span class="api-punctuation">&lt;</span><a class="api-type-name" href="CodeRange.html">CodeRange</a><span class="api-punctuation">[</span><span class="api-punctuation">]</span><span class="api-punctuation">&gt;</span></code> {#property-highlights}
+### <code class="api-signature"><span class="api-name">highlights</span><span class="api-punctuation">: </span><a class="api-type-name" href="Track.html">Track</a><span class="api-punctuation">&lt;</span><a class="api-type-name" href="CodeRange.html">CodeRange</a><span class="api-punctuation">[</span><span class="api-punctuation">]</span><span class="api-punctuation">&gt;</span></code> {#property-highlights}
 
 <div class="api-description">
 
@@ -208,7 +208,7 @@ Ranges marked with a colored background, independent of selection. Default: [] (
 
 <section class="api-member">
 
-### <code class="api-signature"><span class="api-name">fill</span><span class="api-punctuation">: </span><a class="api-type-name" href="PaintProperty.html">PaintProperty</a><span class="api-punctuation"> = </span><span class="api-punctuation">{</span><span class="api-literal">1</span><span class="api-punctuation">,</span> <span class="api-literal">1</span><span class="api-punctuation">,</span> <span class="api-literal">1</span><span class="api-punctuation">,</span> <span class="api-literal">1</span><span class="api-punctuation">}</span></code> {#property-fill}
+### <code class="api-signature"><span class="api-name">fill</span><span class="api-punctuation">: </span><a class="api-type-name" href="PaintTrack.html">PaintTrack</a><span class="api-punctuation"> = </span><span class="api-punctuation">{</span><span class="api-literal">1</span><span class="api-punctuation">,</span> <span class="api-literal">1</span><span class="api-punctuation">,</span> <span class="api-literal">1</span><span class="api-punctuation">,</span> <span class="api-literal">1</span><span class="api-punctuation">}</span></code> {#property-fill}
 
 <div class="api-description">
 
@@ -220,7 +220,7 @@ Paint used to fill the style.
 
 <section class="api-member">
 
-### <code class="api-signature"><span class="api-name">stroke</span><span class="api-punctuation">: </span><a class="api-type-name" href="PaintProperty.html">PaintProperty</a><span class="api-punctuation"> = </span><span class="api-punctuation">{</span><span class="api-literal">1</span><span class="api-punctuation">,</span> <span class="api-literal">1</span><span class="api-punctuation">,</span> <span class="api-literal">1</span><span class="api-punctuation">,</span> <span class="api-literal">1</span><span class="api-punctuation">}</span></code> {#property-stroke}
+### <code class="api-signature"><span class="api-name">stroke</span><span class="api-punctuation">: </span><a class="api-type-name" href="PaintTrack.html">PaintTrack</a><span class="api-punctuation"> = </span><span class="api-punctuation">{</span><span class="api-literal">1</span><span class="api-punctuation">,</span> <span class="api-literal">1</span><span class="api-punctuation">,</span> <span class="api-literal">1</span><span class="api-punctuation">,</span> <span class="api-literal">1</span><span class="api-punctuation">}</span></code> {#property-stroke}
 
 <div class="api-description">
 
@@ -232,7 +232,7 @@ Paint used to outline the style.
 
 <section class="api-member">
 
-### <code class="api-signature"><span class="api-name">stroke_width</span><span class="api-punctuation">: </span><a class="api-type-name" href="Property.html">Property</a><span class="api-punctuation">&lt;</span><span class="api-type-name">number</span><span class="api-punctuation">&gt;</span><span class="api-punctuation"> = </span><span class="api-literal">0</span></code> {#property-stroke_width}
+### <code class="api-signature"><span class="api-name">stroke_width</span><span class="api-punctuation">: </span><a class="api-type-name" href="Track.html">Track</a><span class="api-punctuation">&lt;</span><span class="api-type-name">number</span><span class="api-punctuation">&gt;</span><span class="api-punctuation"> = </span><span class="api-literal">0</span></code> {#property-stroke_width}
 
 <div class="api-description">
 
@@ -244,7 +244,7 @@ Width used to outline the style. Minimum: 0.
 
 <section class="api-member">
 
-### <code class="api-signature"><span class="api-name">position</span><span class="api-punctuation">: </span><a class="api-type-name" href="Vec2Property.html">Vec2Property</a><span class="api-punctuation"> = </span><span class="api-punctuation">{</span><span class="api-literal">0</span><span class="api-punctuation">,</span> <span class="api-literal">0</span><span class="api-punctuation">}</span></code> {#property-position}
+### <code class="api-signature"><span class="api-name">position</span><span class="api-punctuation">: </span><a class="api-type-name" href="Vec2Track.html">Vec2Track</a><span class="api-punctuation"> = </span><span class="api-punctuation">{</span><span class="api-literal">0</span><span class="api-punctuation">,</span> <span class="api-literal">0</span><span class="api-punctuation">}</span></code> {#property-position}
 
 <div class="api-description">
 
@@ -256,7 +256,7 @@ Position of the entity.
 
 <section class="api-member">
 
-### <code class="api-signature"><span class="api-name">origin</span><span class="api-punctuation">: </span><a class="api-type-name" href="Vec2Property.html">Vec2Property</a><span class="api-punctuation"> = </span><span class="api-punctuation">{</span><span class="api-literal">0</span><span class="api-punctuation">,</span> <span class="api-literal">0</span><span class="api-punctuation">}</span></code> {#property-origin}
+### <code class="api-signature"><span class="api-name">origin</span><span class="api-punctuation">: </span><a class="api-type-name" href="Vec2Track.html">Vec2Track</a><span class="api-punctuation"> = </span><span class="api-punctuation">{</span><span class="api-literal">0</span><span class="api-punctuation">,</span> <span class="api-literal">0</span><span class="api-punctuation">}</span></code> {#property-origin}
 
 <div class="api-description">
 
@@ -268,7 +268,7 @@ Pivot relative to half the entity size. Values are not clamped.
 
 <section class="api-member">
 
-### <code class="api-signature"><span class="api-name">scale</span><span class="api-punctuation">: </span><a class="api-type-name" href="Vec2Property.html">Vec2Property</a><span class="api-punctuation"> = </span><span class="api-punctuation">{</span><span class="api-literal">1</span><span class="api-punctuation">,</span> <span class="api-literal">1</span><span class="api-punctuation">}</span></code> {#property-scale}
+### <code class="api-signature"><span class="api-name">scale</span><span class="api-punctuation">: </span><a class="api-type-name" href="Vec2Track.html">Vec2Track</a><span class="api-punctuation"> = </span><span class="api-punctuation">{</span><span class="api-literal">1</span><span class="api-punctuation">,</span> <span class="api-literal">1</span><span class="api-punctuation">}</span></code> {#property-scale}
 
 <div class="api-description">
 
@@ -280,7 +280,7 @@ Scale of the entity on each axis.
 
 <section class="api-member">
 
-### <code class="api-signature"><span class="api-name">rotation</span><span class="api-punctuation">: </span><a class="api-type-name" href="Property.html">Property</a><span class="api-punctuation">&lt;</span><span class="api-type-name">number</span><span class="api-punctuation">&gt;</span><span class="api-punctuation"> = </span><span class="api-literal">0</span></code> {#property-rotation}
+### <code class="api-signature"><span class="api-name">rotation</span><span class="api-punctuation">: </span><a class="api-type-name" href="Track.html">Track</a><span class="api-punctuation">&lt;</span><span class="api-type-name">number</span><span class="api-punctuation">&gt;</span><span class="api-punctuation"> = </span><span class="api-literal">0</span></code> {#property-rotation}
 
 <div class="api-description">
 
@@ -292,7 +292,7 @@ Rotation of the entity in radians.
 
 <section class="api-member">
 
-### <code class="api-signature"><span class="api-name">visibility</span><span class="api-punctuation">: </span><a class="api-type-name" href="Property.html">Property</a><span class="api-punctuation">&lt;</span><span class="api-type-name">boolean</span><span class="api-punctuation">&gt;</span><span class="api-punctuation"> = </span><span class="api-literal">true</span></code> {#property-visibility}
+### <code class="api-signature"><span class="api-name">visibility</span><span class="api-punctuation">: </span><a class="api-type-name" href="Track.html">Track</a><span class="api-punctuation">&lt;</span><span class="api-type-name">boolean</span><span class="api-punctuation">&gt;</span><span class="api-punctuation"> = </span><span class="api-literal">true</span></code> {#property-visibility}
 
 <div class="api-description">
 
@@ -304,7 +304,7 @@ Whether this entity and, for containers, its subtree are drawn.
 
 <section class="api-member">
 
-### <code class="api-signature"><span class="api-name">opacity</span><span class="api-punctuation">: </span><a class="api-type-name" href="Property.html">Property</a><span class="api-punctuation">&lt;</span><span class="api-type-name">number</span><span class="api-punctuation">&gt;</span><span class="api-punctuation"> = </span><span class="api-literal">1</span></code> {#property-opacity}
+### <code class="api-signature"><span class="api-name">opacity</span><span class="api-punctuation">: </span><a class="api-type-name" href="Track.html">Track</a><span class="api-punctuation">&lt;</span><span class="api-type-name">number</span><span class="api-punctuation">&gt;</span><span class="api-punctuation"> = </span><span class="api-literal">1</span></code> {#property-opacity}
 
 <div class="api-description">
 
@@ -316,7 +316,7 @@ Transparency applied while drawing this entity, from `0` to `1`. Minimum: 0. Max
 
 <section class="api-member">
 
-### <code class="api-signature"><span class="api-name">z_index</span><span class="api-punctuation">: </span><a class="api-type-name" href="Property.html">Property</a><span class="api-punctuation">&lt;</span><span class="api-type-name">integer</span><span class="api-punctuation">&gt;</span><span class="api-punctuation"> = </span><span class="api-literal">0</span></code> {#property-z_index}
+### <code class="api-signature"><span class="api-name">z_index</span><span class="api-punctuation">: </span><a class="api-type-name" href="Track.html">Track</a><span class="api-punctuation">&lt;</span><span class="api-type-name">integer</span><span class="api-punctuation">&gt;</span><span class="api-punctuation"> = </span><span class="api-literal">0</span></code> {#property-z_index}
 
 <div class="api-description">
 
@@ -328,7 +328,7 @@ Stacking order among sibling objects. Higher values are drawn in front.
 
 <section class="api-member">
 
-### <code class="api-signature"><span class="api-name">follows_camera</span><span class="api-punctuation">: </span><a class="api-type-name" href="Property.html">Property</a><span class="api-punctuation">&lt;</span><span class="api-type-name">boolean</span><span class="api-punctuation">&gt;</span><span class="api-punctuation"> = </span><span class="api-literal">true</span></code> {#property-follows_camera}
+### <code class="api-signature"><span class="api-name">follows_camera</span><span class="api-punctuation">: </span><a class="api-type-name" href="Track.html">Track</a><span class="api-punctuation">&lt;</span><span class="api-type-name">boolean</span><span class="api-punctuation">&gt;</span><span class="api-punctuation"> = </span><span class="api-literal">true</span></code> {#property-follows_camera}
 
 <div class="api-description">
 
@@ -340,7 +340,7 @@ Whether this entity and its subtree are affected by the canvas camera.
 
 <section class="api-member">
 
-### <code class="api-signature"><span class="api-name">blur</span><span class="api-punctuation">: </span><a class="api-type-name" href="Property.html">Property</a><span class="api-punctuation">&lt;</span><span class="api-type-name">number</span><span class="api-punctuation">&gt;</span><span class="api-punctuation"> = </span><span class="api-literal">0</span></code> {#property-blur}
+### <code class="api-signature"><span class="api-name">blur</span><span class="api-punctuation">: </span><a class="api-type-name" href="Track.html">Track</a><span class="api-punctuation">&lt;</span><span class="api-type-name">number</span><span class="api-punctuation">&gt;</span><span class="api-punctuation"> = </span><span class="api-literal">0</span></code> {#property-blur}
 
 <div class="api-description">
 
@@ -352,7 +352,7 @@ Gaussian blur sigma in local canvas units. Minimum: 0.
 
 <section class="api-member">
 
-### <code class="api-signature"><span class="api-name">shadow_offset</span><span class="api-punctuation">: </span><a class="api-type-name" href="Vec2Property.html">Vec2Property</a><span class="api-punctuation"> = </span><span class="api-punctuation">{</span><span class="api-literal">0</span><span class="api-punctuation">,</span> <span class="api-literal">0</span><span class="api-punctuation">}</span></code> {#property-shadow_offset}
+### <code class="api-signature"><span class="api-name">shadow_offset</span><span class="api-punctuation">: </span><a class="api-type-name" href="Vec2Track.html">Vec2Track</a><span class="api-punctuation"> = </span><span class="api-punctuation">{</span><span class="api-literal">0</span><span class="api-punctuation">,</span> <span class="api-literal">0</span><span class="api-punctuation">}</span></code> {#property-shadow_offset}
 
 <div class="api-description">
 
@@ -364,7 +364,7 @@ Shadow offset in local canvas units.
 
 <section class="api-member">
 
-### <code class="api-signature"><span class="api-name">shadow_blur</span><span class="api-punctuation">: </span><a class="api-type-name" href="Property.html">Property</a><span class="api-punctuation">&lt;</span><span class="api-type-name">number</span><span class="api-punctuation">&gt;</span><span class="api-punctuation"> = </span><span class="api-literal">0</span></code> {#property-shadow_blur}
+### <code class="api-signature"><span class="api-name">shadow_blur</span><span class="api-punctuation">: </span><a class="api-type-name" href="Track.html">Track</a><span class="api-punctuation">&lt;</span><span class="api-type-name">number</span><span class="api-punctuation">&gt;</span><span class="api-punctuation"> = </span><span class="api-literal">0</span></code> {#property-shadow_blur}
 
 <div class="api-description">
 
@@ -376,7 +376,7 @@ Shadow blur sigma in local canvas units. Minimum: 0.
 
 <section class="api-member">
 
-### <code class="api-signature"><span class="api-name">shadow_color</span><span class="api-punctuation">: </span><a class="api-type-name" href="ColorProperty.html">ColorProperty</a><span class="api-punctuation"> = </span><span class="api-punctuation">{</span><span class="api-literal">0</span><span class="api-punctuation">,</span> <span class="api-literal">0</span><span class="api-punctuation">,</span> <span class="api-literal">0</span><span class="api-punctuation">,</span> <span class="api-literal">0</span><span class="api-punctuation">}</span></code> {#property-shadow_color}
+### <code class="api-signature"><span class="api-name">shadow_color</span><span class="api-punctuation">: </span><a class="api-type-name" href="ColorTrack.html">ColorTrack</a><span class="api-punctuation"> = </span><span class="api-punctuation">{</span><span class="api-literal">0</span><span class="api-punctuation">,</span> <span class="api-literal">0</span><span class="api-punctuation">,</span> <span class="api-literal">0</span><span class="api-punctuation">,</span> <span class="api-literal">0</span><span class="api-punctuation">}</span></code> {#property-shadow_color}
 
 <div class="api-description">
 

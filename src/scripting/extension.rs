@@ -1,10 +1,10 @@
 use super::{
-    runtime::{ObjectHandle, PropertyHandle, Runtime},
+    runtime::{LuaTrack, ObjectHandle, Runtime},
     snapshot::{RandomHandle, Snapshot},
     value::{self, ValueHandle},
 };
 use crate::core::{
-    Properties, PropertySchema, TrackLimits, TrackTarget, TrackValue, components::*,
+    CustomTracks, TrackLimits, TrackSchema, TrackStorage, TrackValue, components::*,
 };
 use kinematic_macros::Object;
 use mlua::{Function, Lua, MetaMethod, Result, Table, UserData, UserDataMethods, Value};
@@ -39,14 +39,20 @@ pub(super) fn runtime(id: u64) -> Result<Rc<Runtime>> {
 #[derive(Clone)]
 pub(super) struct Component {
     name: String,
-    properties: Vec<Arc<PropertySchema>>,
+    tracks: ComponentTracks,
 }
 impl UserData for Component {}
+
+#[derive(Clone)]
+enum ComponentTracks {
+    Schemas(Vec<Arc<TrackSchema>>),
+    Factory(Function),
+}
 #[derive(Clone)]
 pub(super) struct ObjectDefinition {
     pub name: String,
     pub table: Table,
-    pub properties: Properties,
+    components: Vec<Component>,
     pub dimension: u8,
 }
 impl UserData for ObjectDefinition {
@@ -81,7 +87,7 @@ fn validate_function_name(name: &str) -> Result<()> {
         || super::adapters::ANCHORS
             .iter()
             .any(|(anchor, _, _, _)| name == *anchor || name == format!("{anchor}_to"))
-        || matches!(name, "name" | "state" | "components" | "inputs")
+        || matches!(name, "name" | "state" | "components" | "inputs" | "prop")
     {
         return Err(mlua::Error::runtime(format!(
             "Cannot replace fundamental object member '{name}'."
@@ -97,7 +103,10 @@ pub(super) fn validate_definition(definition: &ObjectDefinition) -> Result<()> {
 
         if matches!(value, Value::Function(_)) {
             validate_function_name(&name)?;
-            if definition.properties.fields.contains_key(&name) {
+            if definition.components.iter().any(|component| {
+                matches!(&component.tracks, ComponentTracks::Schemas(tracks)
+                    if tracks.iter().any(|track| track.name == name))
+            }) {
                 return Err(mlua::Error::runtime(format!(
                     "Object function '{name}' conflicts with a property."
                 )));
@@ -116,7 +125,7 @@ pub(super) struct Callbacks {
     pub draw: Option<Function>,
     pub bounds: Option<Function>,
     pub update: Option<Function>,
-    pub inputs: Vec<(String, hecs::Entity, TrackTarget, Option<u8>)>,
+    pub inputs: Vec<(String, hecs::Entity, TrackStorage, Option<u8>)>,
     pub methods: Option<Table>,
     pub states: Vec<(String, hecs::Entity)>,
     pub sounds: Vec<(String, super::audio::AudioHandle)>,
@@ -161,7 +170,15 @@ impl SimulationState for ScriptState {
 
             for (name, entity, target, channel) in &callbacks.inputs {
                 inputs.set(name.as_str(), {
-                    let sampled = context.sample(*entity, target);
+                    let sampled = context
+                        .sample(
+                            &crate::core::TrackAddress {
+                                entity: *entity,
+                                storage: target.clone(),
+                            },
+                            *channel,
+                        )
+                        .map_err(mlua::Error::runtime)?;
 
                     if let Some(channel) = channel {
                         Value::Number(sampled.channel(*channel) as f64)
@@ -199,7 +216,18 @@ impl SimulationState for ScriptState {
                 };
                 fields.set(
                     target.name(),
-                    value::to_lua(lua, context.sample(self.entity, target))?,
+                    value::to_lua(
+                        lua,
+                        context
+                            .sample(
+                                &crate::core::TrackAddress {
+                                    entity: self.entity,
+                                    storage: target.clone(),
+                                },
+                                None,
+                            )
+                            .map_err(mlua::Error::runtime)?,
+                    )?,
                 )?;
             }
 
@@ -303,83 +331,31 @@ pub(super) fn register(lua: &Lua, api: &Table) -> Result<()> {
 
     api.set(
         "component",
-        lua.create_function(|_, (name, fields): (Value, Table)| {
+        lua.create_function(|_, (name, fields): (Value, Value)| {
             let name = definition_name(name)?;
+            let tracks = match fields {
+                Value::Function(factory) => ComponentTracks::Factory(factory),
+                Value::Table(fields) => {
+                    let mut tracks = Vec::new();
 
-            let mut properties = Vec::new();
+                    for field in fields.pairs::<String, Table>() {
+                        let (name, options) = field?;
+                        validate_track_name(&name)?;
+                        tracks.push(track_schema(name, Value::Table(options))?);
+                    }
 
-            for field in fields.pairs::<String, Value>() {
-                let (name, definition) = field?;
+                    tracks.sort_by(|left, right| left.name.cmp(&right.name));
 
-                let Value::Table(definition) = definition else {
+                    ComponentTracks::Schemas(tracks)
+                }
+                _ => {
                     return Err(mlua::Error::runtime(
-                        "Component properties require a schema table.",
-                    ));
-                };
-
-                if name.is_empty() {
-                    return Err(mlua::Error::runtime("Property name cannot be empty."));
-                }
-
-                if name.starts_with("on_") || validate_function_name(&name).is_err() {
-                    return Err(mlua::Error::runtime(format!(
-                        "Property '{name}' conflicts with an object member."
-                    )));
-                }
-
-                let default = infer(definition.get("default")?)?;
-                let min = definition.get::<Option<f32>>("min")?;
-                let max = definition.get::<Option<f32>>("max")?;
-
-                if min.is_some_and(|v| !v.is_finite())
-                    || max.is_some_and(|v| !v.is_finite())
-                    || min.zip(max).is_some_and(|(a, b)| a > b)
-                {
-                    return Err(mlua::Error::runtime(format!(
-                        "Invalid limits for '{name}'."
-                    )));
-                }
-
-                if (min.is_some() || max.is_some()) && !matches!(default, TrackValue::F32(_)) {
-                    return Err(mlua::Error::runtime(
-                        "Numeric limits require a numeric property.",
+                        "A component requires a track factory or a table of track schemas.",
                     ));
                 }
+            };
 
-                let choices = definition
-                    .get::<Option<Vec<String>>>("choices")?
-                    .unwrap_or_default();
-
-                if choices.iter().any(|choice| {
-                    choice.split('_').any(|part| {
-                        part.is_empty()
-                            || !part
-                                .bytes()
-                                .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit())
-                    })
-                }) {
-                    return Err(mlua::Error::runtime(
-                        "Property choices must be snake_case strings.",
-                    ));
-                }
-
-                let schema = PropertySchema {
-                    name,
-                    default,
-                    limits: TrackLimits::F32 { min, max },
-                    choices,
-                };
-
-                schema
-                    .validate(&schema.default)
-                    .map_err(mlua::Error::runtime)?;
-
-                properties.push(Arc::new(schema));
-            }
-
-            properties.sort_by(|left, right| left.name.cmp(&right.name));
-
-            Ok(Component { name, properties })
+            Ok(Component { name, tracks })
         })?,
     )?;
 
@@ -389,49 +365,25 @@ pub(super) fn register(lua: &Lua, api: &Table) -> Result<()> {
             lua.create_function(move |_, (name, definition): (Value, Table)| {
                 let name = definition_name(name)?;
 
-                let mut properties = Properties::default();
+                let mut declarations = Vec::<Component>::new();
 
                 if let Some(components) = definition.get::<Option<Table>>("components")? {
                     for component in components.sequence_values::<mlua::UserDataRef<Component>>() {
                         let component = component?;
-                        if properties
-                            .components
+                        if declarations
                             .iter()
-                            .any(|(name, _)| name == &component.name)
+                            .any(|previous| previous.name == component.name)
                         {
                             return Err(mlua::Error::runtime("Duplicate component name."));
                         }
-                        properties.components.push((
-                            component.name.clone(),
-                            component
-                                .properties
-                                .iter()
-                                .map(|schema| schema.name.clone())
-                                .collect(),
-                        ));
-
-                        for schema in &component.properties {
-                            if properties
-                                .fields
-                                .insert(
-                                    schema.name.clone(),
-                                    (schema.clone(), schema.default.clone()),
-                                )
-                                .is_some()
-                            {
-                                return Err(mlua::Error::runtime(format!(
-                                    "Duplicate property '{}'.",
-                                    schema.name
-                                )));
-                            }
-                        }
+                        declarations.push(component.clone());
                     }
                 }
 
                 let definition = ObjectDefinition {
                     name,
                     table: definition,
-                    properties,
+                    components: declarations,
                     dimension,
                 };
 
@@ -444,6 +396,148 @@ pub(super) fn register(lua: &Lua, api: &Table) -> Result<()> {
 
     Ok(())
 }
+fn validate_track_name(name: &str) -> Result<()> {
+    if name.is_empty() || name.contains('.') {
+        return Err(mlua::Error::runtime(
+            "Track names must be nonempty and cannot contain a dot.",
+        ));
+    }
+
+    if name.starts_with("on_") || validate_function_name(name).is_err() {
+        return Err(mlua::Error::runtime(format!(
+            "Track '{name}' conflicts with an object member."
+        )));
+    }
+
+    Ok(())
+}
+
+pub(super) fn track_schema(name: String, initial: Value) -> Result<Arc<TrackSchema>> {
+    let (default, limits, choices) = if let Value::Table(options) = initial {
+        let default = infer(options.get("default")?)?;
+        let min = options.get::<Option<f32>>("min")?;
+        let max = options.get::<Option<f32>>("max")?;
+
+        if min.is_some_and(|v| !v.is_finite())
+            || max.is_some_and(|v| !v.is_finite())
+            || min.zip(max).is_some_and(|(a, b)| a > b)
+        {
+            return Err(mlua::Error::runtime(format!(
+                "Invalid limits for '{name}'."
+            )));
+        }
+
+        if (min.is_some() || max.is_some()) && !matches!(default, TrackValue::F32(_)) {
+            return Err(mlua::Error::runtime(
+                "Numeric limits require a numeric track.",
+            ));
+        }
+
+        let choices = options
+            .get::<Option<Vec<String>>>("choices")?
+            .unwrap_or_default();
+
+        if choices.iter().any(|choice| {
+            choice.split('_').any(|part| {
+                part.is_empty()
+                    || !part
+                        .bytes()
+                        .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit())
+            })
+        }) {
+            return Err(mlua::Error::runtime(
+                "Track choices must be snake_case strings.",
+            ));
+        }
+
+        (default, TrackLimits::F32 { min, max }, choices)
+    } else {
+        (infer(initial)?, TrackLimits::None, Vec::new())
+    };
+    let schema = TrackSchema {
+        name,
+        default,
+        limits,
+        choices,
+    };
+    schema
+        .validate(&schema.default)
+        .map_err(mlua::Error::runtime)?;
+
+    Ok(Arc::new(schema))
+}
+
+pub(super) fn instantiate(
+    runtime: &Runtime,
+    object: &ObjectHandle,
+    definition: &ObjectDefinition,
+) -> Result<()> {
+    let world = runtime.world.borrow().clone();
+    world
+        .borrow_mut()
+        .insert_one(object.entity, CustomTracks::default())
+        .map_err(mlua::Error::external)?;
+
+    for component in &definition.components {
+        let mut tracks = match &component.tracks {
+            ComponentTracks::Schemas(schemas) => schemas
+                .iter()
+                .cloned()
+                .map(|schema| (schema, None))
+                .collect::<Vec<_>>(),
+            ComponentTracks::Factory(factory) => {
+                let table = runtime.call_track_factory(object.entity, factory)?;
+                let mut tracks = Vec::new();
+
+                for pair in table.pairs::<String, mlua::UserDataRef<LuaTrack>>() {
+                    let (name, track) = pair?;
+                    validate_track_name(&name)?;
+                    let schema = track.factory_schema(name)?;
+                    tracks.push((schema, Some(track.clone())));
+                }
+                tracks.sort_by(|(a, _), (b, _)| a.name.cmp(&b.name));
+
+                tracks
+            }
+        };
+        let mut names = Vec::new();
+        for (schema, created) in tracks.drain(..) {
+            let name = &schema.name;
+            if super::native::track(&world.borrow(), object.entity, name).is_some()
+                || matches!(
+                    definition.table.get::<Value>(name.as_str())?,
+                    Value::Function(_)
+                )
+            {
+                return Err(mlua::Error::runtime(format!(
+                    "Custom track '{name}' conflicts with an object member."
+                )));
+            }
+
+            world
+                .borrow()
+                .get::<&mut CustomTracks>(object.entity)
+                .unwrap()
+                .fields
+                .insert(name.clone(), (schema.clone(), schema.default.clone()));
+            names.push(name.clone());
+
+            if let Some(created) = created {
+                runtime.place_factory_track(&created, object.entity, schema)?;
+            }
+        }
+
+        world
+            .borrow()
+            .get::<&mut CustomTracks>(object.entity)
+            .unwrap()
+            .components
+            .push((component.name.clone(), names));
+    }
+
+    Ok(())
+}
+
 pub(super) fn infer(value: Value) -> Result<TrackValue> {
     let value = match value {
         Value::Boolean(v) => TrackValue::Bool(v),
@@ -453,7 +547,7 @@ pub(super) fn infer(value: Value) -> Result<TrackValue> {
         Value::UserData(v) => v.borrow::<ValueHandle>()?.0.clone(),
         _ => {
             return Err(mlua::Error::runtime(
-                "Property defaults must be scalar or Kinematic values.",
+                "Track defaults must be scalar or Kinematic values.",
             ));
         }
     };
@@ -504,7 +598,7 @@ pub(super) fn configure(
             for entry in definition.table.clone().pairs::<String, Value>() {
                 let (name, value) = entry?;
                 if matches!(value, Value::Function(_)) && !name.starts_with("on_") {
-                    if super::native::property(&runtime.world.borrow().borrow(), entity, &name)
+                    if super::native::track(&runtime.world.borrow().borrow(), entity, &name)
                         .is_some()
                     {
                         return Err(mlua::Error::runtime(format!(
@@ -588,12 +682,12 @@ pub(super) fn configure(
     } else {
         let inputs = runtime.lua.create_table()?;
 
-        for target in super::native::properties(&runtime.world.borrow().borrow(), entity) {
+        for target in super::native::tracks(&runtime.world.borrow().borrow(), entity) {
             if target.uniform_name().is_some() {
                 continue;
             }
 
-            inputs.set(target.name(), handle.property(target.name())?)?;
+            inputs.set(target.name(), handle.track(target.name())?)?;
         }
 
         inputs
@@ -647,8 +741,8 @@ pub(super) fn configure_inputs(handle: &ObjectHandle, inputs: Table) -> Result<(
         }
 
         let property = match input {
-            Value::String(s) => handle.property(s.to_str()?.as_ref())?,
-            Value::UserData(v) => v.borrow::<PropertyHandle>()?.clone(),
+            Value::String(s) => handle.track(s.to_str()?.as_ref())?,
+            Value::UserData(v) => v.borrow::<LuaTrack>()?.resolved(),
             _ => {
                 return Err(mlua::Error::runtime(
                     "Inputs require properties, simulation objects, or sounds.",

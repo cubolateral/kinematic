@@ -66,10 +66,14 @@ of the object that uses the shader. The initial value comes from the GLSL
 initializer, or zero when there is no initializer. Use the optional
 `uniforms = {zoom = 2}` table to give an object its own starting value.
 
-Use `plane:uniform("zoom")` to get the property and use `get`, `set`, `to`,
+Use `plane:uniform("zoom")` to get the uniform track and use `get`, `set`, `to`,
 `by`, `from` or signals as with other properties. To animate several at once,
 use `plane:to {uniforms = {zoom = 2}}:play(2)`. Signals override the evaluated
 value while active, and `reset` restores the object's initial values.
+
+A uniform initializer can link to a track or use a function. For example, pass
+`uniforms = {zoom = shared_zoom}` to follow the independent track `shared_zoom`.
+Use `plane:uniform("zoom"):set(shared_zoom)` to link the uniform at a later time.
 
 Booleans, integers, floats and floating-point vectors are available as
 properties. An object can use `k.color(...)` to override a `vec3` (RGB) or

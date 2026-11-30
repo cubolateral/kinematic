@@ -1,11 +1,11 @@
 use crate::core::{
-    AnimatorHandle, Easing, SceneWorld, Task, TrackInfo, TrackProperty, TrackTarget, TrackValue,
-    TrackValueType, normalized_quaternion, quaternion_with_euler_axis,
+    AnimatorHandle, Easing, SceneWorld, Task, TrackAddress, TrackField, TrackInfo, TrackStorage,
+    TrackValue, TrackValueType, normalized_quaternion, quaternion_with_euler_axis,
     types::{Quaternion, Vector3},
 };
 
 struct TweenTarget {
-    target: TrackTarget,
+    target: TrackStorage,
     from: TrackValue,
     to: TrackValue,
     rotation: Option<RotationTarget>,
@@ -15,7 +15,6 @@ struct TweenTarget {
 }
 
 struct RotationTarget {
-    from: Quaternion,
     axis: Vector3,
     angle: f32,
 }
@@ -55,7 +54,7 @@ impl<Object> Tween<Object> {
             world,
             entity,
             targets: vec![TweenTarget {
-                target: TrackTarget::property(type_id, track_info),
+                target: TrackStorage::native(type_id, track_info),
                 from,
                 to,
                 rotation: None,
@@ -75,7 +74,7 @@ impl<Object> Tween<Object> {
     pub(crate) fn from_targets(
         world: SceneWorld,
         entity: hecs::Entity,
-        targets: Vec<(TrackTarget, TrackValue, TrackValue)>,
+        targets: Vec<(TrackStorage, TrackValue, TrackValue)>,
         animator: AnimatorHandle,
     ) -> Self {
         Self {
@@ -168,7 +167,7 @@ impl<Object> Tween<Object> {
             .find(|target| {
                 target
                     .target
-                    .same(&TrackTarget::property(type_id, track_info))
+                    .same(&TrackStorage::native(type_id, track_info))
             })
             .expect("Relative track must already belong to this tween.");
 
@@ -199,7 +198,7 @@ impl<Object> Tween<Object> {
         if let Some(target) = self.targets.iter_mut().find(|target| {
             target
                 .target
-                .same(&TrackTarget::property(type_id, track_info))
+                .same(&TrackStorage::native(type_id, track_info))
         }) {
             target.to = to;
             target.rotation = None;
@@ -211,7 +210,7 @@ impl<Object> Tween<Object> {
             target.relative &= !channel.map_or(u8::MAX, |channel| 1 << channel);
         } else {
             self.targets.push(TweenTarget {
-                target: TrackTarget::property(type_id, track_info),
+                target: TrackStorage::native(type_id, track_info),
                 from,
                 to,
                 rotation: None,
@@ -227,7 +226,7 @@ impl<Object> Tween<Object> {
     /// Adds or replaces a typed property with an explicit starting value.
     pub fn animate_from<T: TrackValueType>(
         mut self,
-        property: TrackProperty<T>,
+        property: TrackField<T>,
         from: T,
         to: T,
     ) -> Self {
@@ -245,7 +244,7 @@ impl<Object> Tween<Object> {
         if let Some(target) = self.targets.iter_mut().find(|target| {
             target
                 .target
-                .same(&TrackTarget::property(type_id, track_info))
+                .same(&TrackStorage::native(type_id, track_info))
         }) {
             target.from = from;
             target.to = to;
@@ -255,7 +254,7 @@ impl<Object> Tween<Object> {
             target.implicit = false;
         } else {
             self.targets.push(TweenTarget {
-                target: TrackTarget::property(type_id, track_info),
+                target: TrackStorage::native(type_id, track_info),
                 from,
                 to,
                 rotation: None,
@@ -314,7 +313,7 @@ impl<Object> Tween<Object> {
 
     fn uniform_values(mut self, name: String, from: Option<TrackValue>, to: TrackValue) -> Self {
         let explicit = from.is_some();
-        let target = TrackTarget::uniform(name);
+        let target = TrackStorage::uniform(name);
         let current = {
             let world = self.world.borrow();
 
@@ -364,7 +363,7 @@ impl<Object> Tween<Object> {
     #[doc(hidden)]
     pub fn rotate_track(
         mut self,
-        property: TrackProperty<Quaternion>,
+        property: TrackField<Quaternion>,
         axis: Vector3,
         angle: f32,
     ) -> Self {
@@ -393,7 +392,7 @@ impl<Object> Tween<Object> {
         if let Some(target) = self.targets.iter_mut().find(|target| {
             target
                 .target
-                .same(&TrackTarget::property(type_id, track_info))
+                .same(&TrackStorage::native(type_id, track_info))
         }) {
             target.to = TrackValue::Quaternion(to);
             target.rotation = match target.rotation.take() {
@@ -413,10 +412,10 @@ impl<Object> Tween<Object> {
             target.relative = 0;
         } else {
             self.targets.push(TweenTarget {
-                target: TrackTarget::property(type_id, track_info),
+                target: TrackStorage::native(type_id, track_info),
                 from: TrackValue::Quaternion(from),
                 to: TrackValue::Quaternion(to),
-                rotation: Some(RotationTarget { from, axis, angle }),
+                rotation: Some(RotationTarget { axis, angle }),
                 mask: None,
                 relative: 0,
                 implicit: true,
@@ -430,7 +429,7 @@ impl<Object> Tween<Object> {
     #[doc(hidden)]
     pub fn set_euler_track(
         self,
-        property: TrackProperty<Quaternion>,
+        property: TrackField<Quaternion>,
         axis: Vector3,
         angle: f32,
     ) -> Self {
@@ -445,7 +444,7 @@ impl<Object> Tween<Object> {
     #[doc(hidden)]
     pub fn set_axis_track(
         self,
-        property: TrackProperty<Quaternion>,
+        property: TrackField<Quaternion>,
         axis: Vector3,
         angle: f32,
     ) -> Self {
@@ -473,74 +472,27 @@ impl<Object> Tween<Object> {
         let mut tasks: Vec<_> = self
             .targets
             .into_iter()
-            .map(|target| match (target.target, target.rotation) {
-                (TrackTarget::Property { type_id, info }, Some(rotation)) if target.implicit => {
-                    Task::RotationPropertyTween {
-                        entity: self.entity,
-                        type_id,
-                        track_info: info,
-                        from: rotation.from,
-                        axis: rotation.axis,
-                        angle: rotation.angle,
-                        duration: self.duration,
-                        easing: self.easing,
+            .map(|target| Task::TrackTween {
+                address: TrackAddress {
+                    entity: self.entity,
+                    storage: target.target,
+                },
+                mask: target.mask.unwrap_or_else(|| {
+                    if target.implicit {
+                        target.from.changed_channels(&target.to)
+                    } else {
+                        (1 << target.from.channels()) - 1
                     }
-                }
-                (TrackTarget::Property { type_id, info }, Some(rotation)) => Task::RotationTween {
-                    entity: self.entity,
-                    type_id,
-                    track_info: info,
-                    from: rotation.from,
-                    axis: rotation.axis,
-                    angle: rotation.angle,
-                    duration: self.duration,
-                    easing: self.easing,
-                },
-                (TrackTarget::Property { type_id, info }, None) => Task::PropertyTween {
-                    entity: self.entity,
-                    type_id,
-                    track_info: info,
-                    mask: target.mask.unwrap_or_else(|| {
-                        if target.implicit {
-                            target.from.changed_channels(&target.to)
-                        } else {
-                            (1 << target.from.channels()) - 1
-                        }
-                    }),
-                    from: target.from,
-                    to: target.to,
-                    duration: self.duration,
-                    easing: self.easing,
-                    relative: target.relative,
-                    implicit: target.implicit,
-                },
-                (TrackTarget::Uniform(name), None) => Task::UniformPropertyTween {
-                    entity: self.entity,
-                    name,
-                    from: target.from,
-                    to: target.to,
-                    duration: self.duration,
-                    easing: self.easing,
-                    implicit: target.implicit,
-                },
-                (TrackTarget::Uniform(_), Some(_)) => {
-                    unreachable!("Uniforms cannot use quaternion rotation paths.")
-                }
-                (field @ TrackTarget::Dynamic(_), None) => Task::RuntimeTween {
-                    rotation: None,
-                    entity: self.entity,
-                    target: field,
-                    mask: target.mask.unwrap_or((1 << target.from.channels()) - 1),
-                    from: target.from,
-                    to: target.to,
-                    duration: self.duration,
-                    easing: self.easing,
-                    relative: target.relative,
-                    implicit: target.implicit,
-                },
-                (TrackTarget::Component { .. }, _) | (TrackTarget::Dynamic(_), Some(_)) => {
-                    unreachable!("Tween targets are complete fields.")
-                }
+                }),
+                from: target.from,
+                to: target.to,
+                duration: self.duration,
+                easing: self.easing,
+                relative: target.relative,
+                implicit: target.implicit,
+                rotation: target
+                    .rotation
+                    .map(|rotation| (rotation.axis, rotation.angle)),
             })
             .collect();
         let task = if tasks.len() == 1 {
@@ -578,10 +530,10 @@ impl Tween<()> {
             world,
             entity,
             targets: vec![TweenTarget {
-                target: TrackTarget::property(type_id, track_info),
+                target: TrackStorage::native(type_id, track_info),
                 from: TrackValue::Quaternion(from),
                 to: TrackValue::Quaternion(to),
-                rotation: Some(RotationTarget { from, axis, angle }),
+                rotation: Some(RotationTarget { axis, angle }),
                 mask: None,
                 relative: 0,
                 implicit: true,

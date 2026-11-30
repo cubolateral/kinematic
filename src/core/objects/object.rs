@@ -1,9 +1,9 @@
 use super::render::{logical_bounds_at, object_box};
 use crate::core::{
-    AnimatorHandle, SceneWorld, SignalFrame, SignalHandle, TrackProperty, TrackTarget, TrackValue,
+    AnimatorHandle, SceneWorld, SignalFrame, SignalHandle, TrackField, TrackStorage, TrackValue,
     TrackValueType, Trackable, Tween,
     components::{
-        Animation, Draw2D, Draw3D, Inspection, Name, ObjectType, Transform2D, Transform3D, TreeNode,
+        Draw2D, Draw3D, Inspection, Name, ObjectType, Tracks, Transform2D, Transform3D, TreeNode,
     },
     objects::{ancestor_entity, deactivate_subtree, is_attached, move_child},
     types::{Vector2, Vector3},
@@ -11,7 +11,7 @@ use crate::core::{
 
 #[derive(Clone)]
 struct SnapshotValue {
-    target: TrackTarget,
+    target: TrackStorage,
     value: TrackValue,
 }
 
@@ -25,7 +25,7 @@ pub struct Snapshot<Handler> {
 pub(crate) fn save_snapshot_destinations(
     world: &SceneWorld,
     entity: hecs::Entity,
-    values: Vec<(TrackTarget, TrackValue)>,
+    values: Vec<(TrackStorage, TrackValue)>,
 ) {
     world
         .borrow()
@@ -44,7 +44,7 @@ pub(crate) fn snapshot_destinations(
     world: &SceneWorld,
     entity: hecs::Entity,
     reset: bool,
-) -> Vec<(TrackTarget, TrackValue)> {
+) -> Vec<(TrackStorage, TrackValue)> {
     let world = world.borrow();
     let mut snapshots = world
         .get::<&mut Snapshots>(entity)
@@ -118,7 +118,7 @@ pub trait Object: hecs::DynamicBundle + Sized + 'static {
 
         builder
             .add_bundle(object)
-            .add(Animation::default())
+            .add(Tracks::default())
             .add(TreeNode::default())
             .add(ObjectType(std::any::TypeId::of::<Self>()))
             .add(Snapshots::default())
@@ -276,14 +276,14 @@ pub trait ObjectHandler: Clone {
     }
 
     /// Reads a typed trackable property from the object.
-    fn get<T: TrackValueType>(&self, property: TrackProperty<T>) -> T {
+    fn get<T: TrackValueType>(&self, property: TrackField<T>) -> T {
         property
             .handle(self.object_world(), self.entity(), self.object_animator())
             .get()
     }
 
     /// Creates a tween from the current property value to a target value.
-    fn animate<T: TrackValueType>(&self, property: TrackProperty<T>, to: T) -> Tween<Self::Object> {
+    fn animate<T: TrackValueType>(&self, property: TrackField<T>, to: T) -> Tween<Self::Object> {
         property
             .handle(self.object_world(), self.entity(), self.object_animator())
             .set_for::<Self::Object>(to)
@@ -292,7 +292,7 @@ pub trait ObjectHandler: Clone {
     /// Creates a tween from an explicit starting value to a target value.
     fn animate_from<T: TrackValueType>(
         &self,
-        property: TrackProperty<T>,
+        property: TrackField<T>,
         from: T,
         to: T,
     ) -> Tween<Self::Object> {
@@ -346,7 +346,7 @@ pub trait ObjectHandler: Clone {
         crate::core::objects::validate_shader_track_value(&to)
             .unwrap_or_else(|error| panic!("{error}"));
 
-        let target = TrackTarget::uniform(name);
+        let target = TrackStorage::uniform(name);
 
         assert!(
             std::mem::discriminant(&from) == std::mem::discriminant(&to),
@@ -381,7 +381,7 @@ pub trait ObjectHandler: Clone {
             "Shader uniform `{name}` must keep its builder-defined type."
         );
 
-        let target = TrackTarget::uniform(name);
+        let target = TrackStorage::uniform(name);
 
         target.set(&world.borrow(), self.entity(), to.clone());
 
@@ -603,7 +603,7 @@ fn snapshot_values(world: &SceneWorld, entity: hecs::Entity) -> Vec<SnapshotValu
         .clone();
 
     inspection
-        .properties(&world, entity)
+        .tracks(&world, entity)
         .into_iter()
         .map(|target| SnapshotValue {
             value: target.get(&world, entity),

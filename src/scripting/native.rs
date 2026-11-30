@@ -1,4 +1,4 @@
-use crate::core::{Scene, TrackTarget, components::Inspection, objects::*};
+use crate::core::{Scene, TrackStorage, components::Inspection, objects::*};
 
 #[derive(Clone, Copy)]
 pub(crate) struct NativeObject {
@@ -118,30 +118,26 @@ pub(crate) fn objects() -> Vec<NativeObject> {
     objects
 }
 
-pub(crate) fn properties(world: &hecs::World, entity: hecs::Entity) -> Vec<TrackTarget> {
+pub(crate) fn tracks(world: &hecs::World, entity: hecs::Entity) -> Vec<TrackStorage> {
     world
         .get::<&Inspection>(entity)
-        .map(|inspection| inspection.properties(world, entity))
+        .map(|inspection| inspection.tracks(world, entity))
         .unwrap_or_default()
 }
 
-pub(super) fn property(
-    world: &hecs::World,
-    entity: hecs::Entity,
-    name: &str,
-) -> Option<TrackTarget> {
+pub(super) fn track(world: &hecs::World, entity: hecs::Entity, name: &str) -> Option<TrackStorage> {
     let inspection = world.get::<&Inspection>(entity).ok()?;
 
     for component in inspection.trackables(world, entity) {
         if let Some(info) = (component.get)().iter().find(|info| info.name == name) {
-            return Some(TrackTarget::property((component.type_id)(), info));
+            return Some(TrackStorage::native((component.type_id)(), info));
         }
     }
 
-    if let Ok(properties) = world.get::<&crate::core::Properties>(entity)
+    if let Ok(properties) = world.get::<&crate::core::CustomTracks>(entity)
         && let Some((schema, _)) = properties.fields.get(name)
     {
-        return Some(TrackTarget::Dynamic(schema.clone()));
+        return Some(TrackStorage::Custom(schema.clone()));
     }
 
     None
@@ -157,14 +153,14 @@ mod tests {
         let circle = circle().build(&mut scene);
         let world = scene.world();
 
-        for target in properties(&world, circle.entity()) {
+        for target in tracks(&world, circle.entity()) {
             assert!(
-                property(&world, circle.entity(), target.name())
+                track(&world, circle.entity(), target.name())
                     .unwrap()
                     .same(&target)
             );
         }
 
-        assert!(property(&world, circle.entity(), "missing").is_none());
+        assert!(track(&world, circle.entity(), "missing").is_none());
     }
 }

@@ -4,7 +4,7 @@ editLink: false
 
 # Lua API reference
 
-Browse the types, properties, and methods available in Lua scenes.
+Browse the types, tracks, and methods available in Lua scenes.
 
 Read [objects and composition](../guide/objects.md), [animation](../guide/animation.md), and the [examples](../examples/index.md). Signatures use LuaLS type notation: `name?` marks an optional value, `|` separates alternatives, and `T[]` denotes a list. The `:` operator supplies `self`.
 
@@ -30,7 +30,7 @@ Methods are registered for specific types. Requirements for `Object` operations 
 - [CodeRange](CodeRange.md).
 - [CodeRangeList](CodeRangeList.md).
 - [Color](Color.md).
-- [ColorProperty](ColorProperty.md).
+- [ColorTrack](ColorTrack.md).
 - [Component](Component.md).
 - [Container2D](Container2D.md).
 - [Container2DOptions](Container2DOptions.md).
@@ -73,7 +73,7 @@ Methods are registered for specific types. Requirements for `Object` operations 
 - [Object3DDefinition](Object3DDefinition.md).
 - [Object3DOptions](Object3DOptions.md).
 - [ObjectOptions](ObjectOptions.md).
-- [PaintProperty](PaintProperty.md).
+- [PaintTrack](PaintTrack.md).
 - [Panel](Panel.md).
 - [PanelOptions](PanelOptions.md).
 - [Path](Path.md).
@@ -90,15 +90,13 @@ Methods are registered for specific types. Requirements for `Object` operations 
 - [Projection2DOptions](Projection2DOptions.md).
 - [Projection3D](Projection3D.md).
 - [Projection3DOptions](Projection3DOptions.md).
-- [Property](Property.md).
-- [PropertyDefinition](PropertyDefinition.md).
 - [Pyramid](Pyramid.md).
 - [PyramidOptions](PyramidOptions.md).
 - [PyramidOptions_cone](PyramidOptions_cone.md).
 - [Quad](Quad.md).
-- [QuadProperty](QuadProperty.md).
+- [QuadTrack](QuadTrack.md).
 - [Quaternion](Quaternion.md).
-- [QuaternionProperty](QuaternionProperty.md).
+- [QuaternionTrack](QuaternionTrack.md).
 - [RadialGradientOptions](RadialGradientOptions.md).
 - [Random](Random.md).
 - [Rect](Rect.md).
@@ -134,10 +132,12 @@ Methods are registered for specific types. Requirements for `Object` operations 
 - [Texture](Texture.md).
 - [Torus](Torus.md).
 - [TorusOptions](TorusOptions.md).
+- [Track](Track.md).
+- [TrackDefinition](TrackDefinition.md).
 - [Triangle](Triangle.md).
 - [TriangleOptions](TriangleOptions.md).
 - [Vec2](Vec2.md).
-- [Vec2Property](Vec2Property.md).
+- [Vec2Track](Vec2Track.md).
 - [Vec3](Vec3.md).
-- [Vec3Property](Vec3Property.md).
+- [Vec3Track](Vec3Track.md).
 - [k](k.md).

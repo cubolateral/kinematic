@@ -1,8 +1,10 @@
 use crate::core::scene_file::{SceneFile, ScheduledEvent, TimeEvent};
 use crate::core::{
-    Animator, Margin, Scheduling, Task, TrackHandle, TrackTarget, TrackValue, TrackValueType,
+    Animator, Margin, Scheduling, Task, TrackAddress, TrackExpression, TrackOverride, TrackValue,
     TrackableInfo, Tween,
-    components::{Animation, Draw2D, Inspection, Name, Simulation, TreeNode, View},
+    components::{
+        Draw2D, Inspection, Name, Simulation, TrackRead, TrackSampler, Tracks, TreeNode, View,
+    },
     objects::{
         Canvas2D, Canvas2DBuilder, Canvas2DHandler, Canvas3D, Canvas3DBuilder, Canvas3DHandler,
         Object, ObjectHandler, RootHandler, camera_matrix2d, canvas_2d, canvas_3d,
@@ -33,6 +35,12 @@ fn root_trackables(_: &hecs::World, _: hecs::Entity) -> &'static [TrackableInfo]
 
 pub(crate) trait SceneRuntime {
     fn check(&self) -> Result<(), String>;
+    fn track_expression(
+        &self,
+        expression: TrackExpression,
+        read: &TrackRead<'_>,
+    ) -> Result<TrackValue, String>;
+    fn validate_track(&self, address: &TrackAddress, value: &TrackValue) -> Result<(), String>;
 }
 
 pub struct Scene {
@@ -58,6 +66,7 @@ pub struct Scene {
 #[derive(Default)]
 struct Runtime {
     animated: Vec<hecs::Entity>,
+    has_bindings: bool,
     simulations: Vec<hecs::Entity>,
     boundaries: Vec<(f32, hecs::Entity)>,
     cursor: usize,
@@ -96,7 +105,7 @@ impl Scene {
         let root = world.borrow_mut().spawn(
             hecs::EntityBuilder::new()
                 .add(SceneIdentity(id, std::sync::atomic::AtomicU64::new(0)))
-                .add(Animation::default())
+                .add(Tracks::default())
                 .add(Draw2D::default())
                 .add(Inspection::new("Root", root_trackables))
                 .add(Name::new("Root"))
@@ -171,6 +180,10 @@ impl Scene {
 
     pub(crate) fn keep_runtime(&mut self, owner: std::rc::Rc<dyn SceneRuntime>) {
         self.runtime_owner = Some(owner);
+    }
+
+    pub(crate) fn track_runtime(&self) -> Option<&dyn SceneRuntime> {
+        self.runtime_owner.as_deref()
     }
 
     pub(crate) fn check_runtime(&self) -> Result<(), String> {
@@ -331,7 +344,7 @@ impl Scene {
         self.ensure_runtime();
 
         let signals = self.animator.handle().signals();
-        let world = self.world.borrow_mut();
+        let world = self.world.borrow();
 
         signals.restore_overrides(&world);
 
@@ -340,17 +353,7 @@ impl Scene {
         if let Some(runtime) = runtime.as_mut() {
             self.update_lifetimes(&world, runtime, time);
 
-            for entity in &runtime.animated {
-                if world
-                    .get::<&TreeNode>(*entity)
-                    .is_ok_and(|node| node.is_activated)
-                    && let Ok(mut animation) = world.get::<&mut Animation>(*entity)
-                {
-                    for track in &mut animation.tracks {
-                        track.track.update(&world, *entity, time);
-                    }
-                }
-            }
+            self.apply_tracks(&world, runtime, time, &[])?;
 
             for entity in &runtime.simulations {
                 let Ok(node) = world.get::<&TreeNode>(*entity) else {
@@ -363,7 +366,14 @@ impl Scene {
 
                 drop(node);
 
-                if !Simulation::seek_entity(&world, *entity, time, self.fps, deadline)? {
+                if !Simulation::seek_entity(
+                    &world,
+                    *entity,
+                    time,
+                    self.fps,
+                    deadline,
+                    self.track_runtime(),
+                )? {
                     return Ok(false);
                 }
             }
@@ -374,9 +384,54 @@ impl Scene {
 
         signals.evaluate(&self.world, time, self.fps);
 
+        let runtime = self.runtime.borrow();
+        if let Some(runtime) = runtime.as_ref().filter(|runtime| runtime.has_bindings) {
+            let world = self.world.borrow();
+            let overrides = signals.overrides(&world);
+            if !overrides.is_empty() {
+                self.apply_tracks(&world, runtime, time, &overrides)?;
+            }
+        }
+
         self.revision.set(self.revision.get().wrapping_add(1));
 
         Ok(true)
+    }
+
+    fn apply_tracks(
+        &self,
+        world: &hecs::World,
+        runtime: &Runtime,
+        time: f32,
+        overrides: &[TrackOverride],
+    ) -> Result<(), String> {
+        let mut sampler = TrackSampler::new(world, self.track_runtime());
+        sampler.overrides = overrides;
+        let mut values = Vec::new();
+
+        for &entity in &runtime.animated {
+            if !world
+                .get::<&TreeNode>(entity)
+                .is_ok_and(|node| node.is_activated)
+            {
+                continue;
+            }
+
+            for track in &world.get::<&Tracks>(entity).unwrap().tracks {
+                let address = TrackAddress {
+                    entity,
+                    storage: track.storage.clone(),
+                };
+                let value = sampler.sample(&address, None, time)?;
+                values.push((address, value));
+            }
+        }
+
+        for (address, value) in values {
+            address.storage.set(world, address.entity, value);
+        }
+
+        Ok(())
     }
 
     pub(crate) fn event_definitions(&self) -> SceneFile {
@@ -420,7 +475,7 @@ impl Scene {
     pub(crate) fn animated_values_at(
         &self,
         time: f32,
-        values: &mut Vec<(hecs::Entity, TrackTarget, TrackValue)>,
+        values: &mut Vec<(TrackAddress, TrackValue)>,
     ) {
         self.ensure_runtime();
         let world = self.world.borrow();
@@ -429,9 +484,15 @@ impl Scene {
                 continue;
             };
             if time >= node.lifetime[0] && time < node.lifetime[1] {
-                for track in &world.get::<&Animation>(entity).unwrap().tracks {
-                    let target = &track.track.target;
-                    values.push((entity, target.clone(), target.get(&world, entity)));
+                for track in &world.get::<&Tracks>(entity).unwrap().tracks {
+                    let target = &track.storage;
+                    values.push((
+                        TrackAddress {
+                            entity,
+                            storage: target.clone(),
+                        },
+                        target.get(&world, entity),
+                    ));
                 }
             }
         }
@@ -502,13 +563,12 @@ impl Scene {
         }
 
         runtime.boundaries.sort_by(|a, b| a.0.total_cmp(&b.0));
-        runtime.animated.extend(
-            world
-                .query::<(hecs::Entity, &Animation)>()
-                .iter()
-                .filter(|(_, animation)| !animation.tracks.is_empty())
-                .map(|(entity, _)| entity),
-        );
+        for (entity, tracks) in world.query::<(hecs::Entity, &Tracks)>().iter() {
+            if !tracks.tracks.is_empty() {
+                runtime.animated.push(entity);
+                runtime.has_bindings |= tracks.tracks.iter().any(|track| track.has_bindings());
+            }
+        }
         runtime.simulations.extend(
             world
                 .query::<(hecs::Entity, &Simulation)>()
@@ -734,15 +794,19 @@ impl Scene {
 
     /// Creates an invisible typed track initialized with `initial`.
     ///
-    /// The value is converted through [`TrackValueType`], follows the scene
-    /// timeline during seeking, and can be read with [`TrackHandle::get`].
+    /// The value is converted through [`crate::core::TrackValueType`], follows the scene
+    /// timeline during seeking, and can be read with [`crate::core::TrackHandle::get`].
     ///
     /// ```
     /// # let mut scene = Scene::new();
     /// let counter = scene.track(0_u32);
     /// counter.to(10).duration(2.0).play();
     /// ```
-    pub fn track<T: TrackValueType>(&mut self, initial: T) -> TrackHandle<T> {
+    #[cfg(test)]
+    pub fn track<T: crate::core::TrackValueType>(
+        &mut self,
+        initial: T,
+    ) -> crate::core::TrackHandle<T> {
         crate::core::standalone_track(
             std::rc::Rc::clone(&self.world),
             self.animator.handle().active(),
@@ -832,10 +896,9 @@ impl Scene {
             let mut values = Vec::new();
 
             for (entity, inspection) in world.query::<(hecs::Entity, &Inspection)>().iter() {
-                for component in inspection.trackables(&world, entity) {
-                    for info in (component.get)() {
-                        values.push((entity, info, (info.get)(&world, entity)));
-                    }
+                for storage in inspection.tracks(&world, entity) {
+                    let value = storage.get(&world, entity);
+                    values.push((TrackAddress { entity, storage }, value));
                 }
             }
 
@@ -847,8 +910,8 @@ impl Scene {
         // A background cycle does not advance the outer construction values.
         let world = self.world.borrow();
 
-        for (entity, info, value) in values {
-            (info.set)(&world, entity, value);
+        for (address, value) in values {
+            address.storage.set(&world, address.entity, value);
         }
 
         if let Err(error) = result {
@@ -1773,14 +1836,15 @@ mod tests {
         assert_eq!(object.get(Draw2D::opacity_property()), 0.5);
 
         let world = scene.world();
-        let animation = world.get::<&Animation>(object.entity()).unwrap();
+        let animation = world.get::<&Tracks>(object.entity()).unwrap();
         let track = animation
             .tracks
             .iter()
-            .find(|track| track.track.repeat.is_some())
+            .flat_map(|track| track.curves.iter().map(|(_, curve)| curve))
+            .find(|curve| curve.repeat.is_some())
             .unwrap();
 
-        assert!(track.track.keyframes.len() <= 5);
+        assert!(track.keyframes.len() <= 5);
     }
 
     #[test]
@@ -2512,11 +2576,15 @@ mod tests {
         assert_eq!(scene.animator.take_schedule().compile(&scene), 3.0);
 
         let world = scene.world();
-        let animation = world.get::<&Animation>(circle.entity()).unwrap();
+        let animation = world.get::<&Tracks>(circle.entity()).unwrap();
 
         assert_eq!(animation.tracks.len(), 1);
-        assert_eq!(animation.tracks[0].track.keyframes.len(), 4);
-        assert!(animation.tracks[0].track.keyframes[1].easing.is_none());
+        assert_eq!(animation.tracks[0].curves[0].1.keyframes.len(), 4);
+        assert!(
+            animation.tracks[0].curves[0].1.keyframes[1]
+                .easing
+                .is_none()
+        );
 
         drop(animation);
         drop(world);

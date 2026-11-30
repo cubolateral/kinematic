@@ -4,7 +4,7 @@ use super::{
     runtime::ObjectHandle,
 };
 use crate::core::{
-    Task, TrackTarget, TrackValue,
+    Task, TrackAddress, TrackStorage, TrackValue,
     objects::{CodeEditState, CodeShape},
     types::{CodePosition, CodeRange, CodeRanges, code_interval, code_offset, code_position},
 };
@@ -24,7 +24,7 @@ pub(super) enum CodeAction {
 }
 
 pub(super) fn resolve(object: &ObjectHandle, action: &CodeAction) -> Result<AnimationDefinition> {
-    let TrackValue::String(mut source) = object.property("code")?.value()? else {
+    let TrackValue::String(mut source) = object.track("code")?.value()? else {
         unreachable!()
     };
     let mut edits = Vec::new();
@@ -46,7 +46,7 @@ pub(super) fn resolve(object: &ObjectHandle, action: &CodeAction) -> Result<Anim
 
             return Ok(AnimationDefinition::target(
                 object.clone(),
-                object.property(name)?.target,
+                object.track(name)?.target,
                 TrackValue::CodeRanges(ranges.clone()),
             ));
         }
@@ -137,9 +137,11 @@ pub(super) fn resolve(object: &ObjectHandle, action: &CodeAction) -> Result<Anim
             TrackValue::String(replacement),
         ),
     ] {
-        tasks.push(Task::RuntimeTween {
-            entity: object.entity,
-            target: TrackTarget::property(std::any::TypeId::of::<CodeEditState>(), info),
+        tasks.push(Task::TrackTween {
+            address: TrackAddress {
+                entity: object.entity,
+                storage: TrackStorage::native(std::any::TypeId::of::<CodeEditState>(), info),
+            },
             from: value.clone(),
             to: value,
             duration: 0.0,
@@ -362,7 +364,7 @@ fn matches(lua: &Lua, object: &ObjectHandle, args: MultiValue) -> Result<Vec<Cod
         return Err(mlua::Error::runtime("Code search text cannot be empty."));
     }
 
-    let TrackValue::String(source) = object.property("code")?.value()? else {
+    let TrackValue::String(source) = object.track("code")?.value()? else {
         unreachable!()
     };
     let word = |ch: char| ch.is_alphanumeric() || ch == '_';
@@ -482,7 +484,7 @@ code:highlight(code:word(1, 3)):play(1)
         }
         let (line, column, length): (Value, Value, Option<Value>) = arguments(lua, args, count)?;
         let start = [coordinate(line, false)?, coordinate(column, false)?];
-        let TrackValue::String(source) = object.property("code")?.value()? else {
+        let TrackValue::String(source) = object.track("code")?.value()? else {
             unreachable!()
         };
         code_offset(&source, start).map_err(mlua::Error::runtime)?;
@@ -529,7 +531,7 @@ code:select({code:find('1'), code:find_all('oi'), code:lines(1)}):play(1)
         if last < first {
             return Err(mlua::Error::runtime("Last code line precedes the first."));
         }
-        let TrackValue::String(source) = object.property("code")?.value()? else {
+        let TrackValue::String(source) = object.track("code")?.value()? else {
             unreachable!()
         };
         code_offset(&source, [first, 1]).map_err(mlua::Error::runtime)?;

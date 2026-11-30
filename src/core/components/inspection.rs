@@ -23,65 +23,65 @@ impl Inspection {
     }
 
     /// Returns native fields, dynamic fields and uniforms through one track contract.
-    pub(crate) fn properties(
+    pub(crate) fn tracks(
         &self,
         world: &hecs::World,
         entity: hecs::Entity,
-    ) -> Vec<crate::core::TrackTarget> {
+    ) -> Vec<crate::core::TrackStorage> {
         let mut fields = Vec::new();
 
         for component in self.trackables(world, entity) {
             for info in (component.get)() {
-                fields.push(crate::core::TrackTarget::property(
+                fields.push(crate::core::TrackStorage::native(
                     (component.type_id)(),
                     info,
                 ));
             }
         }
 
-        if let Ok(properties) = world.get::<&crate::core::Properties>(entity) {
+        if let Ok(properties) = world.get::<&crate::core::CustomTracks>(entity) {
             fields.extend(
                 properties
                     .fields
                     .values()
-                    .map(|(schema, _)| crate::core::TrackTarget::Dynamic(schema.clone())),
+                    .map(|(schema, _)| crate::core::TrackStorage::Custom(schema.clone())),
             );
         }
 
         fields.extend(
             crate::core::objects::shader_uniforms(world, entity)
                 .into_iter()
-                .map(|(name, _)| crate::core::TrackTarget::uniform(name)),
+                .map(|(name, _)| crate::core::TrackStorage::uniform(name)),
         );
 
         fields
     }
 
     /// Groups editable fields by their declaring component.
-    pub(crate) fn property_groups(
+    pub(crate) fn track_groups(
         &self,
         world: &hecs::World,
         entity: hecs::Entity,
-    ) -> Vec<(String, Vec<crate::core::TrackTarget>)> {
+    ) -> Vec<(String, Vec<crate::core::TrackStorage>)> {
         let mut groups = Vec::new();
 
         for component in self.trackables(world, entity) {
             let fields = (component.get)()
                 .iter()
-                .map(|info| crate::core::TrackTarget::property((component.type_id)(), info))
+                .map(|info| crate::core::TrackStorage::native((component.type_id)(), info))
                 .collect();
 
             groups.push((component.name.to_owned(), fields));
         }
 
-        if let Ok(properties) = world.get::<&crate::core::Properties>(entity) {
+        if let Ok(properties) = world.get::<&crate::core::CustomTracks>(entity) {
             for (name, fields) in &properties.components {
                 groups.push((
                     name.clone(),
                     fields
                         .iter()
                         .map(|name| {
-                            crate::core::TrackTarget::Dynamic(properties.fields[name].0.clone())
+                            crate::core::TrackStorage::Custom(properties.fields[name].0.clone())
                         })
                         .collect(),
                 ));
@@ -90,7 +90,7 @@ impl Inspection {
 
         let uniforms = crate::core::objects::shader_uniforms(world, entity)
             .into_iter()
-            .map(|(name, _)| crate::core::TrackTarget::uniform(name))
+            .map(|(name, _)| crate::core::TrackStorage::uniform(name))
             .collect::<Vec<_>>();
 
         if !uniforms.is_empty() {

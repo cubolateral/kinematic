@@ -173,7 +173,7 @@ local function member(name)
     return indexed, indexed
 end
 
-local function property_type(schema)
+local function track_value_type(schema)
     local choices = resolve(field(schema, "choices"))
 
     if choices and choices.type == "table" then
@@ -192,7 +192,7 @@ local function property_type(schema)
         end
     end
 
-    return value_type(field(schema, "default"))
+    return value_type(field(schema, "default") or schema)
 end
 
 -- Describes component fields without executing project code.
@@ -245,6 +245,17 @@ function OnSetText(uri, text)
         end
 
         local options = call.args and resolve(call.args[2])
+        local factory = component and options and options.type == "function"
+        if factory then
+            local fields
+            for _, action in ipairs(options) do
+                if action.type == "return" then
+                    fields = resolve(action[1])
+                    break
+                end
+            end
+            options = fields
+        end
 
         if not options or options.type ~= "table" then
             return
@@ -262,23 +273,26 @@ function OnSetText(uri, text)
                 local name = entry.type == "tablefield" and entry.field[1]
                     or entry.type == "tableindex" and entry.index.type == "string" and entry.index[1]
                 local schema = resolve(entry.value)
+                if factory then
+                    schema = api_call(schema, "track") and schema.args and resolve(schema.args[1])
+                end
+                local default = schema and (resolve(field(schema, "default")) or (factory and schema))
 
-                if name and field(schema, "default") then
+                if name and default then
                     local key, access = member(name)
-                    local ty = property_type(schema)
-                    local default = resolve(field(schema, "default"))
+                    local ty = track_value_type(schema)
                     view_fields[#view_fields + 1] = ("---@field %s %s"):format(key, ty)
-                    option_fields[#option_fields + 1] = ("---@field %s? %s"):format(key, ty)
+                    option_fields[#option_fields + 1] = ("---@field %s? Kinematic.TrackInput<%s>"):format(key, ty)
 
                     if ty == "any" then
                         local source = default and source_text(default)
 
                         if source then
-                            method_definitions[#method_definitions + 1] = ("%s%s = _kinematic_property(%s)"):format(class_local, access, source)
+                            method_definitions[#method_definitions + 1] = ("%s%s = _kinematic_track(%s)"):format(class_local, access, source)
                         end
                     else
-                        local property = ty:match("^Kinematic%.") and ty .. "Property" or "Kinematic.Property<" .. ty .. ">"
-                        definition[#definition + 1] = ("---@field %s %s"):format(key, property)
+                        local track = ty:match("^Kinematic%.") and ty .. "Track" or "Kinematic.Track<" .. ty .. ">"
+                        definition[#definition + 1] = ("---@field %s %s"):format(key, track)
                     end
                 end
             end
@@ -408,14 +422,14 @@ function OnSetText(uri, text)
         local generated = [[
 ---@generic T
 ---@param value T
----@return Kinematic.Property<T>
----@overload fun(value:Kinematic.Vec2):Kinematic.Vec2Property
----@overload fun(value:Kinematic.Vec3):Kinematic.Vec3Property
----@overload fun(value:Kinematic.Color):Kinematic.ColorProperty
----@overload fun(value:Kinematic.Quaternion):Kinematic.QuaternionProperty
----@overload fun(value:Kinematic.Quad):Kinematic.QuadProperty
+---@return Kinematic.Track<T>
+---@overload fun(value:Kinematic.Vec2):Kinematic.Vec2Track
+---@overload fun(value:Kinematic.Vec3):Kinematic.Vec3Track
+---@overload fun(value:Kinematic.Color):Kinematic.ColorTrack
+---@overload fun(value:Kinematic.Quaternion):Kinematic.QuaternionTrack
+---@overload fun(value:Kinematic.Quad):Kinematic.QuadTrack
 ---@diagnostic disable-next-line: unused-local, unused-function, missing-return
-local function _kinematic_property(value) end
+local function _kinematic_track(value) end
 ]] .. table.concat(classes, "\n") .. "\n"
         for _, diff in ipairs(diffs) do
             if diff.start == start and diff.finish == start - 1 then

@@ -47,39 +47,42 @@ function Animation:delay(seconds) end
 ---@param easing? Kinematic.Easing
 function Animation:play(duration, easing) end
 
---- Typed handle to an animatable property or one of its scalar channels.
----@class Kinematic.Property<T>
-local Property = {}
+--- A typed scene track or one of its scalar channels.
+---@class Kinematic.Track<T>
+local Track = {}
 
---- Scene object exposing properties, hierarchy operations, animations, and signals.
+--- A concrete value, a source track, or a read-only expression evaluated at the sampled time.
+---@alias Kinematic.TrackInput<T> T|Kinematic.Track<T>|(fun(): T)
+
+--- Scene object exposing tracks, hierarchy operations, animations, and signals.
 ---@class Kinematic.Object
 local Object = {}
 
---- Reads a named property value.
---- Names may include scalar channels, such as position.x. Use :prop to obtain a property handle instead.
+--- Reads the current value of a named track.
+--- Names may include scalar channels, such as position.x.
 ---@param name string
 ---@return any
 function Object:get(name) end
 
---- Returns a named property handle, including names that collide with methods.
---- Accepts channels such as position.x; the handle supports get, set, animation, and signals.
+--- Returns the track with the given name, including names that collide with methods.
+--- Accepts channels such as position.x and uniform names such as uniforms.gain.
 ---@param name string
----@return Kinematic.Property
-function Object:prop(name) end
+---@return Kinematic.Track
+function Object:track(name) end
 
---- Creates an animation toward absolute property destinations.
+--- Creates an animation toward concrete track destinations.
 --- Accepts partial channels such as {position={x=100}}. Preparation leaves the timeline unchanged; call :play to schedule it.
 ---@param fields table
 ---@return Kinematic.Animation
 function Object:to(fields) end
 
---- Creates an animation adding relative property increments.
+--- Creates an animation adding relative track increments.
 --- Omitted channels remain unchanged. Each :play resolves its starting values at its own scheduled time.
 ---@param fields table
 ---@return Kinematic.Animation
 function Object:by(fields) end
 
---- Creates an animation with explicit start and finish pairs for each property or channel.
+--- Creates an animation with explicit start and finish pairs for each track or channel.
 --- Example: object:from {opacity={0,1}}:play(1). Overlapping destinations are errors.
 ---@param fields table
 ---@return Kinematic.Animation
@@ -267,7 +270,7 @@ function Signal:stop() end
 ---@return Kinematic.Snapshot
 function Object:snapshot() end
 
---- Pushes current property values onto this object snapshot stack.
+--- Pushes the current track values onto this object snapshot stack.
 --- A later :restore() without an argument pops the saved values.
 function Object:save() end
 
@@ -277,7 +280,7 @@ function Object:save() end
 ---@return Kinematic.Animation
 function Object:restore(snapshot) end
 
---- Creates an animation toward the initial property values.
+--- Creates an animation toward the initial track values. Initial links and expressions are sampled at construction time.
 --- Call :play to schedule the reset.
 ---@return Kinematic.Animation
 function Object:reset() end
@@ -376,7 +379,7 @@ function Object:focus_camera(options) end
 
 --- Sets simulation dependencies from own property names, property handles, or other simulation objects.
 --- Dependencies are sampled at each fixed step. Cyclic dependencies are rejected.
----@param inputs table<string,Kinematic.Property|Kinematic.Object|Kinematic.Audio|string>
+---@param inputs table<string,Kinematic.Track|Kinematic.Object|Kinematic.Audio|string>
 function Object:inputs(inputs) end
 
 --- Returns an independent copy of the simulation state for inspection.
@@ -404,39 +407,39 @@ function Object:texture() end
 ---@return Kinematic.Rect
 function Object:camera_rect() end
 
---- Returns a shader uniform property handle by name.
+--- Returns a shader uniform track by name.
 --- Active scalar and floating-point vector uniforms are available from the shader declaration. They start at the GLSL default unless the object supplies an override.
 ---@param name string
----@return Kinematic.Property
+---@return Kinematic.Track
 function Object:uniform(name) end
 
---- Creates a standalone animatable property from an initial value.
---- An optional stable id preserves object identity across reloads. Supports get, set, to, by, from, and signal.
----@overload fun(initial:Kinematic.Vec2, id?:string):Kinematic.Vec2Property
----@overload fun(initial:Kinematic.Vec3, id?:string):Kinematic.Vec3Property
----@overload fun(initial:Kinematic.Color, id?:string):Kinematic.ColorProperty
----@overload fun(initial:Kinematic.Gradient, id?:string):Kinematic.PaintProperty
----@overload fun(initial:Kinematic.Quaternion, id?:string):Kinematic.QuaternionProperty
----@overload fun(initial:Kinematic.Quad, id?:string):Kinematic.QuadProperty
+--- Creates an independent scene track.
+---@overload fun(initial:Kinematic.TrackDefinition):Kinematic.Track
+---@overload fun(initial:Kinematic.Vec2):Kinematic.Vec2Track
+---@overload fun(initial:Kinematic.Vec3):Kinematic.Vec3Track
+---@overload fun(initial:Kinematic.Color):Kinematic.ColorTrack
+---@overload fun(initial:Kinematic.Gradient):Kinematic.PaintTrack
+---@overload fun(initial:Kinematic.Quaternion):Kinematic.QuaternionTrack
+---@overload fun(initial:Kinematic.Quad):Kinematic.QuadTrack
 ---@generic T
 ---@param initial T
----@param id? string
----@return Kinematic.Property<T>
-function k.track(initial, id) end
+---@return Kinematic.Track<T>
+function k.track(initial) end
 
---- Reusable declaration of named custom tracked fields.
+--- Reusable declaration of named custom tracks.
 ---@class Kinematic.Component
 
---- Custom property schema; the required default value determines its type.
----@class Kinematic.PropertyDefinition
----@field default boolean|number|string|Kinematic.Value|Kinematic.Gradient Required initial value; determines the property type.
----@field min? number Optional lower bound for a numeric property.
----@field max? number Optional upper bound for a numeric property.
----@field choices? string[] Allowed snake_case values for a string property.
---- Declares a named component; its fields form a group in the Inspector.
---- Use capitalized words separated by spaces, such as "Motion 2D".
----@param name string Component display name, such as "Progress".
----@param fields table<string,Kinematic.PropertyDefinition>
+--- A track schema, with its type determined by the required default.
+---@class Kinematic.TrackDefinition
+---@field default boolean|number|string|Kinematic.Value|Kinematic.Gradient Required initial value.
+---@field min? number Optional lower bound for a numeric track.
+---@field max? number Optional upper bound for a numeric track.
+---@field choices? string[] Allowed snake_case values for a string track.
+
+--- Declares a named component, whose tracks form a group in the Inspector.
+--- The factory runs once per object instance and returns tracks created for that instance.
+---@param name string Display name in capitalized words, such as "Motion 2D".
+---@param fields (fun(): table<string,Kinematic.Track>)|table<string,Kinematic.TrackDefinition> Track factory or schema table.
 ---@return Kinematic.Component
 function k.component(name, fields) end
 
@@ -444,7 +447,7 @@ function k.component(name, fields) end
 ---@class Kinematic.ObjectOptions
 ---@field components? Kinematic.Component[] Named custom tracked field declarations.
 ---@field state? table Initial state copied independently for each instance.
----@field inputs? table<string,Kinematic.Property|Kinematic.Object|Kinematic.Audio|string> Declared simulation dependencies; omitted inputs use own properties.
+---@field inputs? table<string,Kinematic.Track|Kinematic.Object|Kinematic.Audio|string> Declared simulation dependencies; omitted inputs use own tracks.
 
 --- Scripted 2D callbacks; additional functions are ordinary instance methods or helpers.
 ---@class Kinematic.Object2DOptions: Kinematic.ObjectOptions
@@ -674,7 +677,7 @@ function k.mesh_shader(options) end
 ---@field source? Kinematic.Image|Kinematic.Texture Image resource for image objects, or live canvas texture for projection objects.
 ---@field font? Kinematic.Font Project font for Text2D, Text3D, or Code; LaTeX uses its mathematical fonts.
 ---@field shader? Kinematic.Shader Image or mesh shader resource.
----@field uniforms? table<string,boolean|number|Kinematic.Value> Initial typed overrides for shader uniforms. Requires a shader. Omitted uniforms keep their GLSL defaults. Color matches GLSL vec3 (RGB, alpha ignored) or vec4 (RGBA).
+---@field uniforms? table<string,Kinematic.TrackInput<boolean|number|Kinematic.Value>> Initial values or bindings for shader uniform tracks. Requires a shader. Omitted uniforms keep their GLSL defaults. Color matches GLSL vec3 (RGB, alpha ignored) or vec4 (RGBA).
 ---@field textures? table<string,Kinematic.Texture> Named live textures for image shaders; bindings require shader.
 ---@field resolution? integer[] Required width and height for additional canvases, each 1–8192 pixels.
 ---@field pixels_per_unit? number Image/projection pixels per local 3D unit; positive and finite, default 256.
@@ -692,12 +695,12 @@ function k.mesh_shader(options) end
 local Gradient = {}
 
 --- Animatable fill or stroke. Tweens involving a gradient switch at the ending keyframe.
----@class Kinematic.PaintProperty: Kinematic.Property<Kinematic.Paint>
----@field r Kinematic.Property<number> Red channel of the solid color.
----@field g Kinematic.Property<number> Green channel of the solid color.
----@field b Kinematic.Property<number> Blue channel of the solid color.
----@field a Kinematic.Property<number> Alpha channel of the solid color.
-local PaintProperty = {}
+---@class Kinematic.PaintTrack: Kinematic.Track<Kinematic.Paint>
+---@field r Kinematic.Track<number> Red channel of the solid color.
+---@field g Kinematic.Track<number> Green channel of the solid color.
+---@field b Kinematic.Track<number> Blue channel of the solid color.
+---@field a Kinematic.Track<number> Alpha channel of the solid color.
+local PaintTrack = {}
 
 --- Gradient stop written as {position, color}.
 ---@class Kinematic.GradientStop

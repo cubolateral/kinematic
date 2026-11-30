@@ -294,13 +294,13 @@ def generate():
     for old in destination.glob('*.md'):
         old.unlink()
     pages = api_pages(source)
-    index = ['---', 'editLink: false', '---', '', '# Lua API reference', '', 'Browse the types, properties, and methods available in Lua scenes.', '',
+    index = ['---', 'editLink: false', '---', '', '# Lua API reference', '', 'Browse the types, tracks, and methods available in Lua scenes.', '',
              'Read [objects and composition](../guide/objects.md), [animation](../guide/animation.md), and the [examples](../examples/index.md). Signatures use LuaLS type notation: `name?` marks an optional value, `|` separates alternatives, and `T[]` denotes a list. The `:` operator supplies `self`.', '',
              'Methods are registered for specific types. Requirements for `Object` operations are described in each entry. Attachment requires a container, camera operations require a 3D canvas, and simulation requires a Lua object with state. Use each operation only with compatible types.', '']
     for name, blocks in sorted(pages.items()):
         index.append(f'- [{name}]({name}.md).')
         text = ['---', 'editLink: false', 'outline: 2', '---', '', f'# {name}', '', '::: v-pre', '', '<div class="api-reference">', '', '[API index](index.md) · [Guides](../guide/start.md) · [Examples](../examples/index.md)', '',
-                'Source: [shared declarations](https://github.com/cubolateral/kinematic/blob/' + os.environ.get('DOCS_REF', 'main') + '/src/scripting/api.lua), [properties](https://github.com/cubolateral/kinematic/blob/' + os.environ.get('DOCS_REF', 'main') + '/src/scripting/property.lua) and [Rust metadata](https://github.com/cubolateral/kinematic/tree/' + os.environ.get('DOCS_REF', 'main') + '/src/core).', '']
+                'Source: [shared declarations](https://github.com/cubolateral/kinematic/blob/' + os.environ.get('DOCS_REF', 'main') + '/src/scripting/api.lua), [tracks](https://github.com/cubolateral/kinematic/blob/' + os.environ.get('DOCS_REF', 'main') + '/src/scripting/track.lua) and [Rust metadata](https://github.com/cubolateral/kinematic/tree/' + os.environ.get('DOCS_REF', 'main') + '/src/core).', '']
         for block in blocks:
             if not block:
                 continue

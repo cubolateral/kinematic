@@ -8,7 +8,7 @@ mod navigation_smoothing;
 
 use crate::{
     core::{
-        Project, ProjectSettings, Scene, TrackTarget, TrackValue, objects::ObjectHandler,
+        Project, ProjectSettings, Scene, TrackStorage, TrackValue, objects::ObjectHandler,
         types::Vector2,
     },
     editor::{
@@ -70,7 +70,7 @@ impl SceneInstance {
 
 struct InspectorEdit {
     entity: hecs::Entity,
-    target: TrackTarget,
+    target: TrackStorage,
     original: TrackValue,
 }
 
@@ -78,7 +78,7 @@ struct InspectorEdit {
 pub(crate) struct InspectorEdits(Vec<InspectorEdit>);
 
 impl InspectorEdits {
-    pub(crate) fn contains(&self, entity: hecs::Entity, target: &TrackTarget) -> bool {
+    pub(crate) fn contains(&self, entity: hecs::Entity, target: &TrackStorage) -> bool {
         self.0
             .iter()
             .any(|edit| edit.entity == entity && edit.target.same(target))
@@ -87,7 +87,7 @@ impl InspectorEdits {
     pub(crate) fn record(
         &mut self,
         entity: hecs::Entity,
-        target: TrackTarget,
+        target: TrackStorage,
         original: TrackValue,
     ) {
         if !self.contains(entity, &target) {
@@ -103,7 +103,7 @@ impl InspectorEdits {
         &mut self,
         scene: &Scene,
         entity: hecs::Entity,
-        target: &TrackTarget,
+        target: &TrackStorage,
     ) -> bool {
         let Some(index) = self
             .0
@@ -2483,7 +2483,7 @@ mod tests {
         let mut scene = Scene::new();
         let object = panel().build(&mut scene);
         let entity = object.entity();
-        let target = TrackTarget::property(std::any::TypeId::of::<Style>(), Style::track(0));
+        let target = TrackStorage::native(std::any::TypeId::of::<Style>(), Style::track(0));
         let original = target.get(&scene.world(), entity);
         let mut edits = InspectorEdits::default();
 
@@ -2497,7 +2497,7 @@ mod tests {
 
         edits.record(entity, target.clone(), target.get(&scene.world(), entity));
 
-        let schema = std::sync::Arc::new(crate::core::PropertySchema {
+        let schema = std::sync::Arc::new(crate::core::TrackSchema {
             name: "amount".into(),
             default: TrackValue::F32(1.0),
             limits: crate::core::TrackLimits::None,
@@ -2508,14 +2508,14 @@ mod tests {
             .world_mut()
             .insert_one(
                 entity,
-                crate::core::Properties {
+                crate::core::CustomTracks {
                     fields: [(schema.name.clone(), (schema.clone(), TrackValue::F32(1.0)))].into(),
                     components: vec![("Custom".into(), vec![schema.name.clone()])],
                 },
             )
             .unwrap();
 
-        let dynamic = TrackTarget::Dynamic(schema);
+        let dynamic = TrackStorage::Custom(schema);
 
         edits.record(entity, dynamic.clone(), TrackValue::F32(1.0));
 
@@ -2540,7 +2540,7 @@ mod tests {
             .uniform("amount", 0.25_f32)
             .build(&mut scene);
         let entity = object.entity();
-        let target = TrackTarget::uniform("amount");
+        let target = TrackStorage::uniform("amount");
         let mut edits = InspectorEdits::default();
 
         edits.record(entity, target.clone(), TrackValue::F32(0.25));
@@ -2560,7 +2560,7 @@ mod tests {
         let scene = Scene::new();
         let entity = scene.world_3d().entity();
         let track = <Camera3D as crate::core::Trackable>::track(0);
-        let target = TrackTarget::property(std::any::TypeId::of::<Camera3D>(), track);
+        let target = TrackStorage::native(std::any::TypeId::of::<Camera3D>(), track);
         let mut edits = InspectorEdits::default();
         let original = TrackValue::Enum("perspective");
 

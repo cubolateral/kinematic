@@ -1,6 +1,6 @@
 use crate::core::{
-    AnimatorHandle, SceneWorld, TrackInfo, TrackTarget, TrackValue, components::TreeNode, frame_dt,
-    frame_index,
+    AnimatorHandle, SceneWorld, TrackAddress, TrackInfo, TrackStorage, TrackValue,
+    components::TreeNode, frame_dt, frame_index,
 };
 
 type SignalCallback = std::rc::Rc<std::cell::RefCell<Box<dyn FnMut(SignalFrame)>>>;
@@ -25,65 +25,38 @@ struct ScheduledSignal {
 }
 
 #[derive(Clone)]
-pub(crate) struct SignalOverride {
-    entity: hecs::Entity,
-    target: TrackTarget,
-    value: TrackValue,
-}
-
-#[derive(Hash, PartialEq, Eq)]
-enum SignalField {
-    Property(std::any::TypeId, crate::core::track::TrackId),
-    Uniform(String),
-    Dynamic(String),
-    Component(Box<Self>, u8),
-}
-
-impl From<&TrackTarget> for SignalField {
-    fn from(target: &TrackTarget) -> Self {
-        match target {
-            TrackTarget::Property { type_id, info } => Self::Property(*type_id, info.id),
-            TrackTarget::Uniform(name) => Self::Uniform(name.clone()),
-            TrackTarget::Dynamic(schema) => Self::Dynamic(schema.name.clone()),
-            TrackTarget::Component { target, channel } => {
-                Self::Component(Box::new(Self::from(target.as_ref())), *channel)
-            }
-        }
-    }
+pub(crate) struct TrackOverride {
+    pub(crate) address: TrackAddress,
+    pub(crate) mask: u8,
+    pub(crate) value: TrackValue,
 }
 
 #[derive(Default)]
 pub(crate) struct SignalContext {
     next_id: std::cell::Cell<u64>,
     signals: std::cell::RefCell<Vec<ScheduledSignal>>,
-    overrides: std::cell::RefCell<Vec<SignalOverride>>,
-    written: std::cell::RefCell<std::collections::HashSet<(hecs::Entity, SignalField)>>,
+    overrides: std::cell::RefCell<Vec<TrackOverride>>,
     evaluating: std::cell::Cell<bool>,
 }
 
 impl SignalContext {
-    pub(crate) fn checkpoint(&self) -> Vec<SignalOverride> {
+    pub(crate) fn checkpoint(&self) -> Vec<TrackOverride> {
         self.overrides.borrow().clone()
     }
 
-    pub(crate) fn snapshot_values(
-        &self,
-        world: &hecs::World,
-    ) -> Vec<(hecs::Entity, TrackTarget, TrackValue)> {
+    pub(crate) fn overrides(&self, world: &hecs::World) -> Vec<TrackOverride> {
         self.overrides
             .borrow()
             .iter()
-            .map(|saved| {
-                (
-                    saved.entity,
-                    saved.target.clone(),
-                    saved.target.get(world, saved.entity),
-                )
+            .map(|saved| TrackOverride {
+                address: saved.address.clone(),
+                mask: saved.mask,
+                value: saved.address.storage.get(world, saved.address.entity),
             })
             .collect()
     }
 
-    pub(crate) fn restore_checkpoint(&self, checkpoint: Vec<SignalOverride>) {
+    pub(crate) fn restore_checkpoint(&self, checkpoint: Vec<TrackOverride>) {
         *self.overrides.borrow_mut() = checkpoint;
     }
 
@@ -138,7 +111,14 @@ impl SignalContext {
         track_info: &'static TrackInfo,
         value: TrackValue,
     ) {
-        self.record_target_override(entity, TrackTarget::property(type_id, track_info), value);
+        self.record(
+            TrackAddress {
+                entity,
+                storage: TrackStorage::native(type_id, track_info),
+            },
+            (1 << value.channels()) - 1,
+            value,
+        );
     }
 
     pub(crate) fn record_uniform_override(
@@ -147,44 +127,43 @@ impl SignalContext {
         name: impl Into<String>,
         value: TrackValue,
     ) {
-        self.record_target_override(entity, TrackTarget::uniform(name), value);
+        self.record(
+            TrackAddress {
+                entity,
+                storage: TrackStorage::uniform(name),
+            },
+            (1 << value.channels()) - 1,
+            value,
+        );
     }
 
-    pub(crate) fn record_target_override(
-        &self,
-        entity: hecs::Entity,
-        target: TrackTarget,
-        value: TrackValue,
-    ) {
+    pub(crate) fn record(&self, address: TrackAddress, mask: u8, value: TrackValue) {
         if !self.evaluating.get() {
             return;
         }
 
-        if !self
-            .written
-            .borrow_mut()
-            .insert((entity, SignalField::from(&target)))
-        {
-            return;
+        let mut overrides = self.overrides.borrow_mut();
+        if let Some(saved) = overrides.iter_mut().find(|saved| saved.address == address) {
+            saved.mask |= mask;
+        } else {
+            overrides.push(TrackOverride {
+                address,
+                mask,
+                value,
+            });
         }
-
-        self.overrides.borrow_mut().push(SignalOverride {
-            entity,
-            target,
-            value,
-        });
     }
 
     pub(crate) fn restore_overrides(&self, world: &hecs::World) {
         for saved in self.overrides.take() {
-            if world.contains(saved.entity) {
-                saved.target.set(world, saved.entity, saved.value);
+            let TrackAddress { entity, storage } = saved.address;
+            if world.contains(entity) {
+                storage.set(world, entity, saved.value);
             }
         }
     }
 
     pub(crate) fn evaluate(&self, world: &SceneWorld, time: f32, fps: u32) {
-        self.written.borrow_mut().clear();
         let callbacks = {
             let world = world.borrow();
 

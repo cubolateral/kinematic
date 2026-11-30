@@ -99,15 +99,15 @@ class DocumentationTests(unittest.TestCase):
         block = '''--- Independent canvas.
 ---@class Kinematic.Canvas2D: Kinematic.Object
 ---@field signal fun(self: Kinematic.Canvas2D, callback: fun(object: Kinematic.Canvas2D, frame: {time:number, dt:number})): Kinematic.Signal Runs after evaluation.
----@field filter? Kinematic.Property<'nearest' | 'linear'> Sampling mode. Default: "nearest".
+---@field filter? Kinematic.Track<'nearest' | 'linear'> Sampling mode. Default: "nearest".
 ---@field zoom number Magnification. Default: 1.5. Minimum: 0.001.
 ---@field position Kinematic.Vec2 Initial position. Default: [0, 1].'''
         rendered = '\n'.join(docs.render_api_block(
-            block, type_names={'Object', 'Property', 'Signal', 'Vec2'}))
+            block, type_names={'Object', 'Track', 'Signal', 'Vec2'}))
         plain = visible(rendered)
         self.assertIn('frame: {time: number, dt: number})): Signal', plain)
         self.assertIn('Runs after evaluation.', plain)
-        self.assertIn('filter?: Property<\'nearest\' | \'linear\'> = "nearest"', plain)
+        self.assertIn('filter?: Track<\'nearest\' | \'linear\'> = "nearest"', plain)
         self.assertIn('zoom: number = 1.5', plain)
         self.assertIn('Magnification. Minimum: 0.001.', plain)
         self.assertIn('position: Vec2 = {0, 1}', plain)
@@ -123,23 +123,23 @@ class DocumentationTests(unittest.TestCase):
 
         method = '''--- Schedules an animation.
 ---@generic T
----@param self Kinematic.Property<T>
+---@param self Kinematic.Track<T>
 ---@param easing? "soft_light" | "linear" Interpolation curve.
 ---@return Kinematic.Animation Prepared animation.
-function Property:play(easing) end'''
+function Track:play(easing) end'''
         rendered = '\n'.join(docs.render_api_block(method, type_names={'Animation'}))
         plain = visible(rendered)
-        self.assertIn('Property:play(easing?: "soft_light" | "linear"): Animation', plain)
+        self.assertIn('Track:play(easing?: "soft_light" | "linear"): Animation', plain)
         self.assertIn('Interpolation curve.', plain)
         self.assertIn('Prepared animation.', plain)
-        self.assertIn('{#property-play-easing}', rendered)
+        self.assertIn('{#track-play-easing}', rendered)
         self.assertIn('href="Animation.html"', rendered)
         self.assertIn('class="api-function"', rendered)
         self.assertIn('class="api-parameter"', rendered)
         self.assertNotIn('self', plain)
         self.assertNotIn('### Parameters', plain)
         self.assertNotIn('### Returns', plain)
-        self.assertNotIn('function Property', plain)
+        self.assertNotIn('function Track', plain)
 
     def test_documented_defaults_preserve_unstructured_prose_and_lua_values(self):
         self.assertEqual(docs.property_default('Pose. Default: [0.0, 1.0, 0.5].'),
@@ -165,7 +165,7 @@ function Property:play(easing) end'''
         self.assertIn('Default: 128. Minimum: 0.', generated)
         self.assertIn('function Text2D:morph(text, group)', '\n'.join(pages['Text2D']))
         self.assertNotIn('function Text2D:morph', '\n'.join(pages['Circle']))
-        self.assertIn('function Property:to(value)', '\n'.join(pages['Property']))
+        self.assertIn('function Track:to(value)', '\n'.join(pages['Track']))
 
     def test_missing_anchor_is_rejected_after_html_rendering(self):
         from tempfile import TemporaryDirectory

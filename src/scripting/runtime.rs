@@ -1,9 +1,9 @@
 use super::{Sources, extension, native, value};
 use crate::core::objects::Object;
 use crate::core::{
-    AnimatorHandle, Easing, Margin, ProjectContext, Scene, SceneWorld, Task, TrackChoices,
-    TrackTarget, TrackValue,
-    components::{Name, TreeNode},
+    AnimatorHandle, Easing, Margin, ProjectContext, Scene, SceneWorld, Task, TrackAddress,
+    TrackChoices, TrackExpression, TrackInput, TrackOverride, TrackStorage, TrackValue,
+    components::{Name, TrackRead, TrackSampler, TreeNode},
     objects::{ObjectHandler, attach_child, deactivate_subtree},
 };
 use mlua::{
@@ -11,7 +11,7 @@ use mlua::{
     Value,
 };
 use std::{
-    cell::{Cell, RefCell},
+    cell::{Cell, OnceCell, RefCell},
     collections::{BTreeMap, BTreeSet},
     path::{Path, PathBuf},
     rc::{Rc, Weak},
@@ -46,7 +46,10 @@ pub(crate) struct Runtime {
     pub(super) errors: RefCell<Vec<String>>,
     pub(super) console: RefCell<Vec<String>>,
     last_print: RefCell<Option<String>>,
-    pub(super) writes: RefCell<Option<Vec<(hecs::Entity, TrackTarget, TrackValue)>>>,
+    track_expressions: RefCell<Vec<(LuaTrack, ExpressionSource)>>,
+    sampling: Cell<bool>,
+    track_factory: Cell<Option<hecs::Entity>>,
+    writes: RefCell<Option<SignalWrites>>,
     pub(super) id: u64,
     pub(super) callbacks: RefCell<BTreeMap<hecs::Entity, extension::Callbacks>>,
     pub(super) simulation_steps: Cell<u64>,
@@ -54,6 +57,24 @@ pub(crate) struct Runtime {
     pub(super) mutations: RefCell<Vec<Function>>,
     fps: u32,
     pub(super) operation_keys: RefCell<BTreeMap<hecs::Entity, Vec<String>>>,
+}
+
+#[derive(Clone)]
+pub(super) enum ExpressionSource {
+    Track(LuaTrack),
+    Function(Function),
+}
+
+struct ExpressionReader(Function);
+
+#[derive(Clone)]
+struct SampledValue(TrackValue);
+impl UserData for SampledValue {}
+impl mlua::FromLua for SampledValue {
+    fn from_lua(value: Value, lua: &Lua) -> Result<Self> {
+        let handle = mlua::AnyUserData::from_lua(value, lua)?;
+        Ok(handle.borrow::<Self>()?.clone())
+    }
 }
 
 /// A compiled Lua scene and the isolated VM that owns its callbacks.
@@ -69,10 +90,15 @@ pub struct LuaScene {
     pending_write: Option<(PathBuf, Vec<u8>, Option<Vec<u8>>)>,
 }
 
+struct SignalWrites {
+    time: f32,
+    values: Vec<TrackOverride>,
+}
+
 struct EvaluationCheckpoint {
     time: f32,
-    overrides: Vec<crate::core::SignalOverride>,
-    values: Vec<(hecs::Entity, TrackTarget, TrackValue)>,
+    overrides: Vec<TrackOverride>,
+    values: Vec<(TrackAddress, TrackValue)>,
 }
 
 /// Replay state exchanged with the live scene only while advancing a slice.
@@ -296,6 +322,9 @@ impl LuaScene {
             errors: RefCell::new(Vec::new()),
             console: RefCell::new(Vec::new()),
             last_print: RefCell::new(None),
+            track_expressions: RefCell::default(),
+            sampling: Cell::new(false),
+            track_factory: Cell::new(None),
             writes: RefCell::new(None),
         });
 
@@ -354,6 +383,7 @@ impl LuaScene {
 
         let mut scene = runtime.scene.borrow_mut().take().unwrap();
 
+        scene.keep_runtime(runtime.clone());
         engine(|| scene.finish_build())?;
 
         runtime.building.set(false);
@@ -380,8 +410,6 @@ impl LuaScene {
                 .unwrap()
                 .simulation_key = key;
         }
-
-        scene.keep_runtime(runtime.clone());
 
         let result = Self {
             scene,
@@ -469,7 +497,11 @@ impl LuaScene {
         let previous_time = self.scene.time();
         let signals = self.scene.animator_handle().signals();
         let overrides = signals.checkpoint();
-        let mut values = signals.snapshot_values(&self.scene.world());
+        let mut values = signals
+            .overrides(&self.scene.world())
+            .into_iter()
+            .map(|write| (write.address, write.value))
+            .collect();
         self.scene.animated_values_at(time, &mut values);
         EvaluationCheckpoint {
             time: previous_time,
@@ -482,8 +514,8 @@ impl LuaScene {
         let signals = self.scene.animator_handle().signals();
         let world = self.scene.world();
         signals.restore_overrides(&world);
-        for (entity, target, value) in checkpoint.values {
-            target.set(&world, entity, value);
+        for (address, value) in checkpoint.values {
+            address.storage.set(&world, address.entity, value);
         }
         signals.restore_checkpoint(checkpoint.overrides);
         drop(world);
@@ -599,6 +631,7 @@ impl LuaScene {
     pub(crate) fn can_replay_in_place(&self) -> bool {
         // Captured drawing state and signal closures need an isolated VM.
         !self.scene.animator_handle().signals().has_signals()
+            && self.runtime.track_expressions.borrow().is_empty()
             && self.runtime.callbacks.borrow().values().all(|callback| {
                 callback
                     .draw
@@ -785,14 +818,12 @@ impl LuaScene {
 }
 
 fn fingerprint(world: &hecs::World, entity: hecs::Entity) -> String {
-    let properties = native::properties(world, entity)
+    let properties = native::tracks(world, entity)
         .into_iter()
         .map(|target| (target.name().to_owned(), target.get(world, entity)))
         .collect::<Vec<_>>();
     let node = world.get::<&TreeNode>(entity).ok();
-    let tracks = world
-        .get::<&crate::core::components::Animation>(entity)
-        .ok();
+    let tracks = world.get::<&crate::core::components::Tracks>(entity).ok();
     let resources = world
         .get::<&super::resources::ResourceStamp>(entity)
         .ok()
@@ -800,9 +831,7 @@ fn fingerprint(world: &hecs::World, entity: hecs::Entity) -> String {
 
     format!(
         "{properties:?}|{node:?}|{resources:?}|{:?}",
-        tracks
-            .as_ref()
-            .map(|a| a.tracks.iter().map(|t| &t.track).collect::<Vec<_>>())
+        tracks.as_ref().map(|a| &a.tracks)
     )
 }
 
@@ -821,7 +850,7 @@ impl Runtime {
     ) -> Result<ObjectHandle> {
         self.construction()?;
 
-        let (key, entity) = self.allocate(&options, native.name)?;
+        let (key, entity) = self.allocate(options.get("id")?, native.name)?;
 
         engine(|| (native.spawn)(self.scene.borrow_mut().as_mut().unwrap(), entity))?;
 
@@ -871,7 +900,7 @@ impl Runtime {
         } else {
             "Lua3D"
         };
-        let (key, entity) = self.allocate(&options, kind)?;
+        let (key, entity) = self.allocate(options.get("id")?, kind)?;
         let world = self.world.borrow().clone();
         let animator = self.animator.borrow().clone();
 
@@ -895,26 +924,12 @@ impl Runtime {
             }
         })?;
 
-        for name in definition.properties.fields.keys() {
-            if native::properties(&world.borrow(), entity)
-                .iter()
-                .any(|target| target.name() == name)
-            {
-                return Err(mlua::Error::runtime(format!(
-                    "Custom property '{name}' conflicts with a native property."
-                )));
-            }
-        }
-
-        world
-            .borrow_mut()
-            .insert_one(entity, definition.properties.clone())
-            .map_err(mlua::Error::external)?;
-
         let handle = ObjectHandle {
             runtime: Rc::downgrade(self),
             entity,
         };
+
+        extension::instantiate(self, &handle, definition)?;
 
         super::resources::configure(lua, self, &handle, &options)?;
 
@@ -959,7 +974,78 @@ impl Runtime {
         String::from_utf8(self.resource(path)?).map_err(mlua::Error::external)
     }
 
+    fn allow_write(&self) -> Result<()> {
+        if self.sampling.get() {
+            return Err(mlua::Error::runtime(
+                "Track expressions cannot write scene state or schedule work.",
+            ));
+        }
+
+        Ok(())
+    }
+
+    pub(super) fn call_track_function(&self, function: &Function) -> Result<Value> {
+        let was_sampling = self.sampling.replace(true);
+        let result = function.call(());
+        self.sampling.set(was_sampling);
+        result
+    }
+
+    pub(super) fn call_track_factory(
+        &self,
+        owner: hecs::Entity,
+        factory: &Function,
+    ) -> Result<Table> {
+        self.track_factory.set(Some(owner));
+        let result = factory.call(());
+        self.track_factory.set(None);
+        result
+    }
+
+    pub(super) fn place_factory_track(
+        &self,
+        track: &LuaTrack,
+        owner: hecs::Entity,
+        schema: std::sync::Arc<crate::core::TrackSchema>,
+    ) -> Result<()> {
+        let (factory, placement) = track.placement.as_ref().unwrap();
+        if *factory != owner
+            || !Weak::ptr_eq(
+                &track.object.runtime,
+                &self.lua.app_data_ref::<Weak<Self>>().unwrap(),
+            )
+        {
+            return Err(mlua::Error::runtime(
+                "Each component factory must create fresh tracks for its object.",
+            ));
+        }
+
+        placement
+            .set(TrackAddress {
+                entity: owner,
+                storage: TrackStorage::Custom(schema),
+            })
+            .map_err(|_| mlua::Error::runtime("A component track can be placed only once."))?;
+        self.world
+            .borrow()
+            .borrow_mut()
+            .despawn(track.object.entity)
+            .map_err(mlua::Error::external)?;
+        self.definitions
+            .borrow_mut()
+            .retain(|_, definition| definition.entity != track.object.entity);
+
+        Ok(())
+    }
+
     pub(super) fn construction(&self) -> Result<()> {
+        self.allow_write()?;
+        if self.track_factory.get().is_some() {
+            return Err(mlua::Error::runtime(
+                "A component factory can create tracks only.",
+            ));
+        }
+
         if self.building.get() && !self.drawing.get() {
             Ok(())
         } else {
@@ -1175,27 +1261,24 @@ fn register_scene(lua: &Lua, api: &Table) -> Result<()> {
     )?;
     api.set(
         "track",
-        lua.create_function(|lua, (initial, id): (Value, Option<String>)| {
+        lua.create_function(|lua, initial: Value| {
             let runtime = Runtime::from_lua(lua)?;
 
-            runtime.construction()?;
-
-            let options = lua.create_table()?;
-
-            if let Some(id) = id {
-                options.set("id", id)?;
+            runtime.allow_write()?;
+            let factory = runtime.track_factory.get();
+            if factory.is_none() {
+                runtime.construction()?;
             }
 
-            let (key, entity) = runtime.allocate(&options, "StandaloneTrack")?;
-            let value = extension::infer(initial)?;
-            let (entity, target) = engine(|| {
-                crate::core::standalone_value(
-                    &runtime.world.borrow(),
-                    &runtime.animator.borrow(),
-                    value,
-                    Some(entity),
-                )
-            })?;
+            let schema = extension::track_schema("value".to_owned(), initial)?;
+            let (key, entity) = runtime.allocate(None, "StandaloneTrack")?;
+            crate::core::spawn_standalone_track(
+                &runtime.world.borrow(),
+                entity,
+                key.clone(),
+                schema.clone(),
+            );
+            let target = TrackStorage::Custom(schema);
 
             runtime.definitions.borrow_mut().insert(
                 key,
@@ -1206,14 +1289,18 @@ fn register_scene(lua: &Lua, api: &Table) -> Result<()> {
                 },
             );
 
-            Ok(PropertyHandle {
-                object: ObjectHandle {
+            let mut track = LuaTrack::new(
+                ObjectHandle {
                     runtime: Rc::downgrade(&runtime),
                     entity,
                 },
                 target,
-                channel: None,
-            })
+            );
+            if let Some(factory) = factory {
+                track.placement = Some((factory, Rc::new(OnceCell::new())));
+            }
+
+            Ok(track)
         })?,
     )?;
     let containers = {
@@ -1316,7 +1403,7 @@ fn register_scene(lua: &Lua, api: &Table) -> Result<()> {
                     world
                         .iter()
                         .flat_map(|entity| {
-                            native::properties(&world, entity.entity())
+                            native::tracks(&world, entity.entity())
                                 .into_iter()
                                 .map(|target| {
                                     (
@@ -1394,26 +1481,29 @@ impl ObjectHandle {
         Ok(runtime)
     }
 
-    pub(super) fn uniform(&self, name: &str) -> Result<PropertyHandle> {
+    pub(super) fn uniform(&self, name: &str) -> Result<LuaTrack> {
         let runtime = self.runtime()?;
 
         crate::core::objects::shader_uniform(&runtime.world.borrow().borrow(), self.entity, name)
             .map_err(mlua::Error::runtime)?;
 
-        Ok(PropertyHandle {
-            object: self.clone(),
-            target: TrackTarget::uniform(name),
-            channel: None,
-        })
+        Ok(LuaTrack::new(self.clone(), TrackStorage::uniform(name)))
     }
 
-    pub(super) fn property(&self, name: &str) -> Result<PropertyHandle> {
+    pub(super) fn track(&self, name: &str) -> Result<LuaTrack> {
         let runtime = self.runtime()?;
+        let (name, uniform) = name
+            .strip_prefix("uniforms.")
+            .map_or((name, false), |name| (name, true));
         let (name, component) = name
             .split_once('.')
             .map_or((name, None), |(name, component)| (name, Some(component)));
-        let target = native::property(&runtime.world.borrow().borrow(), self.entity, name)
-            .ok_or_else(|| mlua::Error::runtime(format!("Unknown object property '{name}'.")))?;
+        let target = if uniform {
+            self.uniform(name)?.target
+        } else {
+            native::track(&runtime.world.borrow().borrow(), self.entity, name)
+                .ok_or_else(|| mlua::Error::runtime(format!("Unknown object track '{name}'.")))?
+        };
         let channel = component
             .map(|name| {
                 super::animation::channel(
@@ -1423,10 +1513,9 @@ impl ObjectHandle {
             })
             .transpose()?;
 
-        Ok(PropertyHandle {
-            object: self.clone(),
-            target,
+        Ok(LuaTrack {
             channel,
+            ..LuaTrack::new(self.clone(), target)
         })
     }
 }
@@ -1483,11 +1572,12 @@ impl UserData for ObjectHandle {
                     .into_lua(lua);
             }
 
-            this.property(&name)?.into_lua(lua)
+            this.track(&name)?.into_lua(lua)
         });
-        methods.add_method("prop", |_, this, name: String| this.property(&name));
+        methods.add_method("track", |_, this, name: String| this.track(&name));
+        methods.add_method("prop", |_, this, name: String| this.track(&name));
         methods.add_method("get", |lua, this, name: String| {
-            let property = this.property(&name)?;
+            let property = this.track(&name)?;
             let value = property.value()?;
 
             if let Some(channel) = property.channel {
@@ -1724,7 +1814,10 @@ impl UserData for ObjectHandle {
                     runtime
                         .deadline
                         .set(Instant::now() + Duration::from_millis(100));
-                    runtime.writes.replace(Some(Vec::new()));
+                    runtime.writes.replace(Some(SignalWrites {
+                        time: frame.time,
+                        values: Vec::new(),
+                    }));
 
                     let result = (|| {
                         let info = runtime.lua.create_table()?;
@@ -1737,23 +1830,21 @@ impl UserData for ObjectHandle {
 
                         callback.call::<()>((object.clone(), info))
                     })();
-                    let writes = runtime.writes.take().unwrap_or_default();
+                    let writes = runtime.writes.take().unwrap().values;
 
                     match result {
                         Ok(()) => {
                             let world = runtime.world.borrow();
                             let world = world.borrow();
 
-                            for (entity, target, value) in writes {
-                                let old = target.get(&world, entity);
+                            let signals = runtime.animator.borrow().signals();
+                            for write in writes {
+                                let address = write.address;
+                                let old = address.storage.get(&world, address.entity);
+                                let value = old.with_channels(&write.value, write.mask);
 
-                                runtime.animator.borrow().signals().record_target_override(
-                                    entity,
-                                    target.clone(),
-                                    old,
-                                );
-
-                                target.set(&world, entity, value);
+                                signals.record(address.clone(), write.mask, old);
+                                address.storage.set(&world, address.entity, value);
                             }
                         }
 
@@ -1773,47 +1864,158 @@ impl UserData for ObjectHandle {
 struct SignalHandle(crate::core::SignalHandle);
 impl UserData for SignalHandle {
     fn add_methods<M: UserDataMethods<Self>>(methods: &mut M) {
-        methods.add_method("stop", |_, this, ()| engine(|| this.0.stop()));
+        methods.add_method("stop", |lua, this, ()| {
+            Runtime::from_lua(lua)?.construction()?;
+            engine(|| this.0.stop())
+        });
     }
 }
 
 #[derive(Clone)]
-pub(super) struct PropertyHandle {
+pub(super) struct LuaTrack {
     pub object: ObjectHandle,
-    pub target: TrackTarget,
+    pub target: TrackStorage,
     pub channel: Option<u8>,
+    placement: Option<(hecs::Entity, Rc<OnceCell<TrackAddress>>)>,
 }
-impl PropertyHandle {
-    pub(super) fn value(&self) -> Result<TrackValue> {
+impl LuaTrack {
+    pub(super) fn new(object: ObjectHandle, target: TrackStorage) -> Self {
+        Self {
+            object,
+            target,
+            channel: None,
+            placement: None,
+        }
+    }
+
+    pub(super) fn with_channel(mut self, channel: u8) -> Self {
+        self.channel = Some(channel);
+        self
+    }
+
+    pub(super) fn resolved(&self) -> Self {
+        if let Some(address) = self
+            .placement
+            .as_ref()
+            .and_then(|(_, address)| address.get())
+        {
+            return Self {
+                object: ObjectHandle {
+                    runtime: self.object.runtime.clone(),
+                    entity: address.entity,
+                },
+                target: address.storage.clone(),
+                channel: self.channel,
+                placement: None,
+            };
+        }
+
+        self.clone()
+    }
+
+    pub(super) fn factory_schema(
+        &self,
+        name: String,
+    ) -> Result<std::sync::Arc<crate::core::TrackSchema>> {
+        let (TrackStorage::Custom(schema), Some((_, placement)), None) =
+            (&self.target, &self.placement, self.channel)
+        else {
+            return Err(mlua::Error::runtime(
+                "A component factory must return tracks created by k.track.",
+            ));
+        };
+
+        if placement.get().is_some() {
+            return Err(mlua::Error::runtime(
+                "A component track already belongs to an object.",
+            ));
+        }
+
+        Ok(std::sync::Arc::new(crate::core::TrackSchema {
+            name,
+            ..(**schema).clone()
+        }))
+    }
+
+    pub(super) fn address(&self) -> TrackAddress {
+        TrackAddress {
+            entity: self.object.entity,
+            storage: self.target.clone(),
+        }
+    }
+
+    pub(super) fn expected(&self) -> Result<TrackValue> {
         let runtime = self.object.runtime()?;
-
-        if let Some(writes) = runtime.writes.borrow().as_ref() {
-            if let Some((_, _, value)) = writes.iter().rev().find(|(entity, target, _)| {
-                *entity == self.object.entity && target.same(&self.target)
-            }) {
-                return Ok(value.clone());
-            }
-        }
-
-        if runtime.building.get() {
-            return engine(|| {
-                runtime.animator.borrow().sample_scheduled(
-                    &runtime.world.borrow().borrow(),
-                    self.object.entity,
-                    &self.target,
-                )
-            });
-        }
 
         let value = self
             .target
             .get(&runtime.world.borrow().borrow(), self.object.entity);
-
         Ok(value)
     }
 
-    fn convert(&self, lua: &Lua, value: Value) -> Result<TrackValue> {
-        self.parse_value(lua, value, true)
+    pub(super) fn mask(&self) -> Result<u8> {
+        Ok(self
+            .channel
+            .map_or((1 << self.expected()?.channels()) - 1, |index| 1 << index))
+    }
+
+    pub(super) fn value(&self) -> Result<TrackValue> {
+        let runtime = self.object.runtime()?;
+
+        let reader = runtime
+            .lua
+            .app_data_ref::<ExpressionReader>()
+            .map(|reader| reader.0.clone());
+        if let Some(reader) = reader {
+            return Ok(reader.call::<SampledValue>(self.clone())?.0);
+        }
+
+        if let Some(writes) = runtime.writes.borrow().as_ref() {
+            let world_handle = runtime.world.borrow();
+            let world = world_handle.borrow();
+            let mut overrides = runtime.animator.borrow().signals().overrides(&world);
+            overrides.extend(writes.values.iter().cloned());
+            let mut sampler = TrackSampler::new(&world, Some(runtime.as_ref()));
+            sampler.overrides = &overrides;
+
+            return sampler
+                .sample(&self.address(), self.channel, writes.time)
+                .map_err(mlua::Error::runtime);
+        }
+
+        if runtime.building.get() {
+            return runtime
+                .animator
+                .borrow()
+                .sample_scheduled(
+                    &runtime.world.borrow().borrow(),
+                    &self.address(),
+                    self.channel,
+                    runtime.as_ref(),
+                )
+                .map_err(mlua::Error::runtime);
+        }
+
+        self.expected()
+    }
+
+    pub(super) fn output(&self, lua: &Lua, value: TrackValue) -> Result<Value> {
+        if let Some(channel) = self.channel {
+            return Ok(Value::Number(value.channel(channel) as f64));
+        }
+
+        value::to_lua(lua, value)
+    }
+
+    pub(super) fn expression(value: &Value) -> Option<ExpressionSource> {
+        match value {
+            Value::Function(callback) => Some(ExpressionSource::Function(callback.clone())),
+            Value::UserData(handle) => handle
+                .borrow::<Self>()
+                .ok()
+                .map(|track| ExpressionSource::Track(track.resolved())),
+            _ => None,
+        }
     }
 
     pub(super) fn parse_value(
@@ -1822,7 +2024,17 @@ impl PropertyHandle {
         value: Value,
         validate: bool,
     ) -> Result<TrackValue> {
-        let expected = self.value()?;
+        if Self::expression(&value).is_some() {
+            return Err(mlua::Error::runtime(
+                "Tween endpoints must be concrete values. Use set to bind a track or function.",
+            ));
+        }
+
+        self.parse_concrete(lua, value, validate)
+    }
+
+    fn parse_concrete(&self, lua: &Lua, value: Value, validate: bool) -> Result<TrackValue> {
+        let expected = self.expected()?;
 
         if let Some(channel) = self.channel {
             let TrackValue::F32(number) =
@@ -1832,7 +2044,7 @@ impl PropertyHandle {
             };
 
             if !number.is_finite() {
-                return Err(mlua::Error::runtime("Property values must be finite."));
+                return Err(mlua::Error::runtime("Track values must be finite."));
             }
 
             let mut result = expected.clone();
@@ -1870,11 +2082,7 @@ impl PropertyHandle {
             return Ok(result);
         }
 
-        let choices = match &self.target {
-            TrackTarget::Property { info, .. } => info.choices,
-            _ => TrackChoices::None,
-        };
-        let value = value::from_lua(lua, value, &expected, choices)?;
+        let value = value::from_lua(lua, value, &expected, self.target.choices())?;
 
         if !validate {
             return Ok(value);
@@ -1886,11 +2094,11 @@ impl PropertyHandle {
     }
 
     pub(super) fn validate(&self, value: &TrackValue) -> Result<()> {
-        value.validate().map_err(mlua::Error::runtime)?;
+        Self::validate_value(&self.target, value)
+    }
 
-        if let (TrackTarget::Property { type_id, .. }, TrackValue::String(text)) =
-            (&self.target, value)
-        {
+    fn validate_value(target: &TrackStorage, value: &TrackValue) -> Result<()> {
+        if let (TrackStorage::Native { type_id, .. }, TrackValue::String(text)) = (target, value) {
             use crate::core::objects::{Latex2DShape, Latex3DShape, validate_latex};
 
             if *type_id == std::any::TypeId::of::<Latex2DShape>()
@@ -1900,49 +2108,128 @@ impl PropertyHandle {
             }
         }
 
-        if let TrackTarget::Dynamic(schema) = &self.target {
-            schema.validate(value).map_err(mlua::Error::runtime)?;
-        } else if self.target.clamp(value.clone()) != *value {
-            return Err(mlua::Error::runtime(
-                "Property is outside its allowed range.",
-            ));
+        target.validate(value).map_err(mlua::Error::runtime)
+    }
+
+    pub(super) fn initialize(&self, lua: &Lua, value: Value) -> Result<()> {
+        if Self::expression(&value).is_some() {
+            return self.set_input(lua, value, true);
         }
+
+        let runtime = self.object.runtime()?;
+        let value = self.parse_value(lua, value, true)?;
+        self.target
+            .set(&runtime.world.borrow().borrow(), self.object.entity, value);
 
         Ok(())
     }
 
     pub(super) fn set(&self, lua: &Lua, value: Value) -> Result<()> {
-        let runtime = self.object.runtime()?;
-        let value = self.convert(lua, value)?;
+        self.set_input(lua, value, false)
+    }
 
-        if let Some(writes) = runtime.writes.borrow_mut().as_mut() {
-            writes.push((self.object.entity, self.target.clone(), value));
+    fn set_input(&self, lua: &Lua, value: Value, initialize: bool) -> Result<()> {
+        let runtime = self.object.runtime()?;
+        runtime.allow_write()?;
+
+        if runtime.writes.borrow().is_some() {
+            let value = if let Some(expression) = Self::expression(&value) {
+                match expression {
+                    ExpressionSource::Track(source) => {
+                        self.check_source(&source)?;
+                        source.output(lua, source.value()?)?
+                    }
+                    ExpressionSource::Function(callback) => {
+                        runtime.call_track_function(&callback)?
+                    }
+                }
+            } else {
+                value
+            };
+            let value = self.parse_concrete(lua, value, true)?;
+            runtime
+                .writes
+                .borrow_mut()
+                .as_mut()
+                .unwrap()
+                .values
+                .push(TrackOverride {
+                    address: self.address(),
+                    mask: self.mask()?,
+                    value,
+                });
 
             return Ok(());
         }
 
         runtime.construction()?;
 
-        self.target
-            .set(&runtime.world.borrow().borrow(), self.object.entity, value);
+        let input = if let Some(expression) = Self::expression(&value) {
+            if let ExpressionSource::Track(source) = &expression {
+                self.check_source(source)?;
+                // Check types immediately; use the current value only as a type witness.
+                let value = source.output(lua, source.expected()?)?;
+                self.parse_concrete(lua, value, false)?;
+            }
+
+            let mut expressions = runtime.track_expressions.borrow_mut();
+            let index = expressions.len();
+            expressions.push((self.clone(), expression));
+
+            TrackInput::Expression(TrackExpression {
+                revision: runtime.id,
+                index,
+            })
+        } else {
+            TrackInput::Value(self.parse_value(lua, value, true)?)
+        };
+
+        let mask = self.mask()?;
+        engine(|| {
+            runtime.animator.borrow().play(Task::SetTrack {
+                address: self.address(),
+                mask,
+                input,
+                initialize,
+            })
+        })
+    }
+
+    fn check_source(&self, source: &Self) -> Result<()> {
+        source.object.runtime()?;
+
+        if !Weak::ptr_eq(&self.object.runtime, &source.object.runtime) {
+            return Err(mlua::Error::runtime(
+                "Linked tracks must belong to the same scene.",
+            ));
+        }
 
         Ok(())
     }
 }
-impl UserData for PropertyHandle {
+impl UserData for LuaTrack {
     fn add_methods<M: UserDataMethods<Self>>(methods: &mut M) {
+        methods.add_meta_method(MetaMethod::Eq, |_, this, other: mlua::UserDataRef<Self>| {
+            let this = this.resolved();
+            let other = other.resolved();
+
+            Ok(Weak::ptr_eq(&this.object.runtime, &other.object.runtime)
+                && this.address() == other.address()
+                && this.channel == other.channel)
+        });
         methods.add_method("signal", |lua, this, callback: Function| {
             use mlua::ObjectLike;
 
-            let property = this.clone();
+            let property = this.resolved();
             let callback = lua.create_function(move |_, (_, frame): (Value, Table)| {
                 callback.call::<()>((property.clone(), frame))
             })?;
 
-            lua.create_userdata(this.object.clone())?
+            lua.create_userdata(this.resolved().object)?
                 .call_method::<Value>("signal", callback)
         });
         methods.add_method("get", |lua, this, ()| {
+            let this = this.resolved();
             let value = this.value()?;
 
             if let Some(channel) = this.channel {
@@ -1951,18 +2238,22 @@ impl UserData for PropertyHandle {
 
             value::to_lua(lua, value)
         });
-        methods.add_method("set", |lua, this, value: Value| this.set(lua, value));
+        methods.add_method("set", |lua, this, value: Value| {
+            this.resolved().set(lua, value)
+        });
         methods.add_meta_method(MetaMethod::Index, |_, this, name: String| {
-            let channel = super::animation::channel(&this.value()?, &name)?;
+            let this = this.resolved();
+            let channel = super::animation::channel(&this.expected()?, &name)?;
 
             Ok(Self {
                 channel: Some(channel),
-                ..this.clone()
+                ..this
             })
         });
         methods.add_method(
             "rotate",
             |_, this, (axis, angle): (mlua::UserDataRef<value::ValueHandle>, f32)| {
+                let this = this.resolved();
                 let runtime = this.object.runtime()?;
 
                 runtime.construction()?;
@@ -1971,7 +2262,7 @@ impl UserData for PropertyHandle {
                     (this.value()?, &axis.0)
                 else {
                     return Err(mlua::Error::runtime(
-                        "Rotation needs a quaternion property and vec3 axis.",
+                        "Rotation needs a quaternion track and vec3 axis.",
                     ));
                 };
 
@@ -1990,9 +2281,8 @@ impl UserData for PropertyHandle {
 
                 super::animation::AnimationDefinition::from_task(
                     this.object.clone(),
-                    Task::RuntimeTween {
-                        entity: this.object.entity,
-                        target: this.target.clone(),
+                    Task::TrackTween {
+                        address: this.address(),
                         from: TrackValue::Quaternion(from),
                         to,
                         rotation: Some((axis, angle)),
@@ -2011,14 +2301,20 @@ impl UserData for PropertyHandle {
             ("by", super::animation::Operation::By),
         ] {
             methods.add_method(name, move |lua, this, value: Value| {
-                super::animation::AnimationDefinition::property(lua, this.clone(), None, value, op)
+                super::animation::AnimationDefinition::property(
+                    lua,
+                    this.resolved(),
+                    None,
+                    value,
+                    op,
+                )
             });
         }
 
         methods.add_method("from", |lua, this, (from, to): (Value, Value)| {
             super::animation::AnimationDefinition::property(
                 lua,
-                this.clone(),
+                this.resolved(),
                 Some(from),
                 to,
                 super::animation::Operation::From,
@@ -2030,6 +2326,54 @@ impl UserData for PropertyHandle {
 impl crate::core::SceneRuntime for Runtime {
     fn check(&self) -> std::result::Result<(), String> {
         self.errors.borrow().first().cloned().map_or(Ok(()), Err)
+    }
+
+    fn track_expression(
+        &self,
+        expression: TrackExpression,
+        read: &TrackRead<'_>,
+    ) -> std::result::Result<TrackValue, String> {
+        if expression.revision != self.id {
+            return Err("Track expression belongs to a different scene revision.".into());
+        }
+
+        let (track, source) = self.track_expressions.borrow()[expression.index].clone();
+        let lua = &self.lua;
+        let result = match source {
+            ExpressionSource::Track(source) => read(&source.address(), source.channel)
+                .map_err(mlua::Error::runtime)
+                .and_then(|value| source.output(lua, value)),
+            ExpressionSource::Function(callback) => lua.scope(|scope| {
+                let reader = scope.create_function(|_, track: mlua::UserDataRef<LuaTrack>| {
+                    let track = track.resolved();
+                    read(&track.address(), track.channel)
+                        .map(SampledValue)
+                        .map_err(mlua::Error::runtime)
+                })?;
+                let previous = lua.set_app_data(ExpressionReader(reader));
+                let result = self.call_track_function(&callback);
+
+                if let Some(previous) = previous {
+                    lua.set_app_data(previous);
+                } else {
+                    lua.remove_app_data::<ExpressionReader>();
+                }
+
+                result
+            }),
+        };
+
+        result
+            .and_then(|value| track.parse_concrete(lua, value, true))
+            .map_err(|error| self.diagnostic("Track expression", track.object.entity, error))
+    }
+
+    fn validate_track(
+        &self,
+        address: &TrackAddress,
+        value: &TrackValue,
+    ) -> std::result::Result<(), String> {
+        LuaTrack::validate_value(&address.storage, value).map_err(|error| error.to_string())
     }
 }
 impl Runtime {
@@ -2060,8 +2404,7 @@ impl Drop for Runtime {
     }
 }
 impl Runtime {
-    fn allocate(&self, options: &Table, kind: &str) -> Result<(String, hecs::Entity)> {
-        let id = options.get::<Option<String>>("id")?;
+    fn allocate(&self, id: Option<String>, kind: &str) -> Result<(String, hecs::Entity)> {
         let key = if let Some(id) = &id {
             if id.is_empty() || id.starts_with('@') {
                 return Err(mlua::Error::runtime(
@@ -2132,7 +2475,7 @@ impl Runtime {
         let callback = &callbacks[&entity];
         let world = self.world.borrow();
         let world = world.borrow();
-        let auto_update = TrackTarget::Property {
+        let auto_update = TrackStorage::Native {
             type_id: std::any::TypeId::of::<crate::core::components::Simulation>(),
             info: <crate::core::components::Simulation as crate::core::Trackable>::track(0),
         };
@@ -2142,14 +2485,12 @@ impl Runtime {
             .iter()
             .chain(own_input.iter())
             .map(|(name, entity, target, channel)| {
-                let animation = world
-                    .get::<&crate::core::components::Animation>(*entity)
-                    .ok();
+                let animation = world.get::<&crate::core::components::Tracks>(*entity).ok();
                 let tracks = animation.as_ref().map(|a| {
                     a.tracks
                         .iter()
-                        .filter(|t| t.track.target.same_field(target))
-                        .map(|t| format!("{:?}", t.track))
+                        .filter(|track| track.storage.same(target))
+                        .map(|track| format!("{track:?}"))
                         .collect::<Vec<_>>()
                 });
 
@@ -2226,6 +2567,37 @@ end
                     .get("total")
                     .unwrap()
             })
+    }
+
+    #[test]
+    fn reactive_simulation_inputs_sample_every_step_and_invalidate_history_on_reload() {
+        let source = r#"
+local control = k.component("Control", function() return {speed = k.track(0)} end)
+local counter = k.object_2d("Counter", {
+    components = {control}, state = {total = 0}, inputs = {speed = "speed"},
+    on_update = function(self, frame, inputs)
+        self.state.total = self.state.total + inputs.speed * frame.dt
+    end,
+})
+return function()
+    local rate = k.track(0)
+    k.world_2d():add(counter {id = "counter", speed = function() return rate:get() end})
+    rate:to(4):play(2, "linear")
+end
+"#;
+        let mut scene = load(source);
+        scene.update(1.0).unwrap();
+        let expected = (1..=60).map(|frame| frame as f64 / 1800.0).sum::<f64>();
+        assert!((total(&scene) - expected).abs() < 0.000001);
+        scene.update(2.0).unwrap();
+        scene.update(1.0).unwrap();
+        assert!((total(&scene) - expected).abs() < 0.000001);
+
+        let candidate = scene
+            .prepare_reload(sources(&source.replace("to(4)", "to(8)")))
+            .unwrap();
+        scene.apply_reload(candidate);
+        assert!((total(&scene) - 2.0 * expected).abs() < 0.000001);
     }
 
     #[test]
@@ -2650,7 +3022,7 @@ end
         scene.update(1.0).unwrap();
 
         let entity = scene.entity("ball").unwrap();
-        let target = native::property(&scene.scene.world(), entity, "radius").unwrap();
+        let target = native::track(&scene.scene.world(), entity, "radius").unwrap();
 
         assert_eq!(
             target.get(&scene.scene.world(), entity),
@@ -2812,7 +3184,7 @@ pub(super) const OBJECT_METHODS: &[&str] = &[
     "from",
     "play",
     "get",
-    "prop",
+    "track",
     "add",
     "remove",
     "reparent",

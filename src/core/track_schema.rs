@@ -2,21 +2,21 @@ use std::collections::BTreeMap;
 
 use crate::core::{TrackLimits, TrackValue};
 
-/// Runtime schema for an animatable property supplied by an extension.
+/// Runtime schema for an custom or independent scene track.
 #[derive(Clone, Debug, PartialEq)]
-pub struct PropertySchema {
+pub struct TrackSchema {
     pub name: String,
     pub default: TrackValue,
     pub limits: TrackLimits,
     pub choices: Vec<String>,
 }
 
-impl PropertySchema {
+impl TrackSchema {
     /// Checks the type, finite values, bounds and declared choices.
     pub fn validate(&self, value: &TrackValue) -> Result<(), String> {
         if std::mem::discriminant(value) != std::mem::discriminant(&self.default) {
             return Err(format!(
-                "Property '{}' has an incompatible value type.",
+                "Track '{}' has an incompatible value type.",
                 self.name
             ));
         }
@@ -38,7 +38,7 @@ impl PropertySchema {
 
         if !in_range || (!self.choices.is_empty() && !self.choices.contains(&value.to_string())) {
             return Err(format!(
-                "Property '{}' is outside its declared range or choices.",
+                "Track '{}' is outside its declared range or choices.",
                 self.name
             ));
         }
@@ -51,10 +51,10 @@ impl PropertySchema {
     }
 }
 
-/// Dynamic properties use the same values, targets and interpolation as native fields.
+/// Values and schemas for standalone and custom tracks.
 #[derive(Clone, Debug, Default)]
-pub struct Properties {
-    pub fields: BTreeMap<String, (std::sync::Arc<PropertySchema>, TrackValue)>,
+pub struct CustomTracks {
+    pub fields: BTreeMap<String, (std::sync::Arc<TrackSchema>, TrackValue)>,
     pub components: Vec<(String, Vec<String>)>,
 }
 
@@ -75,7 +75,7 @@ impl TrackValue {
         if finite {
             Ok(())
         } else {
-            Err("Property values must be finite; rotations must be nonzero.".to_owned())
+            Err("Track values must be finite and rotations must be nonzero.".to_owned())
         }
     }
 }

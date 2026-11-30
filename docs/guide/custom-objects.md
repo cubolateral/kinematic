@@ -5,7 +5,7 @@ pageClass: guide-page
 # Custom objects
 
 Use `k.object_2d` or `k.object_3d` when a built-in shape or group cannot express the drawing or behavior
-you need. A definition describes properties and callbacks. Each instance has its own
+you need. A definition describes tracks and callbacks. Each instance has its own
 values and participates in the normal hierarchy, selection, and animation system.
 
 This page builds a meter with one animated value. For objects that accumulate history,
@@ -21,9 +21,9 @@ whole meter, including its empty area, so selection does not shrink with the fil
 
 <!-- focus: custom-meter -->
 ```lua
-local progress = k.component("Progress", {
-    value = {default = 0, min = 0, max = 1},
-})
+local progress = k.component("Progress", function()
+    return {value = k.track {default = 0, min = 0, max = 1}}
+end)
 
 local meter = k.object_2d("Meter", {
     components = {progress},
@@ -51,9 +51,9 @@ instance, using the same construction pattern as `k.panel(options)`.
 `world:add(instance)` attaches it at the current timeline time. Expand
 **Complete scene** above to see both instances and their animations.
 
-## Animate the exposed property
+## Animate the exposed track
 
-The instance exposes `value` as a property handle, just like `position`. The example
+The instance exposes `value` as a track, just like `position`. The example
 starts both animations together, and `all` waits for the longer one:
 
 ```lua
@@ -63,26 +63,27 @@ k.all(function()
 end)
 ```
 
-Inside `on_draw` and `on_bounds`, `self.value` is an evaluated number. Outside callbacks,
-`first.value` supports `get`, `set`, `to`, `by`, and `from`. Dynamic properties also
-appear in Inspector and Timeline. Every component takes its display name as the first
-argument: `k.component("Progress", {...})`.
-Object definitions follow the same pattern: `k.object_2d("Meter", {...})`.
-The Inspector groups its fields under that name; object fields remain directly accessible.
+Inside `on_draw` and `on_bounds`, `self.value` is an evaluated number. The track
+`first.value` supports `get`, `set`, `to`, `by`, and `from`. Kinematic calls the
+factory once per object instance, so each instance animates its own tracks. The
+Inspector groups tracks under the component's display name. Use capitalized words
+separated by spaces for component and object names.
 
-The `default` determines the property type. Numeric limits use `min` and `max`.
-String choices use exact `snake_case` values. For example:
+The `default` determines the track type. Use `min` and `max` for numeric limits
+and `choices` for allowed snake_case strings.
 
 ```lua
-local appearance = k.component("Appearance", {
-    style = {default = "solid", choices = {"solid", "outline"}},
-    offset = {default = k.vec2(0, 0)},
-})
+local appearance = k.component("Appearance", function()
+    return {
+        style = k.track {default = "solid", choices = {"solid", "outline"}},
+        offset = k.track(k.vec2(0, 0)),
+    }
+end)
 ```
 
-Include additional components in the definition's `components` table and use their
-values in `on_draw`. Names must not shadow built-in fields. Vector properties keep their
-channels, such as `object.offset.x`.
+Add components to the definition's `components` table. Track names must be unique
+on the object. Vector tracks expose channels such as `object.offset.x`. Existing
+schema tables such as `k.component("Progress", {value = {default = 0}})` also work.
 
 ## Add a named operation
 
@@ -101,12 +102,12 @@ end
 `first:advance(0.25):play(1)` schedules an increment. The method receives the instance
 handle and returns an animation definition. Helpers such as `meter.width_for(0.5)`
 use ordinary Lua dot syntax and receive no implicit `self`. There is no `methods` table.
-Functions must not replace fundamental operations or properties. The `on_` prefix is
+Functions must not replace fundamental operations or tracks. The `on_` prefix is
 reserved for the supported engine callbacks.
 
 ## Keep drawing local
 
-`on_draw(self, ctx)` reads evaluated properties and `self.state`, then emits drawing commands.
+`on_draw(self, ctx)` reads evaluated track values and `self.state`, then emits drawing commands.
 The receiver and state tables are read-only in drawing and bounds callbacks.
 The engine applies position, rotation, scale, and opacity. Do not apply these
 transforms a second time inside the callback, schedule animations there, or update

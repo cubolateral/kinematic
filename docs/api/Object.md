@@ -11,9 +11,10 @@ outline: 2
 
 [API index](index.md) · [Guides](../guide/start.md) · [Examples](../examples/index.md)
 
-Source: [shared declarations](https://github.com/cubolateral/kinematic/blob/main/src/scripting/api.lua), [properties](https://github.com/cubolateral/kinematic/blob/main/src/scripting/property.lua) and [Rust metadata](https://github.com/cubolateral/kinematic/tree/main/src/core).
+Source: [shared declarations](https://github.com/cubolateral/kinematic/blob/main/src/scripting/api.lua), [tracks](https://github.com/cubolateral/kinematic/blob/main/src/scripting/track.lua) and [Rust metadata](https://github.com/cubolateral/kinematic/tree/main/src/core).
 
-Scene object exposing properties, hierarchy operations, animations, and signals.
+A concrete value, a source track, or a read-only expression evaluated at the sampled time.
+Scene object exposing tracks, hierarchy operations, animations, and signals.
 
 <section class="api-method">
 
@@ -21,8 +22,8 @@ Scene object exposing properties, hierarchy operations, animations, and signals.
 
 <div class="api-description">
 
-Reads a named property value.
-Names may include scalar channels, such as position.x. Use :prop to obtain a property handle instead.
+Reads the current value of a named track.
+Names may include scalar channels, such as position.x.
 
 </div>
 
@@ -30,12 +31,12 @@ Names may include scalar channels, such as position.x. Use :prop to obtain a pro
 
 <section class="api-method">
 
-## <code class="api-signature"><a class="api-type-name" href="Object.html">Object</a><span class="api-punctuation">:</span><span class="api-function">prop</span><span class="api-punctuation">(</span><span class="api-parameter">name</span><span class="api-punctuation">: </span><span class="api-type-name">string</span><span class="api-punctuation">)</span><span class="api-punctuation">: </span><a class="api-type-name" href="Property.html">Property</a></code> {#object-prop-name}
+## <code class="api-signature"><a class="api-type-name" href="Object.html">Object</a><span class="api-punctuation">:</span><span class="api-function">track</span><span class="api-punctuation">(</span><span class="api-parameter">name</span><span class="api-punctuation">: </span><span class="api-type-name">string</span><span class="api-punctuation">)</span><span class="api-punctuation">: </span><a class="api-type-name" href="Track.html">Track</a></code> {#object-track-name}
 
 <div class="api-description">
 
-Returns a named property handle, including names that collide with methods.
-Accepts channels such as position.x; the handle supports get, set, animation, and signals.
+Returns the track with the given name, including names that collide with methods.
+Accepts channels such as position.x and uniform names such as uniforms.gain.
 
 </div>
 
@@ -47,7 +48,7 @@ Accepts channels such as position.x; the handle supports get, set, animation, an
 
 <div class="api-description">
 
-Creates an animation toward absolute property destinations.
+Creates an animation toward concrete track destinations.
 Accepts partial channels such as {position={x=100}}. Preparation leaves the timeline unchanged; call :play to schedule it.
 
 </div>
@@ -60,7 +61,7 @@ Accepts partial channels such as {position={x=100}}. Preparation leaves the time
 
 <div class="api-description">
 
-Creates an animation adding relative property increments.
+Creates an animation adding relative track increments.
 Omitted channels remain unchanged. Each :play resolves its starting values at its own scheduled time.
 
 </div>
@@ -73,7 +74,7 @@ Omitted channels remain unchanged. Each :play resolves its starting values at it
 
 <div class="api-description">
 
-Creates an animation with explicit start and finish pairs for each property or channel.
+Creates an animation with explicit start and finish pairs for each track or channel.
 Example: object:from {opacity={0,1}}:play(1). Overlapping destinations are errors.
 
 </div>
@@ -153,7 +154,7 @@ Pass the returned snapshot to :restore(snapshot); it belongs to this object.
 
 <div class="api-description">
 
-Pushes current property values onto this object snapshot stack.
+Pushes the current track values onto this object snapshot stack.
 A later :restore() without an argument pops the saved values.
 
 </div>
@@ -179,7 +180,7 @@ The snapshot must belong to this object. Call :play to schedule the restoration.
 
 <div class="api-description">
 
-Creates an animation toward the initial property values.
+Creates an animation toward the initial track values. Initial links and expressions are sampled at construction time.
 Call :play to schedule the reset.
 
 </div>
@@ -361,11 +362,11 @@ Returns the transformation matrix composed through the object hierarchy.
 
 <section class="api-method">
 
-## <code class="api-signature"><a class="api-type-name" href="Object.html">Object</a><span class="api-punctuation">:</span><span class="api-function">uniform</span><span class="api-punctuation">(</span><span class="api-parameter">name</span><span class="api-punctuation">: </span><span class="api-type-name">string</span><span class="api-punctuation">)</span><span class="api-punctuation">: </span><a class="api-type-name" href="Property.html">Property</a></code> {#object-uniform-name}
+## <code class="api-signature"><a class="api-type-name" href="Object.html">Object</a><span class="api-punctuation">:</span><span class="api-function">uniform</span><span class="api-punctuation">(</span><span class="api-parameter">name</span><span class="api-punctuation">: </span><span class="api-type-name">string</span><span class="api-punctuation">)</span><span class="api-punctuation">: </span><a class="api-type-name" href="Track.html">Track</a></code> {#object-uniform-name}
 
 <div class="api-description">
 
-Returns a shader uniform property handle by name.
+Returns a shader uniform track by name.
 Active scalar and floating-point vector uniforms are available from the shader declaration. They start at the GLSL default unless the object supplies an override.
 
 </div>

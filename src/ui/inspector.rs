@@ -2,7 +2,7 @@ mod audio;
 
 use crate::{
     core::{
-        TrackChoices, TrackInfo, TrackLimits, TrackTarget, TrackValue,
+        TrackChoices, TrackLimits, TrackStorage, TrackValue,
         components::{Inspection, Name},
         normalized_quaternion,
         objects::{CanvasSettings, ProjectionSource, shader_untracked_uniforms},
@@ -118,7 +118,7 @@ pub(super) fn draw(
         let _disabled = ui.begin_disabled_with_cond(is_exporting || is_playing);
 
         for (group_index, (name, targets)) in inspection
-            .property_groups(&world, entity)
+            .track_groups(&world, entity)
             .into_iter()
             .enumerate()
         {
@@ -142,28 +142,19 @@ pub(super) fn draw(
                 let _id = ui.push_id(target.name());
                 let mut value = target.get(&world, entity);
                 let before = value.clone();
-                let track = match &target {
-                    TrackTarget::Property { info, .. } => Some(*info),
-                    _ => None,
-                };
                 let edit = edit_value(
                     ui,
                     state,
                     target.name(),
                     &mut value,
-                    track,
+                    Some(&target),
                     inspector_edits.contains(entity, &target),
                 );
 
                 if edit.changed {
                     value = target.clamp(value);
 
-                    let valid = match &target {
-                        TrackTarget::Dynamic(schema) => schema.validate(&value).is_ok(),
-                        _ => value.validate().is_ok(),
-                    };
-
-                    if valid && value != before {
+                    if target.validate(&value).is_ok() && value != before {
                         inspector_edits.record(entity, target.clone(), before);
 
                         target.set(&world, entity, value);
@@ -196,7 +187,7 @@ fn edit_value(
     state: &mut State,
     name: &str,
     value: &mut TrackValue,
-    track: Option<&TrackInfo>,
+    track: Option<&TrackStorage>,
     show_reset: bool,
 ) -> properties::Edit {
     properties::row(ui, name, show_reset, || {
@@ -209,7 +200,7 @@ fn edit_value_input(
     state: &mut State,
     name: &str,
     value: &mut TrackValue,
-    track: Option<&TrackInfo>,
+    track: Option<&TrackStorage>,
 ) -> bool {
     match value {
         TrackValue::Bool(v) => {
@@ -219,7 +210,7 @@ fn edit_value_input(
             let Some(track) = track else {
                 return false;
             };
-            let TrackChoices::Enum(variants) = track.choices else {
+            let TrackChoices::Enum(variants) = track.choices() else {
                 return false;
             };
             let Some(mut current) = variants.iter().position(|variant| variant == v) else {
@@ -236,8 +227,8 @@ fn edit_value_input(
         }
         TrackValue::F32(v) => {
             let format = numbers::float_format(*v);
-            let (min, max) = match track.map(|track| track.limits) {
-                Some(TrackLimits::F32 { min, max }) => (min, max),
+            let (min, max) = match track.map(TrackStorage::limits) {
+                Some(TrackLimits::F32 { min, max }) => (*min, *max),
                 _ => (None, None),
             };
 
@@ -270,11 +261,11 @@ fn edit_value_input(
             v,
             1.0,
             "%u",
-            match track.map(|track| &track.limits) {
+            match track.map(TrackStorage::limits) {
                 Some(TrackLimits::U32 { min, .. }) => min.as_ref(),
                 _ => None,
             },
-            match track.map(|track| &track.limits) {
+            match track.map(TrackStorage::limits) {
                 Some(TrackLimits::U32 { max, .. }) => max.as_ref(),
                 _ => None,
             },
@@ -286,11 +277,11 @@ fn edit_value_input(
             v,
             1.0,
             "%d",
-            match track.map(|track| &track.limits) {
+            match track.map(TrackStorage::limits) {
                 Some(TrackLimits::I32 { min, .. }) => min.as_ref(),
                 _ => None,
             },
-            match track.map(|track| &track.limits) {
+            match track.map(TrackStorage::limits) {
                 Some(TrackLimits::I32 { max, .. }) => max.as_ref(),
                 _ => None,
             },
@@ -399,7 +390,20 @@ fn edit_value_input(
 
             false
         }
-        TrackValue::String(v) => controls::text_area(ui, name, v),
+        TrackValue::String(v) => {
+            if let Some(TrackStorage::Custom(schema)) = track
+                && let Some(mut current) = schema.choices.iter().position(|choice| choice == v)
+            {
+                if controls::choice(ui, name, &mut current, &schema.choices) {
+                    *v = schema.choices[current].clone();
+                    return true;
+                }
+
+                false
+            } else {
+                controls::text_area(ui, name, v)
+            }
+        }
     }
 }
 
