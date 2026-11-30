@@ -1,5 +1,4 @@
 use crate::ui::inputs::{self, Action as InputAction};
-use kinematic_ui::widgets;
 mod fullscreen;
 mod image;
 mod navigation;
@@ -25,6 +24,7 @@ pub(super) fn draw(
     keyboard_enabled: bool,
     volume: &mut i32,
     workspace: &mut super::workspace::State,
+    draw_error: impl FnOnce(&Editor, &dear_imgui_rs::Ui, [f32; 2], [f32; 2]),
 ) -> bool {
     let mut toggle_fullscreen = false;
     let is_exporting = editor.is_exporting();
@@ -99,92 +99,93 @@ pub(super) fn draw(
             inputs::tooltip(ui, InputAction::TogglePanels, "Toggle sidebars");
         }
 
-        kinematic_ui::windows::viewport_body(ui, || match state.mode() {
-            Mode::Preview => {
-                let min = ui.cursor_screen_pos();
-                let available = ui.content_region_avail();
-                let margin = editor.margin_visible().then(|| editor.margin_size());
+        kinematic_ui::windows::viewport_body(ui, || {
+            let origin = ui.cursor_screen_pos();
+            let size = ui.content_region_avail();
 
-                let delta = editor.editor_mouse_delta(ui.io().mouse_delta());
-                let (clicked, dragging) = image::draw_navigable(
-                    ui,
-                    image::preview(editor),
-                    available,
-                    margin,
-                    &mut state.view,
-                    &mut state.displayed,
-                    delta,
-                );
+            match state.mode() {
+                Mode::Preview => {
+                    let min = ui.cursor_screen_pos();
+                    let available = ui.content_region_avail();
+                    let margin = editor.margin_visible().then(|| editor.margin_size());
 
-                if clicked {
-                    editor.clear_selection();
-                }
-
-                if dragging {
-                    image::wrap_pointer(
+                    let delta = editor.editor_mouse_delta(ui.io().mouse_delta());
+                    let (clicked, dragging) = image::draw_navigable(
                         ui,
-                        editor,
-                        min,
-                        [
-                            min[0] + available[0].max(1.0),
-                            min[1] + available[1].max(1.0),
-                        ],
+                        image::preview(editor),
+                        available,
+                        margin,
+                        &mut state.view,
+                        &mut state.displayed,
+                        delta,
                     );
+
+                    if clicked {
+                        editor.clear_selection();
+                    }
+
+                    if dragging {
+                        image::wrap_pointer(
+                            ui,
+                            editor,
+                            min,
+                            [
+                                min[0] + available[0].max(1.0),
+                                min[1] + available[1].max(1.0),
+                            ],
+                        );
+                    }
+
+                    let mut qualities = editor.viewport_qualities();
+                    let mut quality = quality_index(qualities.preview);
+
+                    if kinematic_ui::canvas::preview_tools(
+                        ui,
+                        min,
+                        &mut state.view,
+                        editor.margin_visible(),
+                        [
+                            inputs::map()
+                                .binding(InputAction::ResetCamera)
+                                .display
+                                .as_str(),
+                            inputs::map()
+                                .binding(InputAction::ToggleMargin)
+                                .display
+                                .as_str(),
+                        ],
+                        &mut quality,
+                        &crate::editor::PreviewQuality::LABELS,
+                    ) {
+                        editor.toggle_margin();
+                    }
+
+                    qualities.preview = crate::editor::PreviewQuality::ALL[quality];
+                    editor.set_viewport_qualities(qualities);
                 }
 
-                let mut qualities = editor.viewport_qualities();
-                let mut quality = quality_index(qualities.preview);
+                Mode::Two => {
+                    let canvas = editor.editor_2d_canvas();
 
-                if kinematic_ui::canvas::preview_tools(
-                    ui,
-                    min,
-                    &mut state.view,
-                    editor.margin_visible(),
-                    [
-                        inputs::map()
-                            .binding(InputAction::ResetCamera)
-                            .display
-                            .as_str(),
-                        inputs::map()
-                            .binding(InputAction::ToggleMargin)
-                            .display
-                            .as_str(),
-                    ],
-                    &mut quality,
-                    &crate::editor::PreviewQuality::LABELS,
-                ) {
-                    editor.toggle_margin();
+                    if state.sync_canvas_2d(editor.active_scene_index(), canvas) {
+                        editor.reset_editor_2d_view();
+                    }
+
+                    draw_editor_2d(editor, ui);
                 }
 
-                qualities.preview = crate::editor::PreviewQuality::ALL[quality];
-                editor.set_viewport_qualities(qualities);
+                Mode::Three => {
+                    let canvas = editor.editor_3d_canvas();
 
-                if let Some(error) = editor.render_error() {
-                    ui.set_cursor_screen_pos([min[0] + 8.0, min[1] + ui.frame_height() + 16.0]);
+                    if state.sync_canvas_3d(editor.active_scene_index(), canvas) {
+                        editor.reset_editor_3d_view();
+                    }
 
-                    widgets::message(ui, error);
+                    draw_editor_3d(editor, ui, plain_keyboard_input, &mut state.orientation);
                 }
             }
 
-            Mode::Two => {
-                let canvas = editor.editor_2d_canvas();
-
-                if state.sync_canvas_2d(editor.active_scene_index(), canvas) {
-                    editor.reset_editor_2d_view();
-                }
-
-                draw_editor_2d(editor, ui);
-            }
-
-            Mode::Three => {
-                let canvas = editor.editor_3d_canvas();
-
-                if state.sync_canvas_3d(editor.active_scene_index(), canvas) {
-                    editor.reset_editor_3d_view();
-                }
-
-                draw_editor_3d(editor, ui, plain_keyboard_input, &mut state.orientation);
-            }
+            draw_error(editor, ui, origin, size);
         });
         let timeline = editor.timeline();
 
@@ -297,10 +298,6 @@ fn draw_editor_2d(editor: &mut Editor, ui: &dear_imgui_rs::Ui) {
     if let Some(axis) = tools.axis {
         editor.toggle_editor_2d_axis(axis);
     }
-
-    if let Some(error) = editor.render_error() {
-        widgets::message(ui, error);
-    }
 }
 
 fn quality_index(quality: crate::editor::PreviewQuality) -> usize {
@@ -339,6 +336,7 @@ pub(super) fn draw_fullscreen(
     editor: &mut Editor,
     ui: &dear_imgui_rs::Ui,
     volume: &mut i32,
+    draw_error: impl FnOnce(&Editor, &dear_imgui_rs::Ui, [f32; 2], [f32; 2]),
 ) -> bool {
-    fullscreen::draw(editor, ui, volume)
+    fullscreen::draw(editor, ui, volume, draw_error)
 }

@@ -5,7 +5,12 @@ use super::image;
 
 const CONTROLS_HEIGHT: f32 = 72.0;
 
-pub(super) fn draw(editor: &mut Editor, ui: &dear_imgui_rs::Ui, volume: &mut i32) -> bool {
+pub(super) fn draw(
+    editor: &mut Editor,
+    ui: &dear_imgui_rs::Ui,
+    volume: &mut i32,
+    draw_error: impl FnOnce(&Editor, &dear_imgui_rs::Ui, [f32; 2], [f32; 2]),
+) -> bool {
     let viewport = ui.main_viewport();
     let viewport_pos = viewport.pos();
     let viewport_size = viewport.size();
@@ -28,6 +33,7 @@ pub(super) fn draw(editor: &mut Editor, ui: &dear_imgui_rs::Ui, volume: &mut i32
         false,
         || {
             image::draw(ui, preview, viewport_size, margin);
+            draw_error(editor, ui, viewport_pos, viewport_size);
         },
     );
 

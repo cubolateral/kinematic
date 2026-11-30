@@ -27,7 +27,7 @@ removal. Seek back to recover the object and its earlier appearance.
 | Scene Tree | Inspect active objects and select them in the hierarchy. |
 | Inspector | Read and preview properties for the selected object. |
 | Timeline | View scenes, properties, events, playback, and audio clips. |
-| Console | Read prints, errors, and reload timings. |
+| Console | Read prints, errors, and reload timings. A red X marks the tab while an error is present. |
 | Sound | Select clips, including overlapping clips, and adjust volume and pan. |
 
 Scene Tree, Timeline, and Preview share object selection. Inspector reads that
@@ -137,6 +137,7 @@ For a concrete check, change a circle radius to a string. Read the diagnostic an
 notice that the last valid scene stays visible. Restore a number and check that the
 pending or failure status clears before exporting.
 
+The Preview centers the current error and its traceback when available. Click a line with a source location to open it in the external editor.
 Select a runtime diagnostic in Console to open its file, line, and column externally. Console keeps up to 500 lines
 and suppresses consecutive identical prints. The status shows pending edits, replay, or
 failure. A visible image may still belong to the previous revision.

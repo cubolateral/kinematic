@@ -63,16 +63,25 @@ pub fn background(ui: &Ui) {
         .build();
 }
 
-pub fn footer(ui: &Ui, selected: Option<usize>, titles: &[&str], version: &str) -> Option<usize> {
+pub fn footer(
+    ui: &Ui,
+    selected: Option<usize>,
+    titles: &[&str],
+    error_badge: (&str, bool),
+    version: &str,
+) -> Option<usize> {
     let origin = ui.cursor_screen_pos();
     let available = ui.content_region_avail_width()
         - crate::status_bar::width(ui, version)
         - ui.clone_style().item_spacing()[0];
-    let activated = header_with_width(
+    let activated = header_with_width_and_hover(
         ui,
         selected.map_or("", |index| titles[index]),
         titles,
         available,
+        None,
+        false,
+        Some(error_badge),
     );
 
     ui.same_line();
@@ -107,6 +116,7 @@ pub fn centered_header(
         (available - ui.frame_height() * 2.0).max(1.0),
         Some(tooltips),
         true,
+        None,
     );
 
     ui.same_line();
@@ -122,7 +132,7 @@ pub fn header(ui: &Ui, title: &str, titles: &[&str]) -> Option<usize> {
 }
 
 fn header_with_width(ui: &Ui, title: &str, titles: &[&str], available: f32) -> Option<usize> {
-    header_with_width_and_hover(ui, title, titles, available, None, false)
+    header_with_width_and_hover(ui, title, titles, available, None, false, None)
 }
 
 fn header_with_width_and_hover(
@@ -132,14 +142,22 @@ fn header_with_width_and_hover(
     available: f32,
     tooltips: Option<&[(&str, &str)]>,
     white_inactive: bool,
+    error_badge: Option<(&str, bool)>,
 ) -> Option<usize> {
     let spacing = ui.clone_style().item_spacing()[0];
+    let badge_width = ui.text_line_height();
+    let badge_space = |name| {
+        error_badge
+            .filter(|(title, _)| *title == name)
+            .map_or(0.0, |_| badge_width + spacing * 2.0)
+    };
     let width = titles
         .iter()
         .map(|name| ui.calc_text_size(name)[0])
         .sum::<f32>();
-    let scale = ((available - spacing * titles.len().saturating_sub(1) as f32) / width.max(1.0))
-        .clamp(0.0, 1.0);
+    let badges_width = titles.iter().map(|&name| badge_space(name)).sum::<f32>();
+    let tabs_width = available - badges_width - spacing * titles.len().saturating_sub(1) as f32;
+    let scale = (tabs_width / width.max(1.0)).clamp(0.0, 1.0);
 
     let mut activated = None;
 
@@ -160,8 +178,9 @@ fn header_with_width_and_hover(
             StyleColor::TextDisabled
         };
         let position = ui.cursor_screen_pos();
+        let trailing_space = badge_space(name);
         let size = [
-            (ui.calc_text_size(name)[0] * scale).max(1.0),
+            (ui.calc_text_size(name)[0] * scale).max(1.0) + trailing_space,
             ui.frame_height(),
         ];
         let _clip = ui.push_clip_rect(
@@ -170,8 +189,18 @@ fn header_with_width_and_hover(
             true,
         );
 
-        if crate::controls::text_button_colored(ui, name, size, color) {
+        if crate::controls::text_button_with_trailing_space(ui, name, size, color, trailing_space) {
             activated = Some(index);
+        }
+        if error_badge == Some((name, true)) {
+            ui.get_window_draw_list().add_text(
+                [
+                    position[0] + size[0] - badge_width - spacing,
+                    position[1] + (size[1] - ui.text_line_height()) * 0.5,
+                ],
+                crate::theme::ERROR,
+                crate::icons::CIRCLE_X,
+            );
         }
         if let Some((action, shortcut)) = tooltips.and_then(|items| items.get(index)) {
             crate::shortcut::tooltip(ui, action, shortcut);

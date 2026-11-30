@@ -40,6 +40,16 @@ pub fn text_button(ui: &Ui, label: &str, size: [f32; 2]) -> bool {
 }
 
 pub fn text_button_colored(ui: &Ui, label: &str, size: [f32; 2], color: StyleColor) -> bool {
+    text_button_with_trailing_space(ui, label, size, color, 0.0)
+}
+
+pub(crate) fn text_button_with_trailing_space(
+    ui: &Ui,
+    label: &str,
+    size: [f32; 2],
+    color: StyleColor,
+    trailing_space: f32,
+) -> bool {
     let transparent = [0.0, 0.0, 0.0, 0.0];
     let _background = ui.push_style_color(StyleColor::Button, transparent);
     let _hovered = ui.push_style_color(StyleColor::ButtonHovered, transparent);
@@ -49,7 +59,7 @@ pub fn text_button_colored(ui: &Ui, label: &str, size: [f32; 2], color: StyleCol
     let (min, max) = ui.item_rect();
     let text_size = ui.calc_text_size(label);
     let text_position = [
-        min[0] + (max[0] - min[0] - text_size[0]) * 0.5,
+        min[0] + (max[0] - min[0] - trailing_space - text_size[0]) * 0.5,
         min[1] + (max[1] - min[1] - text_size[1]) * 0.5,
     ];
     let amount = motion::transition(

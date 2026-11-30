@@ -26,7 +26,7 @@ impl Footer {
     }
 }
 
-fn severity(message: &str) -> Severity {
+pub(super) fn severity(message: &str) -> Severity {
     if message.starts_with("Warning: ") {
         Severity::Warning
     } else {

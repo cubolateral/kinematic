@@ -51,6 +51,7 @@ impl Layout {
 pub(super) struct State {
     pub layout: Layout,
     pub hidden: bool,
+    pub console_has_error: bool,
     applied: Option<[usize; 3]>,
     pending_tab: Option<&'static str>,
     bottom_selected: usize,
@@ -129,6 +130,7 @@ impl State {
                     ui,
                     (!self.bottom_collapsed).then_some(self.bottom_selected),
                     &BOTTOM_PANELS,
+                    (code::CONSOLE_WINDOW, self.console_has_error),
                     env!("CARGO_PKG_VERSION"),
                 )
             },
@@ -645,6 +647,7 @@ mod tests {
 
         let mut state = State::default();
         state.layout.positions = [0; 3];
+        state.console_has_error = true;
         let mut click = None;
 
         let mut expanded_height = 0.0;

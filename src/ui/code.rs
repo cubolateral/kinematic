@@ -11,6 +11,17 @@ pub(super) const FILES_WINDOW: &str = "Files";
 pub(super) const CONSOLE_WINDOW: &str = "Console";
 pub(super) type Settings = crate::editor::external::Settings;
 
+fn latest_error(documents: &Documents) -> Option<&str> {
+    documents
+        .diagnostics
+        .iter()
+        .rev()
+        .find(|message| {
+            diagnostics::severity(message) == kinematic_ui::diagnostics::Severity::Error
+        })
+        .map(String::as_str)
+}
+
 #[derive(Clone)]
 pub(crate) enum ProjectAction {
     Open(PathBuf),
@@ -362,6 +373,7 @@ impl State {
     pub fn draw(
         &mut self,
         documents: &mut Documents,
+        render_error: Option<&str>,
         settings: &Settings,
         ui: &dear_imgui_rs::Ui,
         workspace: &mut super::workspace::State,
@@ -386,29 +398,66 @@ impl State {
             self.files.dragged_audio = None;
         }
 
+        workspace.console_has_error =
+            render_error.is_some() || self.error.is_some() || latest_error(documents).is_some();
+
         workspace.bottom_panel(ui, CONSOLE_WINDOW, || {
             let mut messages = documents.diagnostic_messages();
+            if let Some(error) = render_error.filter(|error| !messages.iter().any(|m| m == error)) {
+                messages.push(error.to_owned());
+            }
             messages.extend(self.error.iter().cloned());
             let height = self.diagnostics.height(ui, &messages);
             if let Some(message) = self
                 .diagnostics
                 .draw(ui, &messages, &documents.status, height)
             {
-                if let Some((path, line, column)) = diagnostic_location(&message) {
-                    self.error = self
-                        .launcher
-                        .open(
-                            settings,
-                            &documents.context,
-                            Some((std::path::Path::new(path), line + 1, column + 1)),
-                        )
-                        .err();
-                }
+                self.open_diagnostic(settings, documents, &message);
             }
             for line in &documents.console {
                 widgets::message(ui, line);
             }
         });
+    }
+
+    pub(super) fn draw_error_overlay(
+        &mut self,
+        editor: &Editor,
+        settings: &Settings,
+        ui: &dear_imgui_rs::Ui,
+        origin: [f32; 2],
+        size: [f32; 2],
+    ) {
+        let documents = editor.documents.as_ref();
+        let error = editor
+            .render_error()
+            .or_else(|| documents.and_then(latest_error))
+            .or(self.error.as_deref());
+
+        if let Some(error) = error {
+            let clicked =
+                kinematic_ui::diagnostics::error_overlay(ui, origin, size, error, |line| {
+                    documents.is_some() && diagnostic_location(line).is_some()
+                });
+
+            if let (Some(documents), Some(line)) = (documents, clicked) {
+                let line = line.to_owned();
+                self.open_diagnostic(settings, documents, &line);
+            }
+        }
+    }
+
+    fn open_diagnostic(&mut self, settings: &Settings, documents: &Documents, message: &str) {
+        if let Some((path, line, column)) = diagnostic_location(message) {
+            self.error = self
+                .launcher
+                .open(
+                    settings,
+                    &documents.context,
+                    Some((std::path::Path::new(path), line + 1, column + 1)),
+                )
+                .err();
+        }
     }
 }
 fn diagnostic_location(error: &str) -> Option<(&str, usize, usize)> {

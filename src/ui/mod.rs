@@ -286,7 +286,15 @@ impl Ui {
                 }
             }
 
-            let fullscreen_button = preview::draw_fullscreen(editor, ui, &mut self.audio_volume);
+            let fullscreen_button = preview::draw_fullscreen(
+                editor,
+                ui,
+                &mut self.audio_volume,
+                |editor, ui, origin, size| {
+                    self.code
+                        .draw_error_overlay(editor, &self.appearance.editor, ui, origin, size);
+                },
+            );
 
             self.viewport_qualities = editor.viewport_qualities();
 
@@ -333,9 +341,17 @@ impl Ui {
             self.needs_initial_layout = false;
         }
 
+        let render_error = editor.render_error().map(str::to_owned);
         if let Some(documents) = &mut editor.documents {
-            self.code
-                .draw(documents, &self.appearance.editor, ui, &mut self.panels);
+            self.code.draw(
+                documents,
+                render_error.as_deref(),
+                &self.appearance.editor,
+                ui,
+                &mut self.panels,
+            );
+        } else {
+            self.panels.console_has_error = render_error.is_some();
         }
 
         if !editor.is_exporting() && inputs::active(ui, InputAction::SaveProject) {
@@ -365,6 +381,10 @@ impl Ui {
                 !self.code.files_focused(),
                 &mut self.audio_volume,
                 &mut self.panels,
+                |editor, ui, origin, size| {
+                    self.code
+                        .draw_error_overlay(editor, &self.appearance.editor, ui, origin, size);
+                },
             );
 
             self.viewport_qualities = editor.viewport_qualities();

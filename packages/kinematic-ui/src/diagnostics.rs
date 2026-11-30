@@ -26,6 +26,98 @@ pub struct Message<'a> {
     pub location: Option<[usize; 2]>,
 }
 
+const ERROR_OVERLAY_OPACITY: f32 = 0.8;
+
+pub fn error_overlay<'a>(
+    ui: &Ui,
+    origin: [f32; 2],
+    size: [f32; 2],
+    error: &'a str,
+    has_location: impl Fn(&str) -> bool,
+) -> Option<&'a str> {
+    let [width, height] = size.map(|dimension| dimension.max(1.0));
+    let padding = ui.clone_style().window_padding();
+    let mut background = ui.style_color(StyleColor::ChildBg);
+    background[3] = ERROR_OVERLAY_OPACITY;
+
+    ui.set_cursor_screen_pos(origin);
+    let _background = ui.push_style_color(StyleColor::ChildBg, background);
+    let _padding = ui.push_style_var(StyleVar::WindowPadding(padding));
+
+    ui.child_window("Preview error")
+        .size([width, height])
+        .child_flags(dear_imgui_rs::ChildFlags::ALWAYS_USE_WINDOW_PADDING)
+        .flags(WindowFlags::NO_SAVED_SETTINGS)
+        .build(ui, || {
+            let (message, traceback) = error
+                .split_once("\nstack traceback:")
+                .or_else(|| error.split_once("\nTraceback:"))
+                .map_or((error, None), |(message, traceback)| {
+                    (message.trim_end(), Some(traceback.trim()))
+                });
+
+            let mut lines: Vec<_> = message.lines().collect();
+            if let Some(traceback) = traceback.filter(|text| !text.is_empty()) {
+                lines.push("");
+                lines.extend(traceback.lines().map(str::trim_start));
+            }
+
+            let [available_width, available_height] = ui.content_region_avail();
+            let wrap_width = available_width.max(1.0);
+            let text_size = |text| ui.calc_text_size_with_opts(text, false, wrap_width);
+            let line_height = ui.text_line_height();
+            let spacing = ui.clone_style().item_spacing()[1];
+            let mut block_width = text_size("Error!")[0];
+            let mut block_height = line_height + spacing;
+
+            for line in &lines {
+                let [width, height] = text_size(line);
+                block_width = block_width.max(width);
+                block_height += height.max(line_height) + spacing;
+            }
+
+            let cursor = ui.cursor_pos();
+            let left = cursor[0] + ((available_width - block_width) * 0.5).max(0.0).floor();
+            let top = cursor[1] + ((available_height - block_height) * 0.5).max(0.0).floor();
+            ui.set_cursor_pos([left, top]);
+            let _wrap = ui.push_text_wrap_pos(left + wrap_width);
+
+            {
+                let _color = ui.push_style_color(StyleColor::Text, Severity::Error.color());
+                widgets::text(ui, "Error!");
+            }
+            ui.spacing();
+
+            let mut clicked = None;
+
+            for line in lines {
+                ui.set_cursor_pos_x(left);
+
+                if line.is_empty() {
+                    ui.dummy([0.0, line_height]);
+                    continue;
+                }
+
+                widgets::text(ui, line);
+                if has_location(line) && ui.is_item_hovered() {
+                    underline(ui, ui.item_rect_min(), ui.item_rect_max());
+                    if ui.is_item_clicked() {
+                        clicked = Some(line);
+                    }
+                }
+            }
+
+            clicked
+        })
+        .flatten()
+}
+
+fn underline(ui: &Ui, min: [f32; 2], max: [f32; 2]) {
+    ui.get_window_draw_list()
+        .add_line([min[0], max[1]], max, ui.get_color_u32(StyleColor::Text))
+        .build();
+}
+
 #[derive(Default)]
 pub struct Footer {
     expanded: Option<Severity>,
@@ -249,13 +341,7 @@ fn draw_message(
         if ui.is_item_hovered() {
             let y = origin[1] + (size[1] + ui.text_line_height()) * 0.5;
 
-            ui.get_window_draw_list()
-                .add_line(
-                    [origin[0], y],
-                    [origin[0] + prefix_width, y],
-                    ui.get_color_u32(StyleColor::Text),
-                )
-                .build();
+            underline(ui, origin, [origin[0] + prefix_width, y]);
         }
 
         clicked
@@ -328,6 +414,78 @@ mod tests {
             text,
             location: None,
         }
+    }
+
+    #[test]
+    fn error_overlay_draws_the_background_and_opens_an_indented_source_line() {
+        use dear_imgui_rs::{Condition, MouseButton, StyleColor, WindowFlags};
+        use std::cell::Cell;
+
+        let _lock = crate::TEST_LOCK.lock().unwrap();
+        let mut context = dear_imgui_rs::Context::create();
+        context.set_ini_filename(None::<&str>).unwrap();
+        context
+            .font_atlas()
+            .try_claim_legacy_renderer()
+            .unwrap()
+            .build();
+        context.io_mut().set_display_size([640.0, 480.0]);
+        context.io_mut().set_delta_time(1.0 / 60.0);
+
+        let position = Cell::new([0.0; 2]);
+        let frame = |context: &mut dear_imgui_rs::Context| {
+            let ui = context.frame();
+            ui.window("Preview")
+                .position([0.0, 0.0], Condition::Always)
+                .size([640.0, 480.0], Condition::Always)
+                .flags(WindowFlags::NO_DECORATION | WindowFlags::NO_INPUTS)
+                .build(|| {
+                    let origin = ui.cursor_screen_pos();
+                    let size = ui.content_region_avail();
+
+                    let clicked = super::error_overlay(
+                        ui,
+                        origin,
+                        size,
+                        "Broken scene.\nstack traceback:\n\tmain.lua:1",
+                        |line| {
+                            if line != "main.lua:1" {
+                                return false;
+                            }
+
+                            let (min, max) = ui.item_rect();
+                            position.set([(min[0] + max[0]) / 2.0, (min[1] + max[1]) / 2.0]);
+                            true
+                        },
+                    );
+
+                    assert_eq!(ui.item_rect_min(), origin);
+                    assert_eq!(
+                        ui.item_rect_max(),
+                        [origin[0] + size[0], origin[1] + size[1]]
+                    );
+                    clicked
+                })
+                .flatten()
+        };
+
+        assert_eq!(frame(&mut context), None);
+        let rendered = context.render_legacy();
+        assert!(rendered.draw_data().draw_lists().any(|list| {
+            list.vtx_buffer().iter().any(|vertex| {
+                vertex.col
+                    == ((super::ERROR_OVERLAY_OPACITY * 255.0).round() as u32) << 24 | 0x0000ff00
+            })
+        }));
+
+        drop(rendered);
+
+        context.io_mut().add_mouse_pos_event(position.get());
+        context
+            .io_mut()
+            .add_mouse_button_event(MouseButton::Left, true);
+        assert_eq!(frame(&mut context), Some("main.lua:1"));
+        context.end_frame();
     }
 
     #[test]
