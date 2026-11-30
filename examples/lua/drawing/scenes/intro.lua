@@ -5,7 +5,7 @@ return function()
 
     local ribbon = k.object_2d("Ribbon", {
         on_bounds = function(self)
-            return k.rect(-300, -150, 600, 300)
+            return k.rect2(-300, -150, 600, 300)
         end,
         on_draw = function(self, ctx)
             local path = k.path()

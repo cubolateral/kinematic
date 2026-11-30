@@ -46,7 +46,7 @@ local life = k.object_2d("Life", {
         self.state.cells = next
     end,
     on_bounds = function(self)
-        return k.rect(-200, -120, 400, 240)
+        return k.rect2(-200, -120, 400, 240)
     end,
     on_draw = function(self, ctx)
         for y, row in ipairs(self.state.cells) do

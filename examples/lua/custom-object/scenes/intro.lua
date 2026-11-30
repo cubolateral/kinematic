@@ -9,7 +9,7 @@ local meter = k.object_2d("Meter", {
 })
 
 function meter:on_bounds()
-    return k.rect(-self.width / 2, -self.height / 2, self.width, self.height)
+    return k.rect2(-self.width / 2, -self.height / 2, self.width, self.height)
 end
 
 function meter:on_draw(ctx)

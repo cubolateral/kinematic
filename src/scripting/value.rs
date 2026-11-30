@@ -397,7 +397,7 @@ pub(crate) fn from_lua(
 
 pub(crate) fn register(lua: &Lua, api: &mlua::Table) -> Result<()> {
     api.set(
-        "rect",
+        "rect2",
         lua.create_function(|_, (x, y, width, height): (f32, f32, f32, f32)| {
             if ![x, y, width, height].iter().all(|v| v.is_finite()) || width < 0.0 || height < 0.0 {
                 return Err(mlua::Error::runtime(
@@ -405,14 +405,14 @@ pub(crate) fn register(lua: &Lua, api: &mlua::Table) -> Result<()> {
                 ));
             }
 
-            Ok(RectHandle(crate::core::types::Rect::new(
+            Ok(Rect2Handle(crate::core::types::Rect2::new(
                 x, y, width, height,
             )))
         })?,
     )?;
 
     api.set(
-        "box",
+        "rect3",
         lua.create_function(
             |_, (x, y, z, width, height, depth): (f32, f32, f32, f32, f32, f32)| {
                 let values = [x, y, z, width, height, depth];
@@ -420,10 +420,10 @@ pub(crate) fn register(lua: &Lua, api: &mlua::Table) -> Result<()> {
                     || values[3..].iter().any(|value| *value < 0.0)
                 {
                     return Err(mlua::Error::runtime(
-                        "Box needs finite coordinates and nonnegative size.",
+                        "Rect3 needs finite coordinates and nonnegative size.",
                     ));
                 }
-                Ok(BoxHandle(values))
+                Ok(Rect3Handle(values))
             },
         )?,
     )?;
@@ -514,8 +514,8 @@ pub(crate) fn register(lua: &Lua, api: &mlua::Table) -> Result<()> {
 }
 
 #[derive(Clone, Copy)]
-pub(super) struct RectHandle(pub crate::core::types::Rect);
-impl UserData for RectHandle {
+pub(super) struct Rect2Handle(pub crate::core::types::Rect2);
+impl UserData for Rect2Handle {
     fn add_methods<M: UserDataMethods<Self>>(m: &mut M) {
         m.add_meta_method(MetaMethod::Index, |_, this, name: String| {
             match name.as_str() {
@@ -537,16 +537,16 @@ impl UserData for RectHandle {
         for (name, anchor) in [
             (
                 "middle",
-                crate::core::types::Rect::middle as fn(crate::core::types::Rect) -> glam::Vec2,
+                crate::core::types::Rect2::middle as fn(crate::core::types::Rect2) -> glam::Vec2,
             ),
-            ("top", crate::core::types::Rect::top),
-            ("bottom", crate::core::types::Rect::bottom),
-            ("left", crate::core::types::Rect::left),
-            ("right", crate::core::types::Rect::right),
-            ("top_left", crate::core::types::Rect::top_left),
-            ("bottom_right", crate::core::types::Rect::bottom_right),
-            ("top_right", crate::core::types::Rect::top_right),
-            ("bottom_left", crate::core::types::Rect::bottom_left),
+            ("top", crate::core::types::Rect2::top),
+            ("bottom", crate::core::types::Rect2::bottom),
+            ("left", crate::core::types::Rect2::left),
+            ("right", crate::core::types::Rect2::right),
+            ("top_left", crate::core::types::Rect2::top_left),
+            ("bottom_right", crate::core::types::Rect2::bottom_right),
+            ("top_right", crate::core::types::Rect2::top_right),
+            ("bottom_left", crate::core::types::Rect2::bottom_left),
         ] {
             m.add_method(name, move |_, this, ()| {
                 Ok(ValueHandle(TrackValue::Vector2(anchor(this.0))))
@@ -556,8 +556,8 @@ impl UserData for RectHandle {
 }
 
 #[derive(Clone, Copy)]
-pub(super) struct BoxHandle(pub [f32; 6]);
-impl UserData for BoxHandle {
+pub(super) struct Rect3Handle(pub [f32; 6]);
+impl UserData for Rect3Handle {
     fn add_methods<M: UserDataMethods<Self>>(methods: &mut M) {
         methods.add_meta_method(MetaMethod::Index, |_, this, name: String| {
             let index = ["x", "y", "z", "width", "height", "depth"]

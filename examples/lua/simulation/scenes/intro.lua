@@ -20,7 +20,7 @@ return function()
 			end
 		end,
 		on_bounds = function(self)
-			return k.rect(-320, -160, 640, 320)
+			return k.rect2(-320, -160, 640, 320)
 		end,
 		on_draw = function(self, ctx)
 			for _, point in ipairs(self.state.points) do

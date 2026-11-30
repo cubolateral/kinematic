@@ -3,7 +3,7 @@
 k = {}
 
 --- Project safe area in centered scene coordinates, with margins applied.
----@return Kinematic.Rect
+---@return Kinematic.Rect2
 function k.margin() end
 
 --- Position written as {line, column}. Both start at 1; columns count Unicode characters.
@@ -337,7 +337,7 @@ function Object:move_to_bottom() end
 
 --- Returns the local bounds using evaluated properties and simulation state.
 --- This is also the callback implemented by custom objects.
----@return Kinematic.Rect|Kinematic.Box
+---@return Kinematic.Rect2|Kinematic.Rect3
 function Object:on_bounds() end
 
 --- Returns the transformation matrix composed through the object hierarchy.
@@ -389,13 +389,13 @@ function k.component(name, fields) end
 --- Scripted 2D callbacks; additional functions are ordinary instance methods or helpers.
 ---@class Kinematic.Object2DOptions: Kinematic.ObjectOptions
 ---@field on_draw? fun(self:Kinematic.Script2DView, context:Kinematic.Draw2D) Draws using evaluated properties and read-only state.
----@field on_bounds? fun(self:Kinematic.Script2DView):Kinematic.Rect Returns local bounds.
+---@field on_bounds? fun(self:Kinematic.Script2DView):Kinematic.Rect2 Returns local bounds.
 ---@field on_update? fun(self:Kinematic.Script2DView, frame:Kinematic.Frame, inputs:table) Updates self.state at fixed steps; own values must be declared in inputs when inputs are explicit. Mutable external upvalues are rejected.
 
 --- Scripted 3D callbacks; additional functions are ordinary instance methods or helpers.
 ---@class Kinematic.Object3DOptions: Kinematic.ObjectOptions
 ---@field on_draw? fun(self:Kinematic.Script3DView, context:Kinematic.Draw3D) Draws using evaluated properties and read-only state.
----@field on_bounds? fun(self:Kinematic.Script3DView):Kinematic.Box Returns local bounds.
+---@field on_bounds? fun(self:Kinematic.Script3DView):Kinematic.Rect3 Returns local bounds.
 ---@field on_update? fun(self:Kinematic.Script3DView, frame:Kinematic.Frame, inputs:table) Updates self.state at fixed steps; own values must be declared in inputs when inputs are explicit. Mutable external upvalues are rejected.
 
 --- Callable scripted 2D definition; assign callbacks and functions directly on it.
@@ -442,16 +442,16 @@ function k.quad(a, b, c, d) end
 ---@param y number
 ---@param width number
 ---@param height number
----@return Kinematic.Rect
-function k.rect(x, y, width, height) end
+---@return Kinematic.Rect2
+function k.rect2(x, y, width, height) end
 
 --- Immutable rectangle value with coordinate, dimension, and anchor queries.
----@class Kinematic.Rect
+---@class Kinematic.Rect2
 ---@field x number X component or left coordinate.
 ---@field y number Y component or bottom coordinate.
 ---@field width number Rectangle width in local coordinates.
 ---@field height number Rectangle height in local coordinates.
-local Rect = {}
+local Rect2 = {}
 
 --- Creates immutable 3D bounds from local coordinates and nonnegative dimensions.
 ---@param x number
@@ -460,18 +460,18 @@ local Rect = {}
 ---@param width number
 ---@param height number
 ---@param depth number
----@return Kinematic.Box
-function k.box(x, y, z, width, height, depth) end
+---@return Kinematic.Rect3
+function k.rect3(x, y, z, width, height, depth) end
 
 --- Immutable axis-aligned 3D bounding box.
----@class Kinematic.Box
+---@class Kinematic.Rect3
 ---@field x number Minimum x coordinate.
 ---@field y number Minimum y coordinate.
 ---@field z number Minimum z coordinate.
 ---@field width number Width in local coordinates.
 ---@field height number Height in local coordinates.
 ---@field depth number Depth in local coordinates.
-local Box = {}
+local Rect3 = {}
 
 --- Deterministic mutable random generator that can be preserved in simulation state.
 ---@class Kinematic.Random
@@ -835,51 +835,51 @@ function Random:shuffle(values) end
 
 --- Returns the middle point of this rectangle as a vec2.
 ---@return Kinematic.Vec2
-function Rect:middle() end
+function Rect2:middle() end
 
 --- Returns the top point of this rectangle as a vec2.
 ---@return Kinematic.Vec2
-function Rect:top() end
+function Rect2:top() end
 
 --- Returns the bottom point of this rectangle as a vec2.
 ---@return Kinematic.Vec2
-function Rect:bottom() end
+function Rect2:bottom() end
 
 --- Returns the left point of this rectangle as a vec2.
 ---@return Kinematic.Vec2
-function Rect:left() end
+function Rect2:left() end
 
 --- Returns the right point of this rectangle as a vec2.
 ---@return Kinematic.Vec2
-function Rect:right() end
+function Rect2:right() end
 
 --- Returns the top_left point of this rectangle as a vec2.
 ---@return Kinematic.Vec2
-function Rect:top_left() end
+function Rect2:top_left() end
 
 --- Returns the bottom_right point of this rectangle as a vec2.
 ---@return Kinematic.Vec2
-function Rect:bottom_right() end
+function Rect2:bottom_right() end
 
 --- Returns the top_right point of this rectangle as a vec2.
 ---@return Kinematic.Vec2
-function Rect:top_right() end
+function Rect2:top_right() end
 
 --- Returns the bottom_left point of this rectangle as a vec2.
 ---@return Kinematic.Vec2
-function Rect:bottom_left() end
+function Rect2:bottom_left() end
 
 --- Returns this rectangle's width and height as a vec2.
 ---@return Kinematic.Vec2
-function Rect:size() end
+function Rect2:size() end
 
 --- Returns this box's minimum coordinates as a vec3.
 ---@return Kinematic.Vec3
-function Box:position() end
+function Rect3:position() end
 
 --- Returns this box's width, height, and depth as a vec3.
 ---@return Kinematic.Vec3
-function Box:size() end
+function Rect3:size() end
 
 --- Reads the current value of this track or scalar channel.
 ---@generic T
@@ -1347,7 +1347,7 @@ function Spatial2D:global_rotation() end
 function Spatial2D:global_opacity() end
 
 --- Returns the local bounds at the evaluated time; also used by the engine.
----@return Kinematic.Rect
+---@return Kinematic.Rect2
 function Spatial2D:on_bounds() end
 
 --- Returns the middle anchor of the bounding box in parent coordinates.
@@ -1453,7 +1453,7 @@ function Spatial3D:global_scale() end
 function Spatial3D:global_rotation() end
 
 --- Returns the local bounds at the evaluated time; also used by the engine.
----@return Kinematic.Box
+---@return Kinematic.Rect3
 function Spatial3D:on_bounds() end
 
 --- Returns the middle anchor of the bounding box in parent coordinates.
@@ -2550,7 +2550,7 @@ local Canvas2D = {}
 function Canvas2D:texture() end
 
 --- Returns the axis-aligned scene rectangle visible to this 2D canvas camera, ignoring camera rotation.
----@return Kinematic.Rect
+---@return Kinematic.Rect2
 function Canvas2D:camera_rect() end
 
 --- Initial track values and resources for canvas_2d.

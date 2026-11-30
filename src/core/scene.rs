@@ -10,7 +10,7 @@ use crate::core::{
         Object, ObjectHandler, RootHandler, camera_matrix2d, canvas_2d, canvas_3d,
         children_by_z_index, draw_entity,
     },
-    types::{Rect, Vector2},
+    types::{Rect2, Vector2},
 };
 
 /// Shared ECS world used by scenes and their handlers.
@@ -587,7 +587,7 @@ impl Scene {
     }
 
     /// Returns the project safe area in centered scene coordinates.
-    pub fn margin(&self) -> Rect {
+    pub fn margin(&self) -> Rect2 {
         let world = self.world.borrow();
         let (width, height) = world
             .get::<&crate::core::objects::CanvasSettings>(self.world_2d)
@@ -595,7 +595,7 @@ impl Scene {
             .resolution();
         let [left, right, top, bottom] = self.margin.pixels((width, height));
 
-        Rect::new(
+        Rect2::new(
             -(width as f32) / 2.0 + left,
             -(height as f32) / 2.0 + top,
             (width as f32 - left - right).max(0.0),

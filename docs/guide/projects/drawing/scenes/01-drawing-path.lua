@@ -1,6 +1,6 @@
 local badge = k.object_2d("Badge", {
 	on_bounds = function(self)
-		return k.rect(-205, -155, 410, 310)
+		return k.rect2(-205, -155, 410, 310)
 	end,
 
 	on_draw = function(self, ctx)

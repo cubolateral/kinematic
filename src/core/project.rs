@@ -182,7 +182,7 @@ mod tests {
 
         assert_eq!(
             scene.margin(),
-            crate::core::types::Rect::new(-400.0, -225.0, 700.0, 400.0)
+            crate::core::types::Rect2::new(-400.0, -225.0, 700.0, 400.0)
         );
         assert!(margin.is_valid((1000, 500)));
 

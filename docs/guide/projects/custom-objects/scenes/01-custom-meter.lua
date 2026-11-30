@@ -6,7 +6,7 @@ local meter = k.object_2d("Meter", {
 	components = { progress },
 
 	on_bounds = function(self)
-		return k.rect(-256, -8, 512, 16)
+		return k.rect2(-256, -8, 512, 16)
 	end,
 
 	on_draw = function(self, ctx)

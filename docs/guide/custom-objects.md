@@ -28,7 +28,7 @@ end)
 local meter = k.object_2d("Meter", {
     components = {progress},
     on_bounds = function(self)
-        return k.rect(-256, -8, 512, 16)
+        return k.rect2(-256, -8, 512, 16)
     end,
     on_draw = function(self, ctx)
         ctx:rect(-256, -8, 512, 16, k.color("#0A0A0A"))
@@ -113,7 +113,7 @@ The engine applies position, rotation, scale, and opacity. Do not apply these
 transforms a second time inside the callback, schedule animations there, or update
 simulation state while drawing.
 
-`on_bounds(self)` returns a `k.rect(x, y, width, height)` covering the geometry in local coordinates.
+`on_bounds(self)` returns a `k.rect2(x, y, width, height)` covering the geometry in local coordinates.
 Call `instance:on_bounds()` to query it directly; native objects expose the same operation.
 Callbacks can also be defined afterward with `function meter:on_draw(ctx)` and
 `function meter:on_bounds()`.
@@ -130,7 +130,7 @@ A module can return the meter definition so several scenes can instantiate it. E
 instance keeps independent properties and state. Supply an `id` when you need stable
 identity across reloads. IDs must be unique within the scene.
 
-For 3D, use `k.object_3d`, return `k.box(x, y, z, width, height, depth)` from `on_bounds`, and use the
+For 3D, use `k.object_3d`, return `k.rect3(x, y, z, width, height, depth)` from `on_bounds`, and use the
 [Draw3D](../api/Draw3D.md) context with immutable meshes and matrices. Keep mesh
 construction outside `on_draw`.
 

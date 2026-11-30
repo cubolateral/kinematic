@@ -1,6 +1,6 @@
 local clipped = k.object_2d("Clipped", {
 	on_bounds = function(self)
-		return k.rect(-160, -110, 320, 220)
+		return k.rect2(-160, -110, 320, 220)
 	end,
 
 	on_draw = function(self, ctx)

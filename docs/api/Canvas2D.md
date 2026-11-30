@@ -158,7 +158,7 @@ Use it as another object source or shader texture input.
 
 <section class="api-method">
 
-## <code class="api-signature"><a class="api-type-name" href="Canvas2D.html">Canvas2D</a><span class="api-punctuation">:</span><span class="api-function">camera_rect</span><span class="api-punctuation">(</span><span class="api-punctuation">)</span><span class="api-punctuation">: </span><a class="api-type-name" href="Rect.html">Rect</a></code> {#canvas2d-camera_rect}
+## <code class="api-signature"><a class="api-type-name" href="Canvas2D.html">Canvas2D</a><span class="api-punctuation">:</span><span class="api-function">camera_rect</span><span class="api-punctuation">(</span><span class="api-punctuation">)</span><span class="api-punctuation">: </span><a class="api-type-name" href="Rect2.html">Rect2</a></code> {#canvas2d-camera_rect}
 
 <div class="api-description">
 

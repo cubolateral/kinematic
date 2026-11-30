@@ -3,7 +3,7 @@ editLink: false
 outline: 2
 ---
 
-# Box
+# Rect3
 
 ::: v-pre
 
@@ -95,7 +95,7 @@ Depth in local coordinates.
 
 <section class="api-method">
 
-## <code class="api-signature"><a class="api-type-name" href="Box.html">Box</a><span class="api-punctuation">:</span><span class="api-function">position</span><span class="api-punctuation">(</span><span class="api-punctuation">)</span><span class="api-punctuation">: </span><a class="api-type-name" href="Vec3.html">Vec3</a></code> {#box-position}
+## <code class="api-signature"><a class="api-type-name" href="Rect3.html">Rect3</a><span class="api-punctuation">:</span><span class="api-function">position</span><span class="api-punctuation">(</span><span class="api-punctuation">)</span><span class="api-punctuation">: </span><a class="api-type-name" href="Vec3.html">Vec3</a></code> {#rect3-position}
 
 <div class="api-description">
 
@@ -107,7 +107,7 @@ Returns this box's minimum coordinates as a vec3.
 
 <section class="api-method">
 
-## <code class="api-signature"><a class="api-type-name" href="Box.html">Box</a><span class="api-punctuation">:</span><span class="api-function">size</span><span class="api-punctuation">(</span><span class="api-punctuation">)</span><span class="api-punctuation">: </span><a class="api-type-name" href="Vec3.html">Vec3</a></code> {#box-size}
+## <code class="api-signature"><a class="api-type-name" href="Rect3.html">Rect3</a><span class="api-punctuation">:</span><span class="api-function">size</span><span class="api-punctuation">(</span><span class="api-punctuation">)</span><span class="api-punctuation">: </span><a class="api-type-name" href="Vec3.html">Vec3</a></code> {#rect3-size}
 
 <div class="api-description">
 

@@ -17,7 +17,6 @@ Methods are registered for specific types. Requirements for `Object` operations 
 - [AudioPlaybackOptions](AudioPlaybackOptions.md).
 - [AudioResource](AudioResource.md).
 - [AudioSynthOptions](AudioSynthOptions.md).
-- [Box](Box.md).
 - [Canvas2D](Canvas2D.md).
 - [Canvas2DOptions](Canvas2DOptions.md).
 - [Canvas3D](Canvas3D.md).
@@ -99,7 +98,8 @@ Methods are registered for specific types. Requirements for `Object` operations 
 - [QuaternionTrack](QuaternionTrack.md).
 - [RadialGradientOptions](RadialGradientOptions.md).
 - [Random](Random.md).
-- [Rect](Rect.md).
+- [Rect2](Rect2.md).
+- [Rect3](Rect3.md).
 - [RegularPolygon2D](RegularPolygon2D.md).
 - [RegularPolygon2DOptions](RegularPolygon2DOptions.md).
 - [RegularPolygon2DOptions_square](RegularPolygon2DOptions_square.md).

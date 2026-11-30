@@ -10,7 +10,7 @@ local geometry = k.mesh {
 
 local sculpture = k.object_3d("Sculpture", {
     on_bounds = function(self)
-        return k.box(-2.6, -0.5, 0, 5.2, 1.1, 0.8)
+        return k.rect3(-2.6, -0.5, 0, 5.2, 1.1, 0.8)
     end,
     on_draw = function(self, ctx)
         ctx:instances(geometry, {

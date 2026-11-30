@@ -861,7 +861,7 @@ pub(super) fn bounds_2d(world: &hecs::World, entity: hecs::Entity) -> skia_safe:
         };
         let receiver = arguments(&runtime, world, entity)?;
         let bounds = runtime.draw_call(|| callback.call::<mlua::AnyUserData>(receiver))?;
-        let bounds = bounds.borrow::<super::value::RectHandle>()?.0;
+        let bounds = bounds.borrow::<super::value::Rect2Handle>()?.0;
 
         Ok(skia_safe::Rect::from_xywh(
             bounds.x,
@@ -897,7 +897,7 @@ pub(super) fn bounds_3d(world: &hecs::World, entity: hecs::Entity) -> (glam::Vec
         };
         let receiver = arguments(&runtime, world, entity)?;
         let bounds = runtime.draw_call(|| callback.call::<mlua::AnyUserData>(receiver))?;
-        let [x, y, z, width, height, depth] = bounds.borrow::<super::value::BoxHandle>()?.0;
+        let [x, y, z, width, height, depth] = bounds.borrow::<super::value::Rect3Handle>()?.0;
         let min = glam::vec3(x, y, z);
 
         Ok((min, min + glam::vec3(width, height, depth)))

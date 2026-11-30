@@ -35,11 +35,11 @@ end
 fn lua_bounds_expose_position_and_size_vectors() {
     load(
         r#"
-local rect = k.rect(-10, 20, 30, 40)
+local rect = k.rect2(-10, 20, 30, 40)
 local position, size = rect:top_left(), rect:size()
 assert(position.x == -10 and position.y == 20)
 assert(size.x == 30 and size.y == 40)
-local box = k.box(-10, 20, -30, 40, 50, 60)
+local box = k.rect3(-10, 20, -30, 40, 50, 60)
 position, size = box:position(), box:size()
 assert(position.x == -10 and position.y == 20 and position.z == -30)
 assert(size.x == 40 and size.y == 50 and size.z == 60)
@@ -1161,7 +1161,7 @@ end
 fn bounds_channels_mesh_indices_and_orthogonal_height_are_typed() {
     let scene = load(
         r#"
-local O=k.object_2d('O', {on_bounds=function(self)  return k.rect(10, 20, 30, 40) end})
+local O=k.object_2d('O', {on_bounds=function(self)  return k.rect2(10, 20, 30, 40) end})
 return function()
     local o=O({id='object'})
     local bounds=o:on_bounds();local size=o:box_size()
@@ -2058,7 +2058,7 @@ local Meter = k.object_2d('Meter', { components = {Progress}, state = {total = 0
 function Meter:on_bounds()
     assert(not pcall(function() self.width = 99 end))
     assert(not pcall(function() self.state.total = 99 end))
-    return k.rect(10, 20, self.width, 40)
+    return k.rect2(10, 20, self.width, 40)
 end
 function Meter:on_update(frame)
     self.state.total = self.state.total + self.width * frame.dt
@@ -2071,7 +2071,7 @@ function Meter.double(value)
 end
 local Volume = k.object_3d('Volume', {})
 function Volume:on_bounds()
-    return k.box(-1, -2, -3, 2, 4, 6)
+    return k.rect3(-1, -2, -3, 2, 4, 6)
 end
 return function()
     assert(Meter.double(3) == 6)
@@ -2144,7 +2144,7 @@ fn scene_local_modules_create_and_schedule_independent_scenes() {
 local Progress = k.component('Progress', {value = {default = 0}})
 local Card = k.object_2d('Card', {components = {Progress}})
 function Card:on_bounds()
-    return k.rect(0, 0, 20, 10)
+    return k.rect2(0, 0, 20, 10)
 end
 local calls = 0
 return function(radius)
@@ -2284,7 +2284,7 @@ return function()
         from = {0, 0}, to = k.vec2(16, 0), colors = {black, white}, tile = "mirror",
     }
     local drawing = k.object_2d("Gradient drawing", {
-        on_bounds = function() return k.rect(0, 0, 64, 64) end,
+        on_bounds = function() return k.rect2(0, 0, 64, 64) end,
         on_draw = function(self, ctx)
             ctx:circle(32, 32, 30, radial)
             ctx:rect(0, 0, 64, 4, linear)
@@ -2302,7 +2302,7 @@ return function()
         stroke_width = 4,
     })
     local angular = k.object_2d("Sweep drawing", {
-        on_bounds = function() return k.rect(0, 0, 64, 64) end,
+        on_bounds = function() return k.rect2(0, 0, 64, 64) end,
         on_draw = function(self, ctx) ctx:circle(32, 32, 30, sweep) end,
     })
     world:add(angular {id = "sweep"})
@@ -2392,7 +2392,7 @@ fn lua_opaque_drawing_skips_bounds_without_a_compositing_layer() {
 return function()
     local white = k.color("white")
     local drawing = k.object_2d("Opaque drawing", {
-        on_bounds = function() return k.rect(0, 0, 4, 4) end,
+        on_bounds = function() return k.rect2(0, 0, 4, 4) end,
         on_draw = function(_, ctx) ctx:rect(0, 0, 4, 4, white) end,
     })
     k.world_2d():add(drawing {id = "opaque"})

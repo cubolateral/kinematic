@@ -1084,7 +1084,7 @@ impl Runtime {
 
         api.set(
             "margin",
-            lua.create_function(move |_, ()| Ok(value::RectHandle(margin)))?,
+            lua.create_function(move |_, ()| Ok(value::Rect2Handle(margin)))?,
         )?;
 
         value::register(lua, &api)?;
@@ -1692,7 +1692,7 @@ impl UserData for ObjectHandle {
             let width = width as f32 / camera.camera_zoom;
             let height = height as f32 / camera.camera_zoom;
 
-            Ok(super::value::RectHandle(crate::core::types::Rect::new(
+            Ok(super::value::Rect2Handle(crate::core::types::Rect2::new(
                 camera.camera_position.x - width * 0.5,
                 camera.camera_position.y - height * 0.5,
                 width,
@@ -2525,7 +2525,7 @@ local counter=k.object_2d('Counter', {
     on_update=function(self,frame,inputs) local state=self.state;
         state.total=state.total+inputs.speed*frame.dt
     end,
-    on_bounds=function(self) local props=self; local state=self.state; return k.rect(10, 20, 30, 40) end,
+    on_bounds=function(self) local props=self; local state=self.state; return k.rect2(10, 20, 30, 40) end,
     on_draw=function(self,ctx) local props=self; local state=self.state;
         ctx:rect(10,20,30,40,props.fill)
     end,
@@ -2603,8 +2603,8 @@ end
     #[test]
     fn required_module_bounds_can_read_scene_containers() {
         let module = SOURCE.replace(
-            "return k.rect(10, 20, 30, 40)",
-            "assert(k.root() ~= nil); assert(k.world_3d():get('ambient_intensity') > 0); assert(not pcall(function() k.root():add(k.world_2d()) end)); return k.rect(10, 20, k.world_2d():camera_rect().width, 40)",
+            "return k.rect2(10, 20, 30, 40)",
+            "assert(k.root() ~= nil); assert(k.world_3d():get('ambient_intensity') > 0); assert(not pcall(function() k.root():add(k.world_2d()) end)); return k.rect2(10, 20, k.world_2d():camera_rect().width, 40)",
         );
         let sources = [
             (

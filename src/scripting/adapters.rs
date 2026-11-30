@@ -274,7 +274,7 @@ pub(super) fn object_methods<M: UserDataMethods<ObjectHandle>>(m: &mut M) {
             .unwrap_or((glam::Vec3::ZERO, glam::Vec3::ZERO));
             let size = max - min;
 
-            super::value::BoxHandle([min.x, min.y, min.z, size.x, size.y, size.z]).into_lua(lua)
+            super::value::Rect3Handle([min.x, min.y, min.z, size.x, size.y, size.z]).into_lua(lua)
         } else {
             let bounds = if runtime.building.get() {
                 logical_bounds_at(&world, this.entity, runtime.animator.borrow().time())
@@ -283,7 +283,7 @@ pub(super) fn object_methods<M: UserDataMethods<ObjectHandle>>(m: &mut M) {
             }
             .unwrap_or_default();
 
-            super::value::RectHandle(crate::core::types::Rect::new(
+            super::value::Rect2Handle(crate::core::types::Rect2::new(
                 bounds.left,
                 bounds.top,
                 bounds.width(),

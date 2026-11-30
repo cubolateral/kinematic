@@ -2,14 +2,14 @@ use super::{Vector2, vec2};
 
 /// Rectangle in scene coordinates.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct Rect {
+pub struct Rect2 {
     pub x: f32,
     pub y: f32,
     pub width: f32,
     pub height: f32,
 }
 
-impl Rect {
+impl Rect2 {
     pub const fn new(x: f32, y: f32, width: f32, height: f32) -> Self {
         Self {
             x,
@@ -62,7 +62,7 @@ mod tests {
 
     #[test]
     fn anchors_follow_rectangle_edges() {
-        let rect = Rect::new(-40.0, -20.0, 80.0, 40.0);
+        let rect = Rect2::new(-40.0, -20.0, 80.0, 40.0);
 
         assert_eq!(rect.middle(), vec2(0.0, 0.0));
         assert_eq!(rect.top(), vec2(0.0, -20.0));

@@ -14,7 +14,7 @@ local particle = k.object_2d("Particle", {
 	end,
 
 	on_bounds = function(self)
-		return k.rect(-270, -30, 810, 60)
+		return k.rect2(-270, -30, 810, 60)
 	end,
 
 	on_draw = function(self, ctx)
