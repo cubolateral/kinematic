@@ -79,6 +79,7 @@ pub fn draw(ui: &dear_imgui_rs::Ui, preview: Image, available: [f32; 2], margin:
         .uv1([1.0, 0.0])
         .build();
     ui.get_window_draw_list().set_sampler_linear();
+    project_outline(ui, min, size, preview.size[0] / preview.size[1]);
 
     if let Some(margin) = margin {
         draw_margin(
@@ -177,6 +178,13 @@ pub fn draw_navigable(
         [1.0; 4],
     );
     draw.set_sampler_linear();
+    draw.add_rect(
+        min,
+        image_max,
+        ui.style_color(dear_imgui_rs::StyleColor::TextDisabled),
+    )
+    .thickness(1.0)
+    .build();
 
     if let Some(margin) = margin {
         draw_margin(ui, &draw, min, image_max, preview.size, margin);
