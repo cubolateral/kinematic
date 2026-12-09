@@ -22,7 +22,7 @@ mlua = { version = "0.12.2", features = ["lua54", "vendored"] }
 serde_json = "1.0"
 notify = "8.2"
 hecs = { version = "0.11.1", features = ["macros"] }
-glam = "0.33.3"
+glam = { version = "0.33.3", features = ["serde"] }
 palette = "0.7.6"
 ron = "0.12.2"
 serde = { version = "1.0", features = ["derive"] }

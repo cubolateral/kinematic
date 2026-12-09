@@ -191,8 +191,101 @@ pub fn waveform(
     }
 }
 
+/// Paints time-ordered markers, placing overlapping hit areas on separate rows.
+pub fn marker_row<'a>(
+    ui: &Ui,
+    draw: &DrawListMut<'_>,
+    bounds: [f32; 2],
+    markers: impl IntoIterator<Item = (f32, &'a str, bool)>,
+) -> Option<usize> {
+    let slot = ui.text_line_height().max(14.0) + 2.0;
+    let top = ui.cursor_screen_pos()[1];
+    let accent = ui.get_color_u32(StyleColor::CheckMark);
+    let mut ends = Vec::new();
+    let mut hovered = None;
+    let half = (bounds[1] - bounds[0]).min(slot) * 0.5;
+    for (index, (x, id, selected)) in markers.into_iter().enumerate() {
+        let x = x.clamp(bounds[0] + half, (bounds[1] - half).max(bounds[0] + half));
+        let row = ends.iter().position(|end| x >= *end).unwrap_or(ends.len());
+        if row == ends.len() {
+            ends.push(x + slot);
+        } else {
+            ends[row] = x + slot;
+        }
+        let y = top + (row as f32 + 0.5) * slot;
+        let over = ui.is_window_hovered()
+            && ui.is_mouse_hovering_rect([x - half, y - slot * 0.5], [x + half, y + slot * 0.5]);
+        draw.add_circle([x, y], slot * 0.24, accent)
+            .filled(true)
+            .build();
+        if over || selected {
+            draw.add_circle([x, y], slot * 0.38, accent).build();
+        }
+        if over {
+            hovered = Some(index);
+            ui.tooltip_text(id);
+        }
+    }
+    if !ends.is_empty() {
+        ui.dummy([1.0, ends.len() as f32 * slot]);
+    }
+    hovered
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn coincident_markers_have_independent_hit_areas() {
+        use dear_imgui_rs::{Condition, WindowFlags};
+        let _lock = crate::TEST_LOCK.lock().unwrap();
+        let mut context = dear_imgui_rs::Context::create();
+        context.set_ini_filename(None::<&str>).unwrap();
+        context
+            .font_atlas()
+            .try_claim_legacy_renderer()
+            .unwrap()
+            .build();
+        context.io_mut().set_display_size([320.0, 240.0]);
+        context.io_mut().set_delta_time(1.0 / 60.0);
+        let mut top = 0.0;
+        let mut slot = 0.0;
+        for expected in [None, Some(0), Some(1), Some(2)] {
+            if let Some(index) = expected {
+                let (x, row) = if index == 2 {
+                    (120.0, 0)
+                } else {
+                    (50.0, index)
+                };
+                context
+                    .io_mut()
+                    .add_mouse_pos_event([x, top + (row as f32 + 0.5) * slot]);
+            }
+            let ui = context.frame();
+            ui.window("Timeline")
+                .position([0.0, 0.0], Condition::Always)
+                .size([320.0, 240.0], Condition::Always)
+                .flags(WindowFlags::NO_DECORATION)
+                .build(|| {
+                    top = ui.cursor_screen_pos()[1];
+                    slot = ui.text_line_height().max(14.0) + 2.0;
+                    let draw = ui.get_window_draw_list();
+                    let hit = super::marker_row(
+                        ui,
+                        &draw,
+                        [0.0, 300.0],
+                        [
+                            (50.0, "Entrance", false),
+                            (50.0, "Exit", false),
+                            (120.0, "Arc", false),
+                        ],
+                    );
+                    super::separator(ui, &draw, 0.0, 300.0, ui.cursor_screen_pos()[1]);
+                    assert_eq!(hit, expected);
+                });
+            context.end_frame();
+        }
+    }
+
     #[test]
     fn timeline_blocks_remain_square_with_rounded_controls() {
         let _lock = crate::TEST_LOCK.lock().unwrap();

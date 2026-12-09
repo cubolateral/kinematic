@@ -473,6 +473,7 @@ impl<Object> Tween<Object> {
             .targets
             .into_iter()
             .map(|target| Task::TrackTween {
+                trajectory: None,
                 address: TrackAddress {
                     entity: self.entity,
                     storage: target.target,

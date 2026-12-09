@@ -555,6 +555,13 @@ impl LuaScene {
 
         file.events[event.file_index].duration = seconds;
 
+        self.prepare_scene_metadata(file)
+    }
+
+    pub(crate) fn prepare_scene_metadata(
+        &self,
+        file: crate::core::scene_file::SceneFile,
+    ) -> Result<Self> {
         let path = event_path(&self.path);
         let full = self
             .runtime
@@ -1368,6 +1375,33 @@ fn register_scene(lua: &Lua, api: &Table) -> Result<()> {
 
             engine(|| runtime.scene.borrow_mut().as_mut().unwrap().wait(seconds))
         })?,
+    )?;
+    api.set(
+        "trajectory",
+        lua.create_function(
+            |lua, (id, start): (String, Option<mlua::UserDataRef<value::ValueHandle>>)| {
+                let runtime = Runtime::from_lua(lua)?;
+                runtime.construction()?;
+                let start = start
+                    .map(|v| match v.0 {
+                        TrackValue::Vector2(p) if p.is_finite() => Ok(p),
+                        _ => Err(mlua::Error::runtime(
+                            "Trajectory start requires a finite vec2.",
+                        )),
+                    })
+                    .transpose()?;
+                let curve = runtime
+                    .scene
+                    .borrow_mut()
+                    .as_mut()
+                    .unwrap()
+                    .trajectory(id, start)
+                    .map_err(mlua::Error::runtime)?;
+                Ok(super::animation::LuaTrajectory(
+                    crate::core::trajectory::TrajectoryView::world(curve),
+                ))
+            },
+        )?,
     )?;
     api.set(
         "event",
@@ -2217,6 +2251,12 @@ impl UserData for LuaTrack {
                 && this.address() == other.address()
                 && this.channel == other.channel)
         });
+        methods.add_method(
+            "along",
+            |_, this, curve: mlua::UserDataRef<super::animation::LuaTrajectory>| {
+                super::animation::AnimationDefinition::along(this.resolved(), curve.0.clone())
+            },
+        );
         methods.add_method("signal", |lua, this, callback: Function| {
             use mlua::ObjectLike;
 
@@ -2282,6 +2322,7 @@ impl UserData for LuaTrack {
                 super::animation::AnimationDefinition::from_task(
                     this.object.clone(),
                     Task::TrackTween {
+                        trajectory: None,
                         address: this.address(),
                         from: TrackValue::Quaternion(from),
                         to,

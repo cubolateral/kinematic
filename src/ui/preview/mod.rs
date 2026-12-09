@@ -4,6 +4,7 @@ mod image;
 mod navigation;
 mod playback;
 mod state;
+mod trajectory;
 
 use crate::editor::Editor;
 
@@ -171,7 +172,7 @@ pub(super) fn draw(
                         editor.reset_editor_2d_view();
                     }
 
-                    draw_editor_2d(editor, ui);
+                    draw_editor_2d(editor, ui, state, plain_keyboard_input);
                 }
 
                 Mode::Three => {
@@ -247,13 +248,18 @@ fn draw_editor_3d(
     navigation::gizmo(editor, ui, min, available, orientation);
 }
 
-fn draw_editor_2d(editor: &mut Editor, ui: &dear_imgui_rs::Ui) {
+fn draw_editor_2d(editor: &mut Editor, ui: &dear_imgui_rs::Ui, state: &mut State, keyboard: bool) {
     let min = ui.cursor_screen_pos();
     let available = ui.content_region_avail();
     let background = editor.editor_2d_background();
     let editor_image = image::editor(editor);
 
-    if let Some(point) = image::draw_editor(ui, editor_image, available, editor, background) {
+    let clicked = image::draw_editor(ui, editor_image, available, editor, background);
+    if let Some(edit) = state.trajectory.as_mut() {
+        if !edit.draw(editor, ui, min, available, editor_image.size, keyboard) {
+            state.trajectory = None;
+        }
+    } else if let Some(point) = clicked {
         editor.select_at_editor_2d(point);
     }
 

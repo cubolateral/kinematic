@@ -183,10 +183,22 @@ pub(crate) struct Keyframe {
     pub(crate) original_end: Option<(f32, TrackValue)>,
 }
 
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone)]
 enum TrackInterpolation {
+    Trajectory(crate::core::trajectory::TrajectoryView),
+    WorldEnd,
     Value,
     QuaternionAxisAngle { axis: Vector3, angle: f32 },
+}
+
+impl Keyframe {
+    fn world_position(&self) -> bool {
+        match &self.interpolation {
+            TrackInterpolation::Trajectory(view) => view.is_world(),
+            TrackInterpolation::WorldEnd => true,
+            _ => false,
+        }
+    }
 }
 
 /// A finite cycle evaluated periodically from its scene start.
@@ -233,7 +245,7 @@ impl TrackCurve {
     }
 
     pub(crate) fn has_bindings(&self) -> bool {
-        !self.bindings.is_empty()
+        !self.bindings.is_empty() || self.keyframes.iter().any(Keyframe::world_position)
     }
 
     pub(crate) fn binding(&self, time: f32) -> Option<TrackExpression> {
@@ -274,10 +286,14 @@ impl TrackCurve {
 
     /// Evaluates this track at `time` without writing the result to the ECS world.
     pub fn sample(&self, time: f32) -> Option<TrackValue> {
+        self.sample_position(time).map(|(value, _)| value)
+    }
+
+    pub(crate) fn sample_position(&self, time: f32) -> Option<(TrackValue, bool)> {
         let time = self.repeat.map_or(time, |repeat| repeat.local_time(time));
         let (left, right) = self.find_keyframes(time);
-
-        Self::sample_keyframes(left, right, time).map(|value| self.limits.clamp(value))
+        let world = left.is_some_and(Keyframe::world_position);
+        Self::sample_keyframes(left, right, time).map(|value| (self.limits.clamp(value), world))
     }
 
     fn sample_keyframes(
@@ -317,7 +333,12 @@ impl TrackCurve {
                     None => return Some(left.value.clone()),
                 };
                 let mut value = match left.interpolation {
-                    TrackInterpolation::Value => left.value.lerp(end_value, t),
+                    TrackInterpolation::Trajectory(ref curve) => {
+                        TrackValue::Vector2(curve.point(t).unwrap())
+                    }
+                    TrackInterpolation::WorldEnd | TrackInterpolation::Value => {
+                        left.value.lerp(end_value, t)
+                    }
                     TrackInterpolation::QuaternionAxisAngle { axis, angle } => {
                         let TrackValue::Quaternion(start) = &left.value else {
                             panic!("Axis-angle interpolation requires a quaternion track.");
@@ -375,6 +396,25 @@ impl TrackCurve {
         // The starting keyframe owns the easing for the following segment.
         self.set_keyframe(start_time, from, Some(easing));
         self.set_keyframe(start_time + duration, to, None);
+    }
+
+    pub(crate) fn add_trajectory(
+        &mut self,
+        start: f32,
+        from: TrackValue,
+        to: TrackValue,
+        duration: f32,
+        easing: Easing,
+        curve: crate::core::trajectory::TrajectoryView,
+    ) {
+        self.add_tween(start, from, to, duration, easing);
+        let count = self.keyframes.len();
+        if curve.is_world() {
+            self.keyframes[count - 1].interpolation = TrackInterpolation::WorldEnd;
+        }
+        if duration > 0.0 {
+            self.keyframes[count - 2].interpolation = TrackInterpolation::Trajectory(curve);
+        }
     }
 
     /// Appends a quaternion tween that preserves its axis, direction and winding.

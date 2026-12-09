@@ -358,3 +358,118 @@ end
     scene.update(3.75).unwrap();
     near(opacity(&scene, "watcher"), 0.125);
 }
+
+#[test]
+fn world_trajectory_uses_the_fixed_start_and_samples_the_animated_parent() {
+    use crate::core::{objects::object_global_position, trajectory::Vertex};
+    use glam::vec2;
+
+    let script = r#"
+return function()
+    local group = k.world_2d():add(k.group_2d{position=k.vec2(20,0)})
+    local ball = group:add(k.circle{id="ball"})
+    local path = k.trajectory("entrance", k.vec2(10,10))
+    local other = k.trajectory("other")
+    assert(other:length()==0)
+    k.all(function()
+        group.position:by(k.vec2(16,0)):play(1,"linear")
+        ball.position:along(path):play(1,"linear")
+    end)
+end"#;
+    let mut scene = load(script).unwrap();
+    assert_eq!(scene.duration(), 1.0);
+    assert_eq!(scene.scene.trajectories.len(), 2);
+    let mut file = scene.scene.event_definitions();
+    file.trajectories.insert(
+        "entrance".into(),
+        vec![
+            Vertex {
+                point: vec2(-99.0, 0.0),
+                outgoing: vec2(0.0, 40.0),
+                ..Default::default()
+            },
+            Vertex {
+                point: vec2(110.0, 10.0),
+                incoming: vec2(0.0, 40.0),
+                ..Default::default()
+            },
+        ],
+    );
+    let candidate = scene.prepare_scene_metadata(file).unwrap();
+    scene.apply_reload(candidate);
+    let path = &scene.scene.trajectories[0].curve;
+    assert!(path.length() > 100.0);
+    assert!(path.tangent(0.5).distance(glam::Vec2::X) < 0.001);
+    let ball = scene.entity("ball").unwrap();
+    for (time, expected) in [
+        (1.0, vec2(110.0, 10.0)),
+        (0.0, vec2(10.0, 10.0)),
+        (0.5, vec2(60.0, 40.0)),
+    ] {
+        scene.update(time).unwrap();
+        let actual = object_global_position(&scene.scene.world(), ball);
+        assert!(
+            actual.distance(expected) < 0.001,
+            "Expected {expected}, got {actual}."
+        );
+    }
+}
+
+#[test]
+fn converted_trajectory_keeps_editor_progress_and_writes_local_position() {
+    use crate::core::trajectory::Vertex;
+    use glam::vec2;
+
+    let script = r#"
+return function()
+    local parent = k.world_2d():add(k.group_2d{position=k.vec2(30, 20)})
+    local ball = parent:add(k.circle{id="ball"})
+    local original = k.trajectory("route")
+    assert(original:origin().x == 0 and original:scale().y == 1)
+    assert(not pcall(function() original:to_local(nil, 10) end))
+    assert(not pcall(function() original:to_local(nil, k.vec2(0, 1)) end))
+
+    local route = original:to_local(nil, k.vec2(10, -20)):to_local(k.vec2(100, 60))
+    local changed_scale = route:to_local(nil, k.vec2(20, -10))
+    assert(route:scale().x == 10 and route:scale().y == -20)
+    assert(changed_scale:origin().x == 100 and changed_scale:origin().y == 60)
+    if original:length() > 0 then
+        local middle = route:point(0.5)
+        local direction = route:tangent(0.75)
+        assert(math.abs(route:length() - 6) < 0.001)
+        assert(math.abs(middle.x - 4) < 0.001 and math.abs(middle.y) < 0.001)
+        assert(direction.x == 0 and direction.y == -1)
+        assert(math.abs(changed_scale:point(0.5).x - 2) < 0.001)
+    end
+    ball.position:along(route):play(1, "linear")
+end"#;
+    let mut scene = load(script).unwrap();
+    let mut file = scene.scene.event_definitions();
+    file.trajectories.insert(
+        "route".into(),
+        [vec2(100.0, 60.0), vec2(140.0, 60.0), vec2(140.0, 100.0)]
+            .map(Vertex::at)
+            .to_vec(),
+    );
+    let candidate = scene.prepare_scene_metadata(file).unwrap();
+    scene.apply_reload(candidate);
+
+    let ball = scene.entity("ball").unwrap();
+    for (time, expected) in [
+        (0.0, vec2(0.0, 0.0)),
+        (0.5, vec2(4.0, 0.0)),
+        (1.0, vec2(4.0, -2.0)),
+    ] {
+        scene.update(time).unwrap();
+        let point = scene
+            .scene
+            .world()
+            .get::<&Transform2D>(ball)
+            .unwrap()
+            .position;
+        assert!(
+            point.distance(expected) < 0.001,
+            "Expected {expected}, got {point}."
+        );
+    }
+}

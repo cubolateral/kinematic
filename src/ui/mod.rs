@@ -397,6 +397,7 @@ impl Ui {
                 editor,
                 ui,
                 &mut self.timeline,
+                &mut self.preview,
                 !self.code.files_focused(),
                 self.code.dragged_audio(),
                 &mut self.panels,

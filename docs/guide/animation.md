@@ -19,6 +19,46 @@ ball.position.x:set(-200)
 ball.position.x:to(200):play(2, "linear")
 ```
 
+### World-space trajectories
+
+Declare a trajectory in Lua and shape it in the 2D editor. Each ID belongs to
+one scene. A position track follows the same world coordinates even inside a
+moving group.
+
+```lua
+local entrance = k.trajectory("entrance", ball:global_position())
+ball.position:along(entrance):play(1.2, "linear")
+```
+
+The optional start fixes the first vertex to the supplied value each time the
+scene is built. Omit it to place the first vertex with the mouse. Until the
+trajectory has two vertices, playing it advances time without moving the object.
+The easing controls progress by distance along the complete trajectory.
+Use `entrance:length()` for its approximate length in world units,
+`entrance:point(0.5)` for its halfway point, and `entrance:tangent(0.5)` for
+the direction there. An empty trajectory returns a zero vector for both queries.
+
+Use `to_local(origin, scale)` when the destination track stores simulation
+coordinates or other units. Both arguments are optional `Vec2` values. Pass
+`nil` to preserve the origin while changing the scale.
+
+```lua
+local entrance = k.trajectory("entrance")
+local route = entrance:to_local(k.vec2(320, 180), k.vec2(40, -40))
+
+sim_position:along(route):play(1.2, "linear")
+local origin, scale = route:origin(), route:scale()
+local zoomed_route = route:to_local(nil, k.vec2(20, -20))
+```
+
+The conversion is `(point - origin) / scale` on each axis, starting from the
+original editor curve. Its default origin is `(0, 0)` and its default scale is
+`(1, 1)`. Each nonzero scale component can be negative to flip its axis.
+Progress still follows distance on the editor curve, so half progress refers
+to the same spot on the original and converted routes. Point, tangent, and
+length queries return values in the converted coordinates. A converted route
+writes directly to the destination track's own coordinates.
+
 ### Link tracks
 
 Pass a track or a function when creating an object or calling `set`. The destination

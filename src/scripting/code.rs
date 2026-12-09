@@ -138,6 +138,7 @@ pub(super) fn resolve(object: &ObjectHandle, action: &CodeAction) -> Result<Anim
         ),
     ] {
         tasks.push(Task::TrackTween {
+            trajectory: None,
             address: TrackAddress {
                 entity: object.entity,
                 storage: TrackStorage::native(std::any::TypeId::of::<CodeEditState>(), info),

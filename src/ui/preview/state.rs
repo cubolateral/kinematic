@@ -9,6 +9,7 @@ pub(super) enum Mode {
 pub(in crate::ui) struct State {
     pub(in crate::ui) view: View,
     pub(in crate::ui) displayed: View,
+    pub(super) trajectory: Option<super::trajectory::Edit>,
     mode: Mode,
     pub(super) orientation: kinematic_ui::canvas::orientation::State,
     requested_mode: Option<Mode>,
@@ -34,6 +35,7 @@ impl State {
             view: View::default(),
             displayed: View::default(),
             orientation: Default::default(),
+            trajectory: None,
             mode,
             requested_mode: Some(mode),
             canvas_2d: None,
@@ -49,6 +51,28 @@ impl State {
         }
     }
 
+    pub(in crate::ui) fn trajectory_selected(&self, scene: usize, id: &str) -> bool {
+        self.mode == Mode::Two
+            && self
+                .trajectory
+                .as_ref()
+                .is_some_and(|e| e.scene == scene && e.id == id)
+    }
+
+    pub(in crate::ui) fn toggle_trajectory(
+        &mut self,
+        scene: usize,
+        entry: &crate::core::trajectory::ScheduledTrajectory,
+    ) {
+        if self.trajectory_selected(scene, &entry.id) {
+            self.trajectory = None;
+            return;
+        }
+        self.set_mode(Mode::Two);
+        self.requested_mode = Some(Mode::Two);
+        self.trajectory = Some(super::trajectory::Edit::new(scene, entry));
+    }
+
     pub(super) fn mode(&self) -> Mode {
         self.mode
     }
@@ -58,6 +82,7 @@ impl State {
             return false;
         }
 
+        self.trajectory = None;
         self.mode = mode;
 
         true

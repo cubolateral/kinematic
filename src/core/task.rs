@@ -10,6 +10,7 @@ pub enum Task {
     /// Interpolates a scene track.
     #[doc(hidden)]
     TrackTween {
+        trajectory: Option<crate::core::trajectory::TrajectoryView>,
         rotation: Option<(Vector3, f32)>,
         address: TrackAddress,
         from: TrackValue,

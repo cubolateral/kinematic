@@ -164,6 +164,45 @@ function k.wait(seconds) end
 ---@param name string
 function k.event(name) end
 
+--- Retrieves an editable world-space trajectory by scene-local ID.
+--- The optional start locks the first vertex to that position for this revision.
+---@param id string
+---@param start? Kinematic.Vec2
+---@return Kinematic.Trajectory
+function k.trajectory(id, start) end
+
+---@class Kinematic.Trajectory
+local Trajectory = {}
+
+--- Returns a position in the current coordinates at normalized editor distance.
+---@param progress number Distance fraction, clamped to the range from zero to one.
+---@return Kinematic.Vec2
+function Trajectory:point(progress) end
+
+--- Returns the unit direction in the current coordinates, or zero for a stationary point.
+---@param progress number Distance fraction, clamped to the range from zero to one.
+---@return Kinematic.Vec2
+function Trajectory:tangent(progress) end
+
+--- Returns the approximate length in the current units.
+---@return number
+function Trajectory:length() end
+
+--- Samples the same editor trajectory in local coordinates using (point - origin) / scale.
+--- Omitted arguments keep their current values. Scale components may be negative, but must be finite and nonzero.
+---@param origin? Kinematic.Vec2
+---@param scale? Kinematic.Vec2
+---@return Kinematic.Trajectory
+function Trajectory:to_local(origin, scale) end
+
+--- Returns the origin in editor coordinates. Defaults to a zero vector.
+---@return Kinematic.Vec2
+function Trajectory:origin() end
+
+--- Returns the editor units per local unit on each axis. Defaults to (1, 1).
+---@return Kinematic.Vec2
+function Trajectory:scale() end
+
 --- Schedules the callback animations simultaneously.
 --- The parent timeline advances by the longest child duration.
 ---@param schedule fun()

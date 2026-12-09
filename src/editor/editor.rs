@@ -214,6 +214,10 @@ pub(crate) struct Editor {
     pub(crate) lua_project: Option<crate::scripting::LuaProject>,
     pub(crate) documents: Option<crate::editor::documents::Documents>,
     pending_lua: Option<PendingLua>,
+    trajectory_edits: std::collections::BTreeMap<
+        (std::path::PathBuf, String),
+        Vec<crate::core::trajectory::Vertex>,
+    >,
     project_audio: crate::core::audio::AudioEvents,
     saved_audio: Vec<crate::scripting::AudioClip>,
     scenes: Vec<EditorScene>,
@@ -406,6 +410,7 @@ impl Editor {
             lua_project: None,
             documents: None,
             pending_lua: None,
+            trajectory_edits: Default::default(),
             project_audio: crate::core::audio::AudioEvents::default(),
             saved_audio: Vec::new(),
             scenes,
@@ -689,6 +694,24 @@ impl Editor {
     ) {
         if self.is_exporting {
             return;
+        }
+
+        if self.pending_lua.is_none()
+            && self
+                .documents
+                .as_ref()
+                .is_some_and(|docs| docs.changed.is_empty())
+            && let Some(((path, id), vertices)) = self.trajectory_edits.pop_first()
+            && let Some(index) = self.scenes.iter().position(|entry| {
+                matches!(&entry.scene, SceneInstance::Lua(scene) if scene.path() == path)
+                    && entry.scene.trajectories.iter().any(|curve| curve.id == id)
+            })
+        {
+            self.edit_scene_metadata(index, |scene| {
+                let mut file = scene.scene.event_definitions();
+                file.trajectories.insert(id, vertices);
+                scene.prepare_scene_metadata(file)
+            });
         }
 
         let Some(mut pending) = self.pending_lua.take() else {
@@ -1463,6 +1486,71 @@ impl Editor {
         event_index: usize,
         duration: f32,
     ) {
+        self.edit_scene_metadata(scene_index, |scene| {
+            scene.prepare_event_duration(event_index, duration)
+        });
+    }
+
+    pub(crate) fn trajectories(
+        &self,
+        index: usize,
+    ) -> &[crate::core::trajectory::ScheduledTrajectory] {
+        self.scenes
+            .get(index)
+            .map_or(&[], |s| &s.scene.trajectories)
+    }
+
+    pub(crate) fn set_trajectory(
+        &mut self,
+        index: usize,
+        id: &str,
+        vertices: Vec<crate::core::trajectory::Vertex>,
+    ) {
+        if !self.is_exporting
+            && let SceneInstance::Lua(scene) = &self.scenes[index].scene
+        {
+            self.trajectory_edits
+                .insert((scene.path().to_owned(), id.to_owned()), vertices);
+            if let Some(docs) = self.documents.as_mut()
+                && !docs.changed.is_empty()
+            {
+                docs.status = "Resolve source edits to save the trajectory.".into();
+            }
+        }
+    }
+
+    pub(crate) fn trajectory_draft(
+        &self,
+        index: usize,
+        id: &str,
+    ) -> Option<&[crate::core::trajectory::Vertex]> {
+        let SceneInstance::Lua(scene) = &self.scenes.get(index)?.scene else {
+            return None;
+        };
+        if let Some(vertices) = self
+            .trajectory_edits
+            .get(&(scene.path().to_owned(), id.to_owned()))
+        {
+            return Some(vertices);
+        }
+        self.pending_lua
+            .as_ref()?
+            .candidates
+            .iter()
+            .find(|(candidate_index, _)| *candidate_index == index)?
+            .1
+            .scene
+            .trajectories
+            .iter()
+            .find(|entry| entry.id == id)
+            .map(|entry| entry.curve.vertices.as_slice())
+    }
+
+    fn edit_scene_metadata(
+        &mut self,
+        scene_index: usize,
+        prepare: impl FnOnce(&crate::scripting::LuaScene) -> mlua::Result<crate::scripting::LuaScene>,
+    ) {
         if self.is_exporting {
             return;
         }
@@ -1475,12 +1563,12 @@ impl Editor {
                     .is_some_and(|docs| !docs.changed.is_empty())
             {
                 self.documents.as_mut().unwrap().status =
-                    "Apply or resolve source edits before changing event durations.".into();
+                    "Apply or resolve source edits before editing scene metadata.".into();
 
                 return;
             }
 
-            match scene.prepare_event_duration(event_index, duration) {
+            match prepare(scene) {
                 Ok(candidate) => self.queue_lua_change(scene_index, candidate),
                 Err(error) => self
                     .documents

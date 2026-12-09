@@ -2,6 +2,59 @@ use super::runtime::{LuaTrack, ObjectHandle, duration, engine, parse_easing};
 use crate::core::{Task, TrackValue};
 use mlua::{Lua, Result, Table, UserData, UserDataMethods, Value};
 
+pub(super) struct LuaTrajectory(pub crate::core::trajectory::TrajectoryView);
+impl UserData for LuaTrajectory {
+    fn add_methods<M: UserDataMethods<Self>>(methods: &mut M) {
+        use super::value::ValueHandle;
+        use mlua::UserDataRef;
+
+        methods.add_method("length", |_, this, ()| Ok(this.0.length()));
+        methods.add_method("origin", |_, this, ()| {
+            Ok(ValueHandle(TrackValue::Vector2(this.0.origin())))
+        });
+        methods.add_method("scale", |_, this, ()| {
+            Ok(ValueHandle(TrackValue::Vector2(this.0.scale())))
+        });
+        methods.add_method(
+            "to_local",
+            |_,
+             this,
+             (origin, scale): (
+                Option<UserDataRef<ValueHandle>>,
+                Option<UserDataRef<ValueHandle>>,
+            )| {
+                let read_vec2 = |value: Option<UserDataRef<ValueHandle>>, name| {
+                    value
+                        .map(|value| match value.0 {
+                            TrackValue::Vector2(vector) => Ok(vector),
+                            _ => Err(mlua::Error::runtime(format!(
+                                "Trajectory {name} must be a vec2."
+                            ))),
+                        })
+                        .transpose()
+                };
+                this.0
+                    .to_local(read_vec2(origin, "origin")?, read_vec2(scale, "scale")?)
+                    .map(Self)
+                    .map_err(mlua::Error::runtime)
+            },
+        );
+        for (name, tangent) in [("point", false), ("tangent", true)] {
+            methods.add_method(name, move |_, this, t: f32| {
+                if !t.is_finite() {
+                    return Err(mlua::Error::runtime("Progress must be finite."));
+                }
+                let value = if tangent {
+                    this.0.tangent(t.clamp(0.0, 1.0))
+                } else {
+                    this.0.point(t).unwrap_or(glam::Vec2::ZERO)
+                };
+                Ok(super::value::ValueHandle(TrackValue::Vector2(value)))
+            });
+        }
+    }
+}
+
 #[derive(Clone, Copy, PartialEq)]
 pub(super) enum Operation {
     To,
@@ -75,6 +128,7 @@ impl Destination {
 #[derive(Clone)]
 pub(crate) struct AnimationDefinition {
     pub(super) object: ObjectHandle,
+    trajectory: Option<crate::core::trajectory::TrajectoryView>,
     destinations: Vec<Destination>,
     delay: f32,
     code_action: Option<super::code::CodeAction>,
@@ -233,8 +287,35 @@ impl AnimationDefinition {
             object,
             destinations: Vec::new(),
             delay: 0.0,
+            trajectory: None,
             code_action: None,
         }
+    }
+
+    pub(super) fn along(
+        property: LuaTrack,
+        curve: crate::core::trajectory::TrajectoryView,
+    ) -> Result<Self> {
+        property.object.runtime()?.construction()?;
+        if property.channel.is_some() || !matches!(property.expected()?, TrackValue::Vector2(_)) {
+            return Err(mlua::Error::runtime("Along requires a vec2 track."));
+        }
+        let mut animation = Self::new(property.object.clone());
+        if curve.curve.vertices.len() >= 2 {
+            let from = curve.convert_point(curve.curve.vertices.first().unwrap().point);
+            let to = curve.convert_point(curve.curve.vertices.last().unwrap().point);
+            animation.destinations.push(Destination {
+                property,
+                start: Some(TrackValue::Vector2(from)),
+                finish: TrackValue::Vector2(to),
+                operation: Operation::To,
+                mask: 3,
+                instant: false,
+                rotation: None,
+            });
+        }
+        animation.trajectory = Some(curve);
+        Ok(animation)
     }
 
     pub(super) fn code(object: ObjectHandle, action: super::code::CodeAction) -> Self {
@@ -242,6 +323,7 @@ impl AnimationDefinition {
             object,
             destinations: Vec::new(),
             delay: 0.0,
+            trajectory: None,
             code_action: Some(action),
         }
     }
@@ -330,6 +412,9 @@ impl AnimationDefinition {
 
         let seconds = duration(seconds.unwrap_or(0.0))?;
         let easing = parse_easing(ease)?;
+        if self.trajectory.is_some() && self.destinations.is_empty() {
+            return engine(|| runtime.scene.borrow_mut().as_mut().unwrap().wait(seconds));
+        }
         let tasks = self
             .destinations
             .iter()
@@ -357,6 +442,7 @@ impl AnimationDefinition {
                 }
 
                 Ok(Task::TrackTween {
+                    trajectory: self.trajectory.clone(),
                     address: d.property.address(),
                     from,
                     to,
@@ -433,6 +519,7 @@ impl AnimationDefinition {
         Self {
             object: object.clone(),
             delay: 0.0,
+            trajectory: None,
             code_action: None,
             destinations: vec![Destination {
                 property: LuaTrack::new(object, target),

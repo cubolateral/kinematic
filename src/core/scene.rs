@@ -55,6 +55,7 @@ pub struct Scene {
     time: std::cell::Cell<f32>,
     animator: Animator,
     scene_file: SceneFile,
+    pub(crate) trajectories: Vec<crate::core::trajectory::ScheduledTrajectory>,
     scheduled_events: Vec<ScheduledEvent>,
     revision: std::cell::Cell<u64>,
     plan_revision: std::cell::Cell<u64>,
@@ -137,6 +138,7 @@ impl Scene {
             time: std::cell::Cell::new(0.0),
             animator,
             scene_file: SceneFile::default(),
+            trajectories: Vec::new(),
             scheduled_events: Vec::new(),
             revision: std::cell::Cell::new(0),
             plan_revision: std::cell::Cell::new(0),
@@ -258,6 +260,7 @@ impl Scene {
         std::mem::swap(&mut self.animator, &mut candidate.animator);
         std::mem::swap(&mut self.animator_time, &mut candidate.animator_time);
         std::mem::swap(&mut self.scheduled_events, &mut candidate.scheduled_events);
+        std::mem::swap(&mut self.trajectories, &mut candidate.trajectories);
         std::mem::swap(&mut self.scene_file, &mut candidate.scene_file);
 
         self.name = candidate.name.clone();
@@ -432,6 +435,57 @@ impl Scene {
         }
 
         Ok(())
+    }
+
+    pub(crate) fn trajectory(
+        &mut self,
+        id: String,
+        start: Option<glam::Vec2>,
+    ) -> Result<std::sync::Arc<crate::core::trajectory::Trajectory>, String> {
+        use crate::core::trajectory::{ScheduledTrajectory, Trajectory, Vertex};
+        if id.trim().is_empty() {
+            return Err("Trajectory ID must contain a name.".into());
+        }
+        if let Some(previous) = self.trajectories.iter().find(|entry| entry.id == id) {
+            if let Some(start) = start
+                && (!previous.fixed || previous.curve.point(0.0) != Some(start))
+            {
+                return Err(format!("Conflicting start for trajectory '{id}'."));
+            }
+            return Ok(previous.curve.clone());
+        }
+        let mut vertices = self
+            .scene_file
+            .trajectories
+            .get(&id)
+            .cloned()
+            .unwrap_or_default();
+        if let Some(start) = start {
+            if let Some(first) = vertices.first_mut() {
+                first.point = start;
+            } else {
+                vertices.push(Vertex::at(start));
+            }
+        }
+        if vertices
+            .iter()
+            .any(|v| !v.point.is_finite() || !v.incoming.is_finite() || !v.outgoing.is_finite())
+        {
+            return Err(format!("Trajectory '{id}' requires finite coordinates."));
+        }
+        let curve = std::sync::Arc::new(Trajectory::new(vertices));
+        if !curve.length().is_finite() {
+            return Err(format!(
+                "Trajectory '{id}' exceeds the supported coordinate range."
+            ));
+        }
+        self.trajectories.push(ScheduledTrajectory {
+            id,
+            time: self.animator.handle().time(),
+            fixed: start.is_some(),
+            curve: curve.clone(),
+        });
+        Ok(curve)
     }
 
     pub(crate) fn event_definitions(&self) -> SceneFile {

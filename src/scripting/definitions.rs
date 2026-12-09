@@ -294,6 +294,9 @@ fn value_definitions(output: &mut String, methods: &str) {
                 .replace("function Track:", &format!("function {class}Track:")),
         );
 
+        if class == "Vec2" {
+            output.push_str("--- Follows an editable trajectory. Call :play to schedule it.\n---@param trajectory Kinematic.Trajectory\n---@return Kinematic.Animation\nfunction Vec2Track:along(trajectory) end\n");
+        }
         if class == "Quaternion" {
             output.push_str("--- Creates a quaternion rotation preserving full turns. Call :play to schedule it.\n---@param axis Kinematic.Vec3\n---@param radians number\n---@return Kinematic.Animation\nfunction QuaternionTrack:rotate(axis, radians) end\n");
         }

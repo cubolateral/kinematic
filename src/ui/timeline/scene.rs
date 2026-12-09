@@ -220,3 +220,50 @@ pub(super) fn draw(
         }
     }
 }
+
+pub(super) fn trajectory_markers(
+    editor: &mut Editor,
+    ui: &dear_imgui_rs::Ui,
+    draw_list: &dear_imgui_rs::DrawListMut<'_>,
+    layout: Layout,
+    time: TimeRange,
+    preview: &mut crate::ui::preview::State,
+    interactive: bool,
+) -> bool {
+    let mut markers = Vec::new();
+    for (scene, _, range, _) in editor.scenes() {
+        for entry in editor.trajectories(scene) {
+            let at = range[0] + entry.time;
+            if (time.start..=time.end).contains(&at) {
+                markers.push((time.x(layout, at), scene, entry));
+            }
+        }
+    }
+    markers.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let hovered = painting::marker_row(
+        ui,
+        draw_list,
+        [layout.timeline_left, layout.timeline_right()],
+        markers.iter().map(|(x, scene, entry)| {
+            (
+                *x,
+                entry.id.as_str(),
+                preview.trajectory_selected(*scene, &entry.id),
+            )
+        }),
+    );
+    if let Some(index) = hovered
+        && interactive
+        && ui.is_mouse_clicked(dear_imgui_rs::MouseButton::Left)
+    {
+        let (_, scene, entry) = markers[index];
+        let entry = entry.clone();
+        if editor.active_scene_index() != scene {
+            editor.focus_scene(scene, entry.time);
+        }
+        editor.timeline_mut().pause();
+        editor.clear_selection();
+        preview.toggle_trajectory(scene, &entry);
+    }
+    hovered.is_some()
+}

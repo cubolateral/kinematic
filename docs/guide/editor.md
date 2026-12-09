@@ -86,6 +86,21 @@ Use `k.event("Reading")` to add a named pause that you can adjust on the timelin
 Resolve pending source edits before changing events. Event times are saved in the [scene
 metadata](projects.md#reloads-and-revisions).
 
+A trajectory declared with `k.trajectory` appears as an accent-colored dot
+between the ruler and the scene. Hover to see its ID. Nearby dots stack at
+their own timestamps as you zoom. Click a dot to open the trajectory in the
+2D viewport. Click it again or press Escape to close it.
+
+- Hover over empty space to preview the next point and segment. Click to append the point.
+  A square marks a start fixed by Lua.
+- Hover over a segment, vertex, or handle to highlight it. Drag a segment to bend it,
+  or double-click it to insert a vertex while preserving the shape.
+- Select a vertex to show its handles. Drag a handle to adjust curvature, or Alt-drag for an independent tangent.
+- Drag a round vertex to move it. Right-click it to delete it, or select it and press Delete
+  with the pointer over the viewport.
+
+The editor saves trajectory changes in scene metadata when you finish a gesture.
+
 Property channels reflect animations prepared in Lua. For imported sounds, use the
 **Audio** area to move, trim, split, or delete clips. See [audio editing](audio.md).
 

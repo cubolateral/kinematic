@@ -18,6 +18,8 @@ pub(crate) struct ScheduledEvent {
 
 #[derive(Clone, Default, Deserialize, Serialize)]
 pub(crate) struct SceneFile {
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub trajectories: std::collections::BTreeMap<String, Vec<crate::core::trajectory::Vertex>>,
     pub(crate) events: Vec<TimeEvent>,
 }
 

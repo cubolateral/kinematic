@@ -25,6 +25,7 @@ pub(super) fn draw(
     editor: &mut Editor,
     ui: &dear_imgui_rs::Ui,
     state: &mut State,
+    preview: &mut super::preview::State,
     keyboard: bool,
     dragged_audio: Option<&std::path::Path>,
     workspace: &mut super::workspace::State,
@@ -63,6 +64,7 @@ pub(super) fn draw(
             dear_imgui_rs::WindowHoveredFlags::ALLOW_WHEN_BLOCKED_BY_ACTIVE_ITEM,
         );
         let mut view = None;
+        let mut marker_hovered = false;
         let mut objects_hovered = false;
 
         ui.set_cursor_screen_pos([content_left, top + SCRUBBER_HEIGHT]);
@@ -80,6 +82,15 @@ pub(super) fn draw(
                 let draw_list = ui.get_window_draw_list();
                 let playhead_x = time.x(layout, time.current);
 
+                marker_hovered = scene::trajectory_markers(
+                    editor,
+                    ui,
+                    &draw_list,
+                    layout,
+                    time,
+                    preview,
+                    !is_exporting,
+                );
                 scene::draw(editor, ui, &draw_list, layout, time, state, !is_exporting);
 
                 audio::draw(editor, ui, &draw_list, layout, time, state, dragged_audio);
@@ -91,7 +102,8 @@ pub(super) fn draw(
             });
 
         let Some((layout, mouse)) = view else { return };
-        let timeline_hovered = (header_hovered || objects_hovered)
+        let timeline_hovered = !marker_hovered
+            && (header_hovered || objects_hovered)
             && layout.contains_timeline_x(mouse[0])
             && (layout.top..=layout.bottom).contains(&mouse[1]);
 

@@ -116,6 +116,7 @@ impl<'a> TrackSampler<'a> {
             overridden |= write.mask;
         }
 
+        let mut world_channels = 0;
         let mut samples = [const { None }; 5];
         self.with_track(address, |track| {
             for (index, curve) in &track.curves {
@@ -128,7 +129,12 @@ impl<'a> TrackSampler<'a> {
                 samples[*index as usize] = if let Some(expression) = curve.binding(time) {
                     Some(Err(expression))
                 } else {
-                    curve.sample(time).map(Ok)
+                    curve.sample_position(time).map(|(value, world)| {
+                        if world {
+                            world_channels |= 1 << index;
+                        }
+                        Ok(value)
+                    })
                 };
             }
         });
@@ -139,11 +145,88 @@ impl<'a> TrackSampler<'a> {
                     Ok(value) => value,
                     Err(expression) => self.evaluate(address, index as u8, time, expression)?,
                 };
+                let next = if world_channels & (1 << index) != 0
+                    && let TrackValue::Vector2(point) = next
+                {
+                    let field = crate::core::components::Transform2D::position_property();
+                    if address
+                        .storage
+                        .same(&TrackStorage::native(field.type_id(), field.info()))
+                    {
+                        TrackValue::Vector2(self.local_position(address.entity, point, time)?)
+                    } else {
+                        next
+                    }
+                } else {
+                    next
+                };
                 value = value.with_channel(&next, index as u8);
             }
         }
-
         Ok(value)
+    }
+
+    fn transform_field<T: crate::core::TrackValueType>(
+        &self,
+        entity: hecs::Entity,
+        field: crate::core::TrackField<T>,
+        time: f32,
+    ) -> Result<T, String> {
+        let address = TrackAddress {
+            entity,
+            storage: TrackStorage::native(field.type_id(), field.info()),
+        };
+        if let Some(before) = self.before_read {
+            before(&address, None)?;
+        }
+        Ok(T::from_track_value(self.sample(&address, None, time)?).unwrap())
+    }
+
+    fn local_position(
+        &self,
+        entity: hecs::Entity,
+        point: glam::Vec2,
+        time: f32,
+    ) -> Result<glam::Vec2, String> {
+        use crate::core::{
+            components::{Transform2D, TreeNode},
+            objects::{GlobalTransform, layout_offset_2d, object_box},
+        };
+        let mut chain = vec![entity];
+        while let Some(parent) = self
+            .world
+            .get::<&TreeNode>(*chain.last().unwrap())
+            .ok()
+            .and_then(|n| n.parent)
+        {
+            chain.push(parent);
+        }
+        let mut parent = GlobalTransform::default();
+        for node in chain.into_iter().rev() {
+            if !self.world.satisfies::<&Transform2D>(node) {
+                continue;
+            }
+            let rotation = self.transform_field(node, Transform2D::rotation_property(), time)?;
+            let scale = self.transform_field(node, Transform2D::scale_property(), time)?;
+            let pivot = self.transform_field(node, Transform2D::origin_property(), time)?;
+            let mut offset = layout_offset_2d(self.world, node);
+            if pivot != glam::Vec2::ZERO {
+                offset -= glam::Mat2::from_angle(rotation)
+                    * (object_box(self.world, node) * pivot * 0.5 * scale);
+            }
+            if node == entity {
+                let delta = glam::Mat2::from_angle(-parent.rotation) * (point - parent.position);
+                let inverse = parent.scale.map(|v| if v == 0.0 { 0.0 } else { v.recip() });
+                return Ok(delta * inverse - offset);
+            }
+            let position = self.transform_field(node, Transform2D::position_property(), time)?;
+            parent = parent.append(GlobalTransform {
+                position: position + offset,
+                rotation,
+                scale,
+            });
+        }
+        Ok(point)
     }
 
     fn with_track(&self, address: &TrackAddress, read: impl FnOnce(&Track)) {

@@ -16,6 +16,7 @@ mod signal;
 mod task;
 mod track;
 mod track_schema;
+pub(crate) mod trajectory;
 mod tween;
 
 pub use animator::*;

@@ -138,6 +138,7 @@ enum TrackAction {
         to: TrackValue,
         duration: f32,
         easing: Easing,
+        trajectory: Option<crate::core::trajectory::TrajectoryView>,
         rotation: Option<(Vector3, f32)>,
         relative: u8,
         implicit: bool,
@@ -303,6 +304,7 @@ impl ScheduledChange {
                     duration,
                     easing,
                     rotation,
+                    trajectory,
                     relative,
                     implicit,
                 } => {
@@ -334,7 +336,19 @@ impl ScheduledChange {
                         to.color = from.color;
                     }
 
-                    if let Some((axis, angle)) = rotation {
+                    if let Some(path) = trajectory {
+                        if curve.keyframes.is_empty() && self.start > 0.0 {
+                            curve.add_tween(0.0, base.clone(), base.clone(), 0.0, Easing::Linear);
+                        }
+                        curve.add_trajectory(
+                            self.start,
+                            start,
+                            finish,
+                            *duration,
+                            *easing,
+                            path.clone(),
+                        );
+                    } else if let Some((axis, angle)) = rotation {
                         let TrackValue::Quaternion(start) = start else {
                             unreachable!("Rotation must have a quaternion starting value.");
                         };
@@ -438,6 +452,7 @@ impl Schedule {
     fn from_task(task: Task) -> Self {
         match task {
             Task::TrackTween {
+                trajectory,
                 rotation,
                 address,
                 from,
@@ -461,6 +476,7 @@ impl Schedule {
                             to,
                             duration,
                             easing,
+                            trajectory,
                             rotation,
                             relative,
                             implicit,

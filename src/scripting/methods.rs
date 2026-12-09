@@ -110,6 +110,7 @@ pub(super) fn text_transition<T: Trackable + 'static>(
     group: bool,
 ) -> Task {
     let tween = |target, from, to, duration, implicit| Task::TrackTween {
+        trajectory: None,
         address: TrackAddress {
             entity,
             storage: target,
