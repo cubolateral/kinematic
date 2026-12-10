@@ -431,6 +431,9 @@ mod tests {
             .build();
         context.io_mut().set_display_size([640.0, 480.0]);
         context.io_mut().set_delta_time(1.0 / 60.0);
+        context
+            .style_mut()
+            .set_color(StyleColor::ChildBg, [0.0, 1.0, 0.0, 0.0]);
 
         let position = Cell::new([0.0; 2]);
         let frame = |context: &mut dear_imgui_rs::Context| {
@@ -471,11 +474,11 @@ mod tests {
 
         assert_eq!(frame(&mut context), None);
         let rendered = context.render_legacy();
+        let background = u32::from_le_bytes([0, 255, 0, 204]);
         assert!(rendered.draw_data().draw_lists().any(|list| {
-            list.vtx_buffer().iter().any(|vertex| {
-                vertex.col
-                    == ((super::ERROR_OVERLAY_OPACITY * 255.0).round() as u32) << 24 | 0x0000ff00
-            })
+            list.vtx_buffer()
+                .iter()
+                .any(|vertex| vertex.col == background)
         }));
 
         drop(rendered);
