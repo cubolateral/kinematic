@@ -131,7 +131,13 @@ pub(super) fn draw(
                 ui.set_mouse_cursor(Some(dear_imgui_rs::MouseCursor::ResizeEW));
             }
 
-            painting::event_handle(ui, draw_list, [handle_min, handle_max], event_name);
+            painting::event_handle(
+                ui,
+                draw_list,
+                [handle_min, handle_max],
+                event_name,
+                duration > 0.0,
+            );
         }
     }
 

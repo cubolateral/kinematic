@@ -264,11 +264,7 @@ impl Ui {
 
     pub fn draw(&mut self, editor: &mut Editor, ui: &mut dear_imgui_rs::Ui) {
         let _theme = self.appearance.push(ui);
-        let _window_style = windows::style(
-            ui,
-            self.appearance.border_radius.clamp(0.0, 12.0),
-            self.appearance.window_spacing.clamp(1.0, 16.0),
-        );
+        let _window_style = self.appearance.window_style(ui);
         let _font = ui.push_font(self.font);
         let io = ui.io();
         let plain_keyboard_input =
@@ -425,11 +421,7 @@ impl Ui {
 
     pub(crate) fn draw_projects(&mut self, editor: Option<&mut Editor>, ui: &dear_imgui_rs::Ui) {
         let _theme = self.appearance.push(ui);
-        let _window_style = windows::style(
-            ui,
-            self.appearance.border_radius.clamp(0.0, 12.0),
-            self.appearance.window_spacing.clamp(1.0, 16.0),
-        );
+        let _window_style = self.appearance.window_style(ui);
         let _font = ui.push_font(self.font);
 
         if editor.is_none() {

@@ -1,27 +1,26 @@
 //! Window controls drawn inside an application menu bar.
 
-use dear_imgui_rs::{StyleColor, Ui};
+use dear_imgui_rs::{StyleColor, StyleVar, Ui};
 
 use crate::{controls, theme};
 
 pub struct Bar<'ui> {
     _content: dear_imgui_rs::StyleStackToken<'ui>,
     _bar: dear_imgui_rs::MainMenuBarToken<'ui>,
+    _border: dear_imgui_rs::StyleStackToken<'ui>,
     _padding: dear_imgui_rs::StyleStackToken<'ui>,
 }
 
 pub fn begin(ui: &Ui) -> Option<Bar<'_>> {
-    let padding = ui.clone_style().frame_padding();
-    let outer_padding = ui.push_style_var(dear_imgui_rs::StyleVar::FramePadding([
+    let style = ui.clone_style();
+    let padding = style.frame_padding();
+    let outer_padding = ui.push_style_var(StyleVar::FramePadding([
         padding[0],
-        padding[1] * 2.0
-            + ui.clone_style()
-                .docking_separator_size()
-                .min(theme::FRAME_PADDING[1])
-                * 0.5,
+        padding[1] * 2.0 + style.separator_size() * 0.5,
     ]));
+    let border = ui.push_style_var(StyleVar::WindowBorderSize(0.0));
     let bar = ui.begin_main_menu_bar()?;
-    let content = ui.push_style_var(dear_imgui_rs::StyleVar::FramePadding(padding));
+    let content = ui.push_style_var(StyleVar::FramePadding(padding));
     let position = ui.window_pos();
 
     let x = ui.cursor_screen_pos()[0];
@@ -33,6 +32,7 @@ pub fn begin(ui: &Ui) -> Option<Bar<'_>> {
     Some(Bar {
         _content: content,
         _bar: bar,
+        _border: border,
         _padding: outer_padding,
     })
 }

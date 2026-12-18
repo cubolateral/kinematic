@@ -57,7 +57,7 @@ pub fn background(ui: &Ui) {
         .add_rect(
             position,
             [position[0] + size[0], position[1] + size[1]],
-            ui.style_color(StyleColor::DockingEmptyBg),
+            ui.get_color_u32(StyleColor::DockingEmptyBg),
         )
         .filled(true)
         .build();

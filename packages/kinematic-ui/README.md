@@ -4,7 +4,7 @@ Shared ImGui components and the minimal visual style used by Kinematic. The crat
 dependency on the application, its editor, scene model, Lua runtime, SDL,
 OpenGL, or export loop.
 
-- `theme`: Palette, configurable corners, borderless surfaces, background-derived dark dividers, scale, and font setup. The caller owns
+- `theme`: Palette, corner defaults, adaptive divider colors, scale, and font setup. The caller owns
   font assets and serialized preferences.
 - `windows`: Fixed docked panels, centered floating windows, panels with embedded footers, tabs, and dialogs.
 - `docking`: Single-row panel titles, centered mode controls with a fixed left action, bottom panel selectors with right-aligned metadata, sidebar position grids, and draggable workspace separators. Inactive titles are muted and hover uses the accent.

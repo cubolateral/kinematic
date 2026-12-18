@@ -67,8 +67,9 @@ a dialog needs a specific size. These templates own positioning and sizing.
 callers supply content and actions. Keep them independent of editor and project types.
 Context menus keep their contextual anchors. Panel groups use `docking::header`
 for a single row of titles. Apply requested panel changes before drawing docked
-windows. Shared windows inherit borderless surfaces and the configured corner
-radius; workspace gaps derive their darker color from the theme background and contrast.
+windows. Shared windows inherit the configured corner radius. Floating windows
+use a thin border in the title bar color. Workspace spacing controls the gaps
+between docked panels, which lighten when the background is very dark.
 
 To change Timeline behavior, update the module that owns that responsibility.
 Pure calculations should remain independent of Dear ImGui and have unit tests.

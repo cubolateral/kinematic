@@ -254,7 +254,7 @@ pub(super) fn draw(
 
                     changed |= field(
                         ui,
-                        "Border radius",
+                        "Corner size",
                         &mut appearance.border_radius,
                         defaults.border_radius,
                         |value| input_float(ui, &mut state.numeric, value, 0.0, 12.0),
@@ -407,11 +407,13 @@ mod tests {
     }
 
     #[test]
-    fn former_border_settings_use_the_default_corner_radius() {
-        let appearance: Appearance =
-            ron::from_str("(border_size: 2.0, window_spacing: 6.0)").unwrap();
+    fn former_border_settings_keep_saved_corners_and_spacing() {
+        let appearance: Appearance = ron::from_str(
+            "(border_radius: 8.0, border_size: 2.0, surface_border_size: 4.0, window_spacing: 6.0)",
+        )
+        .unwrap();
 
-        assert_eq!(appearance.border_radius, kinematic_ui::theme::CORNER_RADIUS);
+        assert_eq!(appearance.border_radius, 8.0);
         assert_eq!(appearance.window_spacing, 6.0);
     }
 
@@ -432,7 +434,7 @@ mod tests {
             accent: [0.4, 0.5, 0.6, 1.0],
             contrast: 0.75,
             scale: 1.25,
-            border_radius: 2.0,
+            border_radius: 8.0,
             window_spacing: 6.0,
             editor: super::super::code::Settings {
                 executable: "codium".into(),

@@ -31,42 +31,41 @@ pub fn message(ui: &dear_imgui_rs::Ui, text: impl AsRef<str>) {
 }
 
 pub fn separator(ui: &dear_imgui_rs::Ui) {
+    let height = ui.clone_style().separator_size();
+    if height <= 0.0 {
+        return;
+    }
+
     let position = ui.cursor_screen_pos();
-    let size = [
-        ui.content_region_avail_width(),
-        ui.clone_style().docking_separator_size(),
-    ];
+    let size = [ui.content_region_avail_width(), height];
 
     ui.get_window_draw_list()
         .add_rect(
             position,
             [position[0] + size[0], position[1] + size[1]],
-            ui.style_color(dear_imgui_rs::StyleColor::Separator),
+            ui.get_color_u32(dear_imgui_rs::StyleColor::Separator),
         )
         .filled(true)
         .build();
     ui.dummy(size);
 }
 
-pub fn horizontal_divider(ui: &dear_imgui_rs::Ui, y: f32) {
+pub fn bottom_divider(ui: &dear_imgui_rs::Ui) {
+    let height = ui.clone_style().separator_size();
+    if height <= 0.0 {
+        return;
+    }
+
     let position = ui.window_pos();
     let size = ui.window_size();
-    let x = position[0];
-    let _clip = ui.push_clip_rect(
-        position,
-        [position[0] + size[0], position[1] + size[1]],
-        false,
-    );
-    let height = ui
-        .clone_style()
-        .docking_separator_size()
-        .min(crate::theme::FRAME_PADDING[1]);
+    let end = [position[0] + size[0], position[1] + size[1]];
+    let _clip = ui.push_clip_rect(position, end, false);
 
     ui.get_window_draw_list()
         .add_rect(
-            [x, y],
-            [x + ui.window_size()[0], y + height],
-            ui.style_color(dear_imgui_rs::StyleColor::DockingEmptyBg),
+            [position[0], end[1] - height],
+            end,
+            ui.get_color_u32(dear_imgui_rs::StyleColor::Separator),
         )
         .filled(true)
         .build();

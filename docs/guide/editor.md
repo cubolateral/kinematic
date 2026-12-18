@@ -157,16 +157,18 @@ Select a runtime diagnostic in Console to open its file, line, and column extern
 and suppresses consecutive identical prints. The status shows pending edits, replay, or
 failure. A visible image may still belong to the previous revision.
 
-The interface uses borderless surfaces separated by darker gaps derived from the
-background and contrast. **Border radius** rounds shared controls, menu and list highlights, windows, and dialogs;
-timeline blocks keep square corners.
+In **Editor settings → Appearance**, **Corner size** rounds shared controls,
+menu and list highlights, windows, dialogs, and Timeline events.
+**Window spacing** adjusts the gaps between docked panels. Dividers darken
+the background where there is enough contrast and lighten near-black
+backgrounds. Floating windows use a thin border that matches their title bar.
 
 The Home screen keeps its top bar and footer, with no separators against its content.
 
 ## Settings and shortcuts
 
 **Project settings** controls the project. **Editor settings** controls appearance and
-editing behavior, including border radius and window spacing, and lists all shortcuts. Global preferences and recent projects are
+editing behavior and lists all shortcuts. Global preferences and recent projects are
 stored in `.kinematic` in the user data directory. Fonts and the manifest are stored in
 the project. Settings windows and dialogs can be moved; only the dock position popup stays fixed. Preview volume and external editor preferences are restored when you reopen the editor.
 

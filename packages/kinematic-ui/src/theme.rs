@@ -2,7 +2,7 @@
 
 use dear_imgui_rs::{ColorStackToken, Context, FontId, StyleColor, Ui};
 
-pub const CORNER_RADIUS: f32 = 2.0;
+pub const CORNER_RADIUS: f32 = 12.0;
 pub const WINDOW_PADDING: [f32; 2] = [8.0, 8.0];
 pub const FRAME_PADDING: [f32; 2] = [6.0, 4.0];
 pub const ITEM_SPACING: [f32; 2] = [8.0, 5.0];
@@ -39,24 +39,31 @@ pub struct Theme {
 impl Default for Theme {
     fn default() -> Self {
         Self {
-            background: [10.0 / 255.0, 10.0 / 255.0, 10.0 / 255.0, 1.0],
+            background: [0.0, 0.0, 0.0, 1.0],
             accent: [0.0, 0.549, 1.0, 1.0],
-            contrast: 0.5,
+            contrast: 0.25,
             scale: 1.0,
         }
     }
 }
 
 impl Theme {
-    pub fn divider(&self) -> [f32; 4] {
-        let factor = 1.0 - (0.2 + 0.4 * self.contrast.clamp(0.0, 1.0));
+    fn dock_background(&self) -> [f32; 4] {
+        let [r, g, b, alpha] = self.background;
+        let contrast = self.contrast.clamp(0.0, 1.0);
+        let darken = 0.2 + 0.4 * contrast;
+        let brightness = r * 0.2126 + g * 0.7152 + b * 0.0722;
 
-        [
-            self.background[0] * factor,
-            self.background[1] * factor,
-            self.background[2] * factor,
-            self.background[3],
-        ]
+        if brightness * darken >= 8.0 / 255.0 {
+            let factor = 1.0 - darken;
+
+            [r * factor, g * factor, b * factor, alpha]
+        } else {
+            let lighten = 0.04 + 0.05 * contrast;
+            let mix = |channel| channel + (1.0 - channel) * lighten;
+
+            [mix(r), mix(g), mix(b), alpha]
+        }
     }
 
     pub fn apply_scale(&self, context: &mut Context) {
@@ -80,7 +87,7 @@ impl Theme {
         let surface = mix(0.08);
         let hover = mix(0.14);
         let active = mix(0.22);
-        let divider = self.divider();
+        let divider = self.dock_background();
         let guide = mix(0.12);
         let disabled = mix(0.50);
         let accent = self.accent;
@@ -93,15 +100,15 @@ impl Theme {
             (StyleColor::ChildBg, background),
             (StyleColor::PopupBg, background),
             (StyleColor::DockingEmptyBg, divider),
-            (StyleColor::Border, [0.0; 4]),
+            (StyleColor::Border, surface),
             (StyleColor::BorderShadow, [0.0; 4]),
             (StyleColor::FrameBg, surface),
             (StyleColor::FrameBgHovered, hover),
             (StyleColor::FrameBgActive, active),
-            (StyleColor::TitleBg, background),
+            (StyleColor::TitleBg, surface),
             (StyleColor::TitleBgActive, surface),
-            (StyleColor::TitleBgCollapsed, disabled),
-            (StyleColor::MenuBarBg, background),
+            (StyleColor::TitleBgCollapsed, surface),
+            (StyleColor::MenuBarBg, divider),
             (StyleColor::Button, surface),
             (StyleColor::ButtonHovered, hover),
             (StyleColor::ButtonActive, active),
@@ -201,6 +208,7 @@ fn apply_geometry(context: &mut Context) {
     style.set_tab_border_size(0.0);
     style.set_tab_bar_border_size(0.0);
     style.set_tab_bar_overline_size(0.0);
+    style.set_separator_size(1.0);
     style.set_window_padding(WINDOW_PADDING);
     style.set_frame_padding(FRAME_PADDING);
     style.set_item_spacing(ITEM_SPACING);
@@ -225,18 +233,18 @@ mod tests {
     }
 
     #[test]
-    fn dividers_preserve_background_tint_and_follow_contrast() {
+    fn dock_background_preserves_background_tint_and_follows_contrast() {
         let background = [0.2, 0.3, 0.4, 1.0];
         let mut theme = Theme {
             background,
             contrast: 0.25,
             ..Theme::default()
         };
-        let subtle = theme.divider();
+        let subtle = theme.dock_background();
 
         theme.contrast = 1.0;
 
-        let strong = theme.divider();
+        let strong = theme.dock_background();
 
         for channel in 0..3 {
             assert!(strong[channel] > 0.0);
@@ -248,7 +256,7 @@ mod tests {
     }
 
     #[test]
-    fn the_shared_theme_is_borderless_and_supports_dark_and_light_backgrounds() {
+    fn window_borders_match_title_bars_and_dividers_lighten_near_black() {
         let _lock = crate::TEST_LOCK.lock().unwrap();
         let mut context = Context::create();
 
@@ -270,7 +278,7 @@ mod tests {
         context.io_mut().set_display_size([640.0, 480.0]);
         context.io_mut().set_delta_time(1.0 / 60.0);
 
-        for background in [[0.0, 0.0, 0.0, 1.0], [1.0; 4]] {
+        for background in [[0.0, 0.0, 0.0, 1.0], Theme::default().background, [1.0; 4]] {
             let theme = Theme {
                 background,
                 ..Theme::default()
@@ -279,15 +287,20 @@ mod tests {
 
             {
                 let _colors = theme.push(ui);
-                let divider = ui.style_color(StyleColor::DockingEmptyBg)[0];
+                let border = ui.style_color(StyleColor::Border);
 
-                assert_eq!(ui.style_color(StyleColor::Border), [0.0; 4]);
-                assert_eq!(ui.style_color(StyleColor::Separator), theme.divider());
+                assert_eq!(ui.style_color(StyleColor::TitleBg), border);
+                assert_eq!(ui.style_color(StyleColor::TitleBgActive), border);
+                assert_eq!(ui.style_color(StyleColor::TitleBgCollapsed), border);
 
-                let frame = ui.style_color(StyleColor::FrameBg)[0];
-
-                assert!(divider <= background[0]);
-                assert_ne!(frame, background[0]);
+                let divider = ui.style_color(StyleColor::DockingEmptyBg);
+                assert_eq!(ui.style_color(StyleColor::MenuBarBg), divider);
+                assert_eq!(ui.style_color(StyleColor::Separator), divider);
+                if background[0] < 0.05 {
+                    assert!(divider[0] - background[0] >= 8.0 / 255.0);
+                } else {
+                    assert!(divider[0] < background[0]);
+                }
             }
 
             context.end_frame();

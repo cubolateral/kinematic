@@ -176,9 +176,18 @@ impl State {
 
         let viewport = ui.main_viewport();
         let size = viewport.work_size();
+        let position = viewport.work_pos();
+        let size = size.map(|value| value.max(1.0));
+        let inset = [
+            gap.min((size[0] - 1.0).max(0.0) * 0.5),
+            gap.min((size[1] - 1.0).max(0.0) * 0.5),
+        ];
         let workspace = Region {
-            position: viewport.work_pos(),
-            size: size.map(|value| value.max(1.0)),
+            position: [position[0] + inset[0], position[1] + inset[1]],
+            size: [
+                (size[0] - inset[0] * 2.0).max(1.0),
+                (size[1] - inset[1] * 2.0).max(1.0),
+            ],
         };
         let mut center = workspace;
         let mut slots = [None; 8];
@@ -186,12 +195,6 @@ impl State {
         let _padding = ui.push_style_var(StyleVar::WindowPadding([0.0; 2]));
         let _rounding = ui.push_style_var(StyleVar::WindowRounding(0.0));
         let _border = ui.push_style_var(StyleVar::WindowBorderSize(0.0));
-        let background = ui.style_color(dear_imgui_rs::StyleColor::DockingEmptyBg);
-        let _separator = ui.push_style_color(dear_imgui_rs::StyleColor::Separator, background);
-        let _separator_hovered =
-            ui.push_style_color(dear_imgui_rs::StyleColor::SeparatorHovered, background);
-        let _separator_active =
-            ui.push_style_color(dear_imgui_rs::StyleColor::SeparatorActive, background);
 
         host(ui, "Workspace host", workspace, true, || {
             if self.hidden {
@@ -486,7 +489,7 @@ mod tests {
     }
 
     #[test]
-    fn workspace_background_does_not_cover_dock_contents() {
+    fn workspace_separates_black_panels_without_outlining_them() {
         let _lock = crate::ui::IMGUI_TEST_LOCK.lock().unwrap();
         let mut context = dear_imgui_rs::Context::create();
 
@@ -503,6 +506,10 @@ mod tests {
             .build();
 
         let mut state = State::default();
+        let theme = kinematic_ui::theme::Theme {
+            background: [0.0, 0.0, 0.0, 1.0],
+            ..Default::default()
+        };
 
         let mut file_click_position = None;
         let mut clicked = false;
@@ -516,6 +523,8 @@ mod tests {
             }
 
             let ui = context.frame();
+            let colors = theme.push(ui);
+            let style = kinematic_ui::windows::style(ui, 8.0, GAP);
 
             state.draw(ui, GAP);
 
@@ -533,6 +542,27 @@ mod tests {
                 kinematic_ui::windows::panel(ui, name, || {
                     assert!(ui.is_window_docked(), "{name} must be docked.");
 
+                    let [x, y] = ui.window_pos();
+                    let [width, height] = ui.window_size();
+                    let [work_x, work_y] = ui.main_viewport().work_pos();
+                    let work_size = ui.main_viewport().work_size();
+                    assert!(x >= work_x + GAP - 1.0, "{name} must have left spacing.");
+                    assert!(y >= work_y + GAP - 1.0, "{name} must have top spacing.");
+                    assert!(
+                        x + width <= work_x + work_size[0] - GAP + 1.0,
+                        "{name} must have right spacing."
+                    );
+                    assert!(
+                        y + height <= work_y + work_size[1] - GAP + 1.0,
+                        "{name} must have bottom spacing."
+                    );
+                    let edge = [x + width, y + height * 0.5];
+                    samples.push((
+                        name,
+                        [edge[0] - 0.75, edge[1]],
+                        ui.get_color_u32(dear_imgui_rs::StyleColor::WindowBg),
+                    ));
+
                     let origin = ui.cursor_screen_pos();
                     let min = [origin[0] + 10.0, origin[1] + 10.0];
                     let max = [min[0] + 20.0, min[1] + 20.0];
@@ -544,12 +574,17 @@ mod tests {
                     let point = [min[0] + 10.0, min[1] + 10.0];
 
                     if name == code::FILES_WINDOW {
+                        samples.push((
+                            name,
+                            [edge[0] + 1.25, edge[1]],
+                            ui.get_color_u32(dear_imgui_rs::StyleColor::DockingEmptyBg),
+                        ));
                         file_click_position = Some(point);
                         ui.set_cursor_screen_pos(min);
                         clicked |= ui.invisible_button("Panel action", [20.0; 2]);
                     }
 
-                    samples.push((name, point));
+                    samples.push((name, point, 0xffff00ff));
                 });
             }
 
@@ -559,15 +594,17 @@ mod tests {
                 dear_imgui_rs::sys::igBringWindowToDisplayFront(host);
             });
 
+            drop(style);
+            drop(colors);
             let rendered = context.render_legacy();
 
             if frame < 3 {
                 continue;
             }
 
-            assert_eq!(samples.len(), 5);
+            assert_eq!(samples.len(), 11);
 
-            for (name, point) in samples {
+            for (name, point, expected) in samples {
                 let mut color = None;
 
                 for list in rendered.draw_data().draw_lists() {
@@ -620,8 +657,8 @@ mod tests {
 
                 assert_eq!(
                     color,
-                    Some(0xffff00ff),
-                    "{name} content must remain visible."
+                    Some(expected),
+                    "{name} must render the expected color at {point:?}."
                 );
             }
         }
@@ -761,7 +798,7 @@ mod tests {
                                 "The collapsed dock must fit its footer and window padding."
                             );
                         }
-                        assert_eq!(position[1] + ui.window_size()[1], 720.0);
+                        assert_eq!(position[1] + ui.window_size()[1], 720.0 - GAP);
                         let index = BOTTOM_PANELS
                             .iter()
                             .position(|&name| name == target)
@@ -865,7 +902,7 @@ mod tests {
         }
 
         assert!(widths[5] > widths[2]);
-        assert_eq!(widths[5], 1280.0);
+        assert_eq!(widths[5], 1280.0 - GAP * 2.0);
         assert_eq!(widths[8], widths[2]);
         assert_eq!(panel_regions[2].len(), PANEL_NAMES.len());
         assert_eq!(panel_regions[5].len(), PANEL_NAMES.len());

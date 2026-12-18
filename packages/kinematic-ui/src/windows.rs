@@ -4,7 +4,7 @@ use dear_imgui_rs::{Condition, ModalPopupToken, StyleColor, StyleVar, Ui, Window
 
 pub fn style(
     ui: &Ui,
-    border_radius: f32,
+    corner_size: f32,
     window_spacing: f32,
 ) -> Vec<dear_imgui_rs::StyleStackToken<'_>> {
     let mut tokens = [
@@ -12,21 +12,22 @@ pub fn style(
         StyleVar::WindowPadding(crate::theme::WINDOW_PADDING),
         StyleVar::FramePadding(crate::theme::FRAME_PADDING),
         StyleVar::ItemSpacing(crate::theme::ITEM_SPACING),
-        StyleVar::WindowRounding(border_radius),
-        StyleVar::PopupRounding(border_radius),
-        StyleVar::FrameRounding(border_radius),
-        StyleVar::MenuItemRounding(border_radius),
-        StyleVar::SelectableRounding(border_radius),
-        StyleVar::ChildRounding(border_radius),
-        StyleVar::GrabRounding(border_radius),
-        StyleVar::TabRounding(border_radius),
-        StyleVar::ScrollbarRounding(border_radius),
-        StyleVar::ImageRounding(border_radius),
-        StyleVar::DragDropTargetRounding(border_radius),
+        StyleVar::WindowRounding(corner_size),
+        StyleVar::PopupRounding(corner_size),
+        StyleVar::FrameRounding(corner_size),
+        StyleVar::MenuItemRounding(corner_size),
+        StyleVar::SelectableRounding(corner_size),
+        StyleVar::ChildRounding(corner_size),
+        StyleVar::GrabRounding(corner_size),
+        StyleVar::TabRounding(corner_size),
+        StyleVar::ScrollbarRounding(corner_size),
+        StyleVar::ImageRounding(corner_size),
+        StyleVar::DragDropTargetRounding(corner_size),
         StyleVar::ChildBorderSize(0.0),
-        StyleVar::WindowBorderSize(0.0),
+        StyleVar::WindowBorderSize(1.0),
         StyleVar::PopupBorderSize(0.0),
         StyleVar::FrameBorderSize(0.0),
+        StyleVar::SeparatorSize(1.0),
     ]
     .into_iter()
     .map(|value| ui.push_style_var(value))

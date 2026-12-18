@@ -79,7 +79,7 @@ pub fn draw(ui: &dear_imgui_rs::Ui, preview: Image, available: [f32; 2], margin:
         .uv1([1.0, 0.0])
         .build();
     ui.get_window_draw_list().set_sampler_linear();
-    project_outline(ui, min, size, preview.size[0] / preview.size[1]);
+    draw_outline(ui, &ui.get_window_draw_list(), min, max);
 
     if let Some(margin) = margin {
         draw_margin(
@@ -178,13 +178,7 @@ pub fn draw_navigable(
         [1.0; 4],
     );
     draw.set_sampler_linear();
-    draw.add_rect(
-        min,
-        image_max,
-        ui.style_color(dear_imgui_rs::StyleColor::TextDisabled),
-    )
-    .thickness(1.0)
-    .build();
+    draw_outline(ui, &draw, min, image_max);
 
     if let Some(margin) = margin {
         draw_margin(ui, &draw, min, image_max, preview.size, margin);
@@ -255,14 +249,26 @@ pub fn camera_frame(min: [f32; 2], size: [f32; 2], camera_aspect: f32) -> [[f32;
 pub fn project_outline(ui: &dear_imgui_rs::Ui, min: [f32; 2], size: [f32; 2], aspect: f32) {
     let [rect_min, rect_max] = camera_frame(min, size, aspect);
 
-    ui.get_window_draw_list()
-        .add_rect(
-            rect_min,
-            rect_max,
-            ui.style_color(dear_imgui_rs::StyleColor::TextDisabled),
+    draw_outline(ui, &ui.get_window_draw_list(), rect_min, rect_max);
+}
+
+fn draw_outline(
+    ui: &dear_imgui_rs::Ui,
+    draw: &dear_imgui_rs::DrawListMut<'_>,
+    min: [f32; 2],
+    max: [f32; 2],
+) {
+    let min = min.map(f32::round);
+    let max = max.map(f32::round);
+    if max[0] > min[0] && max[1] > min[1] {
+        draw.add_rect(
+            min,
+            max,
+            ui.get_color_u32(dear_imgui_rs::StyleColor::TextDisabled),
         )
         .thickness(1.0)
         .build();
+    }
 }
 
 fn margin_color(ui: &dear_imgui_rs::Ui) -> [f32; 4] {

@@ -1,4 +1,4 @@
-use dear_imgui_rs::{ColorStackToken, Context, FontId, Ui};
+use dear_imgui_rs::{ColorStackToken, Context, FontId, StyleStackToken, Ui};
 use serde::{Deserialize, Serialize};
 
 #[derive(Deserialize, Serialize)]
@@ -46,6 +46,14 @@ impl Appearance {
 
     pub fn push<'ui>(&self, ui: &'ui Ui) -> Vec<ColorStackToken<'ui>> {
         self.visual().push(ui)
+    }
+
+    pub fn window_style<'ui>(&self, ui: &'ui Ui) -> Vec<StyleStackToken<'ui>> {
+        super::windows::style(
+            ui,
+            self.border_radius.clamp(0.0, 12.0),
+            self.window_spacing.clamp(1.0, 16.0),
+        )
     }
 }
 

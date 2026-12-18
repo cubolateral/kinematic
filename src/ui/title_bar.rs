@@ -99,13 +99,7 @@ impl State {
         }
 
         if divider {
-            widgets::horizontal_divider(
-                ui,
-                position[1] + ui.window_size()[1]
-                    - ui.clone_style()
-                        .docking_separator_size()
-                        .min(kinematic_ui::theme::FRAME_PADDING[1]),
-            );
+            widgets::bottom_divider(ui);
         }
     }
 
@@ -172,9 +166,7 @@ mod tests {
                         let top = button_min[1] - ui.window_pos()[1];
                         let bottom = ui.window_pos()[1] + ui.window_size()[1]
                             - button_max[1]
-                            - ui.clone_style()
-                                .docking_separator_size()
-                                .min(kinematic_ui::theme::FRAME_PADDING[1]);
+                            - ui.clone_style().separator_size();
 
                         assert!(
                             (top - bottom).abs() < 1.0,

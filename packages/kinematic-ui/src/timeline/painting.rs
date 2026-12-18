@@ -1,7 +1,7 @@
 //! Flat timeline lanes, blocks, handles, and waveform strokes.
 
 use super::metrics::{CLIP_HANDLE, EVENT_HEIGHT, PANEL_TEXT_PADDING};
-use dear_imgui_rs::{DrawListMut, StyleColor, Ui};
+use dear_imgui_rs::{DrawCornerFlags, DrawListMut, StyleColor, Ui};
 
 pub fn separator(ui: &Ui, draw: &DrawListMut<'_>, left: f32, right: f32, y: f32) {
     draw.add_line_h(left, right, y, ui.get_color_u32(StyleColor::TreeLines), 1.0);
@@ -48,24 +48,39 @@ pub fn scene(
 
 pub fn event_span(ui: &Ui, draw: &DrawListMut<'_>, min: [f32; 2], max: [f32; 2]) {
     if max[0] > min[0] {
+        let rounding = ui.clone_style().frame_rounding();
         draw.add_rect(
             min,
             max,
             ui.get_color_u32_with_alpha(StyleColor::CheckMark, 0.5),
         )
-        .rounding(0.0)
+        .rounding(rounding)
+        .flags(DrawCornerFlags::LEFT)
         .filled(true)
         .build();
     }
 }
 
-pub fn event_handle(ui: &Ui, draw: &DrawListMut<'_>, bounds: [[f32; 2]; 2], label: &str) {
+pub fn event_handle(
+    ui: &Ui,
+    draw: &DrawListMut<'_>,
+    bounds: [[f32; 2]; 2],
+    label: &str,
+    has_span: bool,
+) {
     let [min, max] = bounds;
     let accent = ui.get_color_u32(StyleColor::CheckMark);
     let text = crate::theme::contrast_text(ui.style_color(StyleColor::CheckMark));
+    let rounding = ui.clone_style().frame_rounding();
+    let draw_min = if has_span {
+        [min[0] - rounding, min[1]]
+    } else {
+        min
+    };
 
-    draw.add_rect(min, max, accent)
-        .rounding(0.0)
+    draw.add_rect(draw_min, max, accent)
+        .rounding(rounding)
+        .flags(DrawCornerFlags::ALL)
         .filled(true)
         .build();
 
@@ -287,7 +302,7 @@ mod tests {
     }
 
     #[test]
-    fn timeline_blocks_remain_square_with_rounded_controls() {
+    fn event_span_meets_the_handle_without_a_gap_and_keeps_rounded_outer_corners() {
         let _lock = crate::TEST_LOCK.lock().unwrap();
         let mut context = dear_imgui_rs::Context::create();
 
@@ -305,24 +320,32 @@ mod tests {
 
         let ui = context.frame();
 
-        super::event_span(
-            ui,
-            &ui.get_foreground_draw_list(),
-            [10.0, 20.0],
-            [50.0, 70.0],
-        );
+        let draw = ui.get_foreground_draw_list();
+        let accent = ui.get_color_u32(super::StyleColor::CheckMark);
+        let seam = 50.0;
+        let rounding = ui.clone_style().frame_rounding();
+        super::event_span(ui, &draw, [10.0, 20.0], [50.0, 70.0]);
+        super::event_handle(ui, &draw, [[seam, 20.0], [100.0, 70.0]], "", true);
+        drop(draw);
 
         let frame = context.render_legacy();
-        let positions = frame
+        let vertices = frame
             .draw_data()
             .draw_lists()
-            .flat_map(|list| list.vtx_buffer().iter().map(|vertex| vertex.pos))
+            .flat_map(|list| list.vtx_buffer())
             .collect::<Vec<_>>();
 
-        assert_eq!(
-            positions,
-            [[10.0, 20.0], [50.0, 20.0], [50.0, 70.0], [10.0, 70.0]]
+        assert!(
+            vertices.iter().any(|vertex| {
+                vertex.col == accent
+                    && vertex.pos[0] < seam
+                    && vertex.pos[0] > seam - rounding - 1.0
+            }),
+            "The handle should cover the trail seam."
         );
+        for corner in [[10.0, 20.0], [10.0, 70.0], [100.0, 20.0], [100.0, 70.0]] {
+            assert!(!vertices.iter().any(|vertex| vertex.pos == corner));
+        }
     }
 }
 
