@@ -224,25 +224,32 @@ fn filtered_bounds(
 }
 
 fn image_filter(filter: &Filter) -> Option<skia_safe::ImageFilter> {
+    use skia_safe::image_filters;
+
     let blur = filter.blur.max(0.0);
-    let mut image_filter = (blur > 0.0)
-        .then(|| skia_safe::image_filters::blur((blur, blur), None, None, None))
+    let source = (blur > 0.0)
+        .then(|| image_filters::blur((blur, blur), None, None, None))
         .flatten();
+    let color = filter.shadow_color;
 
-    if filter.shadow_color.a > 0.0 {
-        let color = filter.shadow_color;
-
-        image_filter = skia_safe::image_filters::drop_shadow(
-            (filter.shadow_offset.x, filter.shadow_offset.y),
-            (filter.shadow_blur.max(0.0), filter.shadow_blur.max(0.0)),
-            skia_safe::Color4f::new(color.r, color.g, color.b, color.a),
-            None,
-            image_filter,
-            None,
-        );
+    if color.a <= 0.0 || color.a.is_nan() {
+        return source;
     }
 
-    image_filter
+    let offset = (filter.shadow_offset.x, filter.shadow_offset.y);
+    let sigma = filter.shadow_blur.max(0.0);
+    let color = skia_safe::Color4f::new(color.r, color.g, color.b, color.a);
+    let spread = filter.shadow_spread.max(0.0);
+
+    if spread > 0.0
+        && let Some(expanded) = image_filters::dilate((spread, spread), source.clone(), None)
+        && let Some(shadow) =
+            image_filters::drop_shadow_only(offset, (sigma, sigma), color, None, expanded, None)
+    {
+        return image_filters::merge([Some(shadow), source], None);
+    }
+
+    image_filters::drop_shadow(offset, (sigma, sigma), color, None, source, None)
 }
 
 fn visual_bounds(
@@ -1279,6 +1286,7 @@ mod shader_capture_tests {
         let filter = Filter {
             shadow_offset: vec2(8.0, 8.0),
             shadow_blur: 4.0,
+            shadow_spread: 6.0,
             ..Default::default()
         };
 
@@ -1290,5 +1298,32 @@ mod shader_capture_tests {
             })
             .is_some()
         );
+    }
+
+    #[test]
+    fn shadow_spread_expands_the_halo_at_zero_offset() {
+        let mut scene = Scene::new_with_resolution((64, 64));
+        let panel = panel()
+            .size(vec2(16.0, 16.0))
+            .fill(Color::WHITE)
+            .shadow_color(Color::BLACK)
+            .shadow_blur(1.0)
+            .shadow_spread(6.0)
+            .build(&mut scene);
+
+        scene.world_2d().add(&panel);
+        scene.update(0.0);
+
+        let mut surface = skia_safe::surfaces::raster_n32_premul((64, 64)).unwrap();
+        surface.canvas().clear(skia_safe::colors::TRANSPARENT);
+        surface.canvas().translate((32.0, 32.0));
+
+        draw_entity(&scene.world(), panel.entity(), surface.canvas(), None);
+
+        let pixels = surface.peek_pixels().unwrap();
+
+        assert_eq!(pixels.get_color((32, 32)), skia_safe::Color::WHITE);
+        assert!(pixels.get_color((44, 32)).a() > 200);
+        assert!(pixels.get_color((20, 32)).a() > 200);
     }
 }

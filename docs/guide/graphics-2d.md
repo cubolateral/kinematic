@@ -17,8 +17,9 @@ one filter at a time to see how it changes the silhouette.
 </GuideDemo>
 
 Blur softens the outline as well as the fill and extends beyond the original edge.
-Try `shadow_offset = k.vec2(12, 12)`, `shadow_blur = 8`, and a nontransparent
-`shadow_color` in the constructor for a shadow instead. Compare at final output size.
+For a centered shadow, try `shadow_spread = 6`, `shadow_blur = 8`, and a nontransparent
+`shadow_color` in the constructor. Spread expands the shadow silhouette before blurring,
+and `shadow_offset` moves the shadow. Compare at final output size.
 See the dedicated [images guide](images.md) for photos and pixel sampling.
 
 ## Shapes and lines

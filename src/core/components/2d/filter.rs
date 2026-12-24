@@ -15,6 +15,9 @@ pub struct Filter {
     /// Shadow blur sigma in local canvas units.
     #[track(min = 0.0)]
     pub shadow_blur: f32,
+    /// Distance to expand the shadow silhouette before blurring, in local canvas units.
+    #[track(min = 0.0)]
+    pub shadow_spread: f32,
     /// Shadow color.
     #[track]
     pub shadow_color: Color,
@@ -26,6 +29,7 @@ impl Default for Filter {
             blur: 0.0,
             shadow_offset: Vector2::ZERO,
             shadow_blur: 0.0,
+            shadow_spread: 0.0,
             shadow_color: Color::TRANSPARENT,
         }
     }

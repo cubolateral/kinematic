@@ -1760,6 +1760,7 @@ function Spatial3D:bottom_right_back_to(position) end
 ---@field blur Kinematic.Track<number> Gaussian blur sigma in local canvas units. Default: 0. Minimum: 0.
 ---@field shadow_offset Kinematic.Vec2Track Shadow offset in local canvas units. Default: [0, 0].
 ---@field shadow_blur Kinematic.Track<number> Shadow blur sigma in local canvas units. Default: 0. Minimum: 0.
+---@field shadow_spread Kinematic.Track<number> Distance to expand the shadow silhouette before blurring, in local canvas units. Default: 0. Minimum: 0.
 ---@field shadow_color Kinematic.ColorTrack Shadow color. Default: [0, 0, 0, 0].
 local Circle = {}
 
@@ -1782,6 +1783,7 @@ local Circle = {}
 ---@field blur? Kinematic.TrackInput<number> Gaussian blur sigma in local canvas units. Default: 0. Minimum: 0.
 ---@field shadow_offset? Kinematic.TrackInput<Kinematic.Vec2>|{x?:Kinematic.TrackInput<number>,y?:Kinematic.TrackInput<number>} Shadow offset in local canvas units. Default: [0, 0].
 ---@field shadow_blur? Kinematic.TrackInput<number> Shadow blur sigma in local canvas units. Default: 0. Minimum: 0.
+---@field shadow_spread? Kinematic.TrackInput<number> Distance to expand the shadow silhouette before blurring, in local canvas units. Default: 0. Minimum: 0.
 ---@field shadow_color? Kinematic.TrackInput<Kinematic.Color>|{r?:Kinematic.TrackInput<number>,g?:Kinematic.TrackInput<number>,b?:Kinematic.TrackInput<number>,a?:Kinematic.TrackInput<number>} Shadow color. Default: [0, 0, 0, 0].
 
 --- Built-in circular scene object.
@@ -1808,6 +1810,7 @@ function k.circle(options) end
 ---@field blur Kinematic.Track<number> Gaussian blur sigma in local canvas units. Default: 0. Minimum: 0.
 ---@field shadow_offset Kinematic.Vec2Track Shadow offset in local canvas units. Default: [0, 0].
 ---@field shadow_blur Kinematic.Track<number> Shadow blur sigma in local canvas units. Default: 0. Minimum: 0.
+---@field shadow_spread Kinematic.Track<number> Distance to expand the shadow silhouette before blurring, in local canvas units. Default: 0. Minimum: 0.
 ---@field shadow_color Kinematic.ColorTrack Shadow color. Default: [0, 0, 0, 0].
 local Ellipse = {}
 
@@ -1830,6 +1833,7 @@ local Ellipse = {}
 ---@field blur? Kinematic.TrackInput<number> Gaussian blur sigma in local canvas units. Default: 0. Minimum: 0.
 ---@field shadow_offset? Kinematic.TrackInput<Kinematic.Vec2>|{x?:Kinematic.TrackInput<number>,y?:Kinematic.TrackInput<number>} Shadow offset in local canvas units. Default: [0, 0].
 ---@field shadow_blur? Kinematic.TrackInput<number> Shadow blur sigma in local canvas units. Default: 0. Minimum: 0.
+---@field shadow_spread? Kinematic.TrackInput<number> Distance to expand the shadow silhouette before blurring, in local canvas units. Default: 0. Minimum: 0.
 ---@field shadow_color? Kinematic.TrackInput<Kinematic.Color>|{r?:Kinematic.TrackInput<number>,g?:Kinematic.TrackInput<number>,b?:Kinematic.TrackInput<number>,a?:Kinematic.TrackInput<number>} Shadow color. Default: [0, 0, 0, 0].
 
 --- Built-in elliptical scene object.
@@ -1857,6 +1861,7 @@ function k.ellipse(options) end
 ---@field blur Kinematic.Track<number> Gaussian blur sigma in local canvas units. Default: 0. Minimum: 0.
 ---@field shadow_offset Kinematic.Vec2Track Shadow offset in local canvas units. Default: [0, 0].
 ---@field shadow_blur Kinematic.Track<number> Shadow blur sigma in local canvas units. Default: 0. Minimum: 0.
+---@field shadow_spread Kinematic.Track<number> Distance to expand the shadow silhouette before blurring, in local canvas units. Default: 0. Minimum: 0.
 ---@field shadow_color Kinematic.ColorTrack Shadow color. Default: [0, 0, 0, 0].
 local Panel = {}
 
@@ -1880,6 +1885,7 @@ local Panel = {}
 ---@field blur? Kinematic.TrackInput<number> Gaussian blur sigma in local canvas units. Default: 0. Minimum: 0.
 ---@field shadow_offset? Kinematic.TrackInput<Kinematic.Vec2>|{x?:Kinematic.TrackInput<number>,y?:Kinematic.TrackInput<number>} Shadow offset in local canvas units. Default: [0, 0].
 ---@field shadow_blur? Kinematic.TrackInput<number> Shadow blur sigma in local canvas units. Default: 0. Minimum: 0.
+---@field shadow_spread? Kinematic.TrackInput<number> Distance to expand the shadow silhouette before blurring, in local canvas units. Default: 0. Minimum: 0.
 ---@field shadow_color? Kinematic.TrackInput<Kinematic.Color>|{r?:Kinematic.TrackInput<number>,g?:Kinematic.TrackInput<number>,b?:Kinematic.TrackInput<number>,a?:Kinematic.TrackInput<number>} Shadow color. Default: [0, 0, 0, 0].
 
 --- Built-in rectangular scene object.
@@ -1907,6 +1913,7 @@ function k.panel(options) end
 ---@field blur Kinematic.Track<number> Gaussian blur sigma in local canvas units. Default: 0. Minimum: 0.
 ---@field shadow_offset Kinematic.Vec2Track Shadow offset in local canvas units. Default: [0, 0].
 ---@field shadow_blur Kinematic.Track<number> Shadow blur sigma in local canvas units. Default: 0. Minimum: 0.
+---@field shadow_spread Kinematic.Track<number> Distance to expand the shadow silhouette before blurring, in local canvas units. Default: 0. Minimum: 0.
 ---@field shadow_color Kinematic.ColorTrack Shadow color. Default: [0, 0, 0, 0].
 local Triangle = {}
 
@@ -1930,6 +1937,7 @@ local Triangle = {}
 ---@field blur? Kinematic.TrackInput<number> Gaussian blur sigma in local canvas units. Default: 0. Minimum: 0.
 ---@field shadow_offset? Kinematic.TrackInput<Kinematic.Vec2>|{x?:Kinematic.TrackInput<number>,y?:Kinematic.TrackInput<number>} Shadow offset in local canvas units. Default: [0, 0].
 ---@field shadow_blur? Kinematic.TrackInput<number> Shadow blur sigma in local canvas units. Default: 0. Minimum: 0.
+---@field shadow_spread? Kinematic.TrackInput<number> Distance to expand the shadow silhouette before blurring, in local canvas units. Default: 0. Minimum: 0.
 ---@field shadow_color? Kinematic.TrackInput<Kinematic.Color>|{r?:Kinematic.TrackInput<number>,g?:Kinematic.TrackInput<number>,b?:Kinematic.TrackInput<number>,a?:Kinematic.TrackInput<number>} Shadow color. Default: [0, 0, 0, 0].
 
 --- Built-in triangle scene object with an independently animatable apex.
@@ -1957,6 +1965,7 @@ function k.triangle(options) end
 ---@field blur Kinematic.Track<number> Gaussian blur sigma in local canvas units. Default: 0. Minimum: 0.
 ---@field shadow_offset Kinematic.Vec2Track Shadow offset in local canvas units. Default: [0, 0].
 ---@field shadow_blur Kinematic.Track<number> Shadow blur sigma in local canvas units. Default: 0. Minimum: 0.
+---@field shadow_spread Kinematic.Track<number> Distance to expand the shadow silhouette before blurring, in local canvas units. Default: 0. Minimum: 0.
 ---@field shadow_color Kinematic.ColorTrack Shadow color. Default: [0, 0, 0, 0].
 local RegularPolygon2D = {}
 
@@ -1980,6 +1989,7 @@ local RegularPolygon2D = {}
 ---@field blur? Kinematic.TrackInput<number> Gaussian blur sigma in local canvas units. Default: 0. Minimum: 0.
 ---@field shadow_offset? Kinematic.TrackInput<Kinematic.Vec2>|{x?:Kinematic.TrackInput<number>,y?:Kinematic.TrackInput<number>} Shadow offset in local canvas units. Default: [0, 0].
 ---@field shadow_blur? Kinematic.TrackInput<number> Shadow blur sigma in local canvas units. Default: 0. Minimum: 0.
+---@field shadow_spread? Kinematic.TrackInput<number> Distance to expand the shadow silhouette before blurring, in local canvas units. Default: 0. Minimum: 0.
 ---@field shadow_color? Kinematic.TrackInput<Kinematic.Color>|{r?:Kinematic.TrackInput<number>,g?:Kinematic.TrackInput<number>,b?:Kinematic.TrackInput<number>,a?:Kinematic.TrackInput<number>} Shadow color. Default: [0, 0, 0, 0].
 
 --- Built-in regular polygon scene object.
@@ -2010,6 +2020,7 @@ function k.regular_polygon_2d(options) end
 ---@field blur Kinematic.Track<number> Gaussian blur sigma in local canvas units. Default: 0. Minimum: 0.
 ---@field shadow_offset Kinematic.Vec2Track Shadow offset in local canvas units. Default: [0, 0].
 ---@field shadow_blur Kinematic.Track<number> Shadow blur sigma in local canvas units. Default: 0. Minimum: 0.
+---@field shadow_spread Kinematic.Track<number> Distance to expand the shadow silhouette before blurring, in local canvas units. Default: 0. Minimum: 0.
 ---@field shadow_color Kinematic.ColorTrack Shadow color. Default: [0, 0, 0, 0].
 local Line2D = {}
 
@@ -2036,6 +2047,7 @@ local Line2D = {}
 ---@field blur? Kinematic.TrackInput<number> Gaussian blur sigma in local canvas units. Default: 0. Minimum: 0.
 ---@field shadow_offset? Kinematic.TrackInput<Kinematic.Vec2>|{x?:Kinematic.TrackInput<number>,y?:Kinematic.TrackInput<number>} Shadow offset in local canvas units. Default: [0, 0].
 ---@field shadow_blur? Kinematic.TrackInput<number> Shadow blur sigma in local canvas units. Default: 0. Minimum: 0.
+---@field shadow_spread? Kinematic.TrackInput<number> Distance to expand the shadow silhouette before blurring, in local canvas units. Default: 0. Minimum: 0.
 ---@field shadow_color? Kinematic.TrackInput<Kinematic.Color>|{r?:Kinematic.TrackInput<number>,g?:Kinematic.TrackInput<number>,b?:Kinematic.TrackInput<number>,a?:Kinematic.TrackInput<number>} Shadow color. Default: [0, 0, 0, 0].
 
 --- Built-in line scene object with independently animatable arrowheads.
@@ -2063,6 +2075,7 @@ function k.line_2d(options) end
 ---@field blur Kinematic.Track<number> Gaussian blur sigma in local canvas units. Default: 0. Minimum: 0.
 ---@field shadow_offset Kinematic.Vec2Track Shadow offset in local canvas units. Default: [0, 0].
 ---@field shadow_blur Kinematic.Track<number> Shadow blur sigma in local canvas units. Default: 0. Minimum: 0.
+---@field shadow_spread Kinematic.Track<number> Distance to expand the shadow silhouette before blurring, in local canvas units. Default: 0. Minimum: 0.
 ---@field shadow_color Kinematic.ColorTrack Shadow color. Default: [0, 0, 0, 0].
 local Image2D = {}
 
@@ -2092,6 +2105,7 @@ function Image2D:get_pixel_color(position) end
 ---@field blur? Kinematic.TrackInput<number> Gaussian blur sigma in local canvas units. Default: 0. Minimum: 0.
 ---@field shadow_offset? Kinematic.TrackInput<Kinematic.Vec2>|{x?:Kinematic.TrackInput<number>,y?:Kinematic.TrackInput<number>} Shadow offset in local canvas units. Default: [0, 0].
 ---@field shadow_blur? Kinematic.TrackInput<number> Shadow blur sigma in local canvas units. Default: 0. Minimum: 0.
+---@field shadow_spread? Kinematic.TrackInput<number> Distance to expand the shadow silhouette before blurring, in local canvas units. Default: 0. Minimum: 0.
 ---@field shadow_color? Kinematic.TrackInput<Kinematic.Color>|{r?:Kinematic.TrackInput<number>,g?:Kinematic.TrackInput<number>,b?:Kinematic.TrackInput<number>,a?:Kinematic.TrackInput<number>} Shadow color. Default: [0, 0, 0, 0].
 
 --- Image drawn inside a styled rectangular shape.
@@ -2136,6 +2150,7 @@ function k.image_2d(options) end
 ---@field blur Kinematic.Track<number> Gaussian blur sigma in local canvas units. Default: 0. Minimum: 0.
 ---@field shadow_offset Kinematic.Vec2Track Shadow offset in local canvas units. Default: [0, 0].
 ---@field shadow_blur Kinematic.Track<number> Shadow blur sigma in local canvas units. Default: 0. Minimum: 0.
+---@field shadow_spread Kinematic.Track<number> Distance to expand the shadow silhouette before blurring, in local canvas units. Default: 0. Minimum: 0.
 ---@field shadow_color Kinematic.ColorTrack Shadow color. Default: [0, 0, 0, 0].
 local Code = {}
 
@@ -2327,6 +2342,7 @@ function Code:find_all(text, match_case, match_whole_word) end
 ---@field blur? Kinematic.TrackInput<number> Gaussian blur sigma in local canvas units. Default: 0. Minimum: 0.
 ---@field shadow_offset? Kinematic.TrackInput<Kinematic.Vec2>|{x?:Kinematic.TrackInput<number>,y?:Kinematic.TrackInput<number>} Shadow offset in local canvas units. Default: [0, 0].
 ---@field shadow_blur? Kinematic.TrackInput<number> Shadow blur sigma in local canvas units. Default: 0. Minimum: 0.
+---@field shadow_spread? Kinematic.TrackInput<number> Distance to expand the shadow silhouette before blurring, in local canvas units. Default: 0. Minimum: 0.
 ---@field shadow_color? Kinematic.TrackInput<Kinematic.Color>|{r?:Kinematic.TrackInput<number>,g?:Kinematic.TrackInput<number>,b?:Kinematic.TrackInput<number>,a?:Kinematic.TrackInput<number>} Shadow color. Default: [0, 0, 0, 0].
 
 --- Built-in 2D code object with syntax coloring, animated edits, and emphasis.
@@ -2361,6 +2377,7 @@ function k.code(options) end
 ---@field blur Kinematic.Track<number> Gaussian blur sigma in local canvas units. Default: 0. Minimum: 0.
 ---@field shadow_offset Kinematic.Vec2Track Shadow offset in local canvas units. Default: [0, 0].
 ---@field shadow_blur Kinematic.Track<number> Shadow blur sigma in local canvas units. Default: 0. Minimum: 0.
+---@field shadow_spread Kinematic.Track<number> Distance to expand the shadow silhouette before blurring, in local canvas units. Default: 0. Minimum: 0.
 ---@field shadow_color Kinematic.ColorTrack Shadow color. Default: [0, 0, 0, 0].
 local Text2D = {}
 
@@ -2400,6 +2417,7 @@ function Text2D:fade(text) end
 ---@field blur? Kinematic.TrackInput<number> Gaussian blur sigma in local canvas units. Default: 0. Minimum: 0.
 ---@field shadow_offset? Kinematic.TrackInput<Kinematic.Vec2>|{x?:Kinematic.TrackInput<number>,y?:Kinematic.TrackInput<number>} Shadow offset in local canvas units. Default: [0, 0].
 ---@field shadow_blur? Kinematic.TrackInput<number> Shadow blur sigma in local canvas units. Default: 0. Minimum: 0.
+---@field shadow_spread? Kinematic.TrackInput<number> Distance to expand the shadow silhouette before blurring, in local canvas units. Default: 0. Minimum: 0.
 ---@field shadow_color? Kinematic.TrackInput<Kinematic.Color>|{r?:Kinematic.TrackInput<number>,g?:Kinematic.TrackInput<number>,b?:Kinematic.TrackInput<number>,a?:Kinematic.TrackInput<number>} Shadow color. Default: [0, 0, 0, 0].
 
 --- Built-in text scene object.
@@ -2433,6 +2451,7 @@ function k.text_2d(options) end
 ---@field blur Kinematic.Track<number> Gaussian blur sigma in local canvas units. Default: 0. Minimum: 0.
 ---@field shadow_offset Kinematic.Vec2Track Shadow offset in local canvas units. Default: [0, 0].
 ---@field shadow_blur Kinematic.Track<number> Shadow blur sigma in local canvas units. Default: 0. Minimum: 0.
+---@field shadow_spread Kinematic.Track<number> Distance to expand the shadow silhouette before blurring, in local canvas units. Default: 0. Minimum: 0.
 ---@field shadow_color Kinematic.ColorTrack Shadow color. Default: [0, 0, 0, 0].
 local Latex2D = {}
 
@@ -2478,6 +2497,7 @@ function Latex2D:select(marks) end
 ---@field blur? Kinematic.TrackInput<number> Gaussian blur sigma in local canvas units. Default: 0. Minimum: 0.
 ---@field shadow_offset? Kinematic.TrackInput<Kinematic.Vec2>|{x?:Kinematic.TrackInput<number>,y?:Kinematic.TrackInput<number>} Shadow offset in local canvas units. Default: [0, 0].
 ---@field shadow_blur? Kinematic.TrackInput<number> Shadow blur sigma in local canvas units. Default: 0. Minimum: 0.
+---@field shadow_spread? Kinematic.TrackInput<number> Distance to expand the shadow silhouette before blurring, in local canvas units. Default: 0. Minimum: 0.
 ---@field shadow_color? Kinematic.TrackInput<Kinematic.Color>|{r?:Kinematic.TrackInput<number>,g?:Kinematic.TrackInput<number>,b?:Kinematic.TrackInput<number>,a?:Kinematic.TrackInput<number>} Shadow color. Default: [0, 0, 0, 0].
 
 --- Built-in LaTeX math scene object, rendered with embedded KaTeX fonts.
@@ -2503,6 +2523,7 @@ function k.latex_2d(options) end
 ---@field blur Kinematic.Track<number> Gaussian blur sigma in local canvas units. Default: 0. Minimum: 0.
 ---@field shadow_offset Kinematic.Vec2Track Shadow offset in local canvas units. Default: [0, 0].
 ---@field shadow_blur Kinematic.Track<number> Shadow blur sigma in local canvas units. Default: 0. Minimum: 0.
+---@field shadow_spread Kinematic.Track<number> Distance to expand the shadow silhouette before blurring, in local canvas units. Default: 0. Minimum: 0.
 ---@field shadow_color Kinematic.ColorTrack Shadow color. Default: [0, 0, 0, 0].
 local Group2D = {}
 
@@ -2521,6 +2542,7 @@ local Group2D = {}
 ---@field blur? Kinematic.TrackInput<number> Gaussian blur sigma in local canvas units. Default: 0. Minimum: 0.
 ---@field shadow_offset? Kinematic.TrackInput<Kinematic.Vec2>|{x?:Kinematic.TrackInput<number>,y?:Kinematic.TrackInput<number>} Shadow offset in local canvas units. Default: [0, 0].
 ---@field shadow_blur? Kinematic.TrackInput<number> Shadow blur sigma in local canvas units. Default: 0. Minimum: 0.
+---@field shadow_spread? Kinematic.TrackInput<number> Distance to expand the shadow silhouette before blurring, in local canvas units. Default: 0. Minimum: 0.
 ---@field shadow_color? Kinematic.TrackInput<Kinematic.Color>|{r?:Kinematic.TrackInput<number>,g?:Kinematic.TrackInput<number>,b?:Kinematic.TrackInput<number>,a?:Kinematic.TrackInput<number>} Shadow color. Default: [0, 0, 0, 0].
 
 --- Transformable scene object that groups an ordered set of child objects.
@@ -2545,6 +2567,7 @@ function k.group_2d(options) end
 ---@field blur Kinematic.Track<number> Gaussian blur sigma in local canvas units. Default: 0. Minimum: 0.
 ---@field shadow_offset Kinematic.Vec2Track Shadow offset in local canvas units. Default: [0, 0].
 ---@field shadow_blur Kinematic.Track<number> Shadow blur sigma in local canvas units. Default: 0. Minimum: 0.
+---@field shadow_spread Kinematic.Track<number> Distance to expand the shadow silhouette before blurring, in local canvas units. Default: 0. Minimum: 0.
 ---@field shadow_color Kinematic.ColorTrack Shadow color. Default: [0, 0, 0, 0].
 local Container2D = {}
 
@@ -2565,6 +2588,7 @@ local Container2D = {}
 ---@field blur? Kinematic.TrackInput<number> Gaussian blur sigma in local canvas units. Default: 0. Minimum: 0.
 ---@field shadow_offset? Kinematic.TrackInput<Kinematic.Vec2>|{x?:Kinematic.TrackInput<number>,y?:Kinematic.TrackInput<number>} Shadow offset in local canvas units. Default: [0, 0].
 ---@field shadow_blur? Kinematic.TrackInput<number> Shadow blur sigma in local canvas units. Default: 0. Minimum: 0.
+---@field shadow_spread? Kinematic.TrackInput<number> Distance to expand the shadow silhouette before blurring, in local canvas units. Default: 0. Minimum: 0.
 ---@field shadow_color? Kinematic.TrackInput<Kinematic.Color>|{r?:Kinematic.TrackInput<number>,g?:Kinematic.TrackInput<number>,b?:Kinematic.TrackInput<number>,a?:Kinematic.TrackInput<number>} Shadow color. Default: [0, 0, 0, 0].
 
 --- A two-dimensional node that lays out its children procedurally.
@@ -2635,6 +2659,7 @@ function k.canvas_2d(options) end
 ---@field blur Kinematic.Track<number> Gaussian blur sigma in local canvas units. Default: 0. Minimum: 0.
 ---@field shadow_offset Kinematic.Vec2Track Shadow offset in local canvas units. Default: [0, 0].
 ---@field shadow_blur Kinematic.Track<number> Shadow blur sigma in local canvas units. Default: 0. Minimum: 0.
+---@field shadow_spread Kinematic.Track<number> Distance to expand the shadow silhouette before blurring, in local canvas units. Default: 0. Minimum: 0.
 ---@field shadow_color Kinematic.ColorTrack Shadow color. Default: [0, 0, 0, 0].
 local Projection2D = {}
 
@@ -2658,6 +2683,7 @@ local Projection2D = {}
 ---@field blur? Kinematic.TrackInput<number> Gaussian blur sigma in local canvas units. Default: 0. Minimum: 0.
 ---@field shadow_offset? Kinematic.TrackInput<Kinematic.Vec2>|{x?:Kinematic.TrackInput<number>,y?:Kinematic.TrackInput<number>} Shadow offset in local canvas units. Default: [0, 0].
 ---@field shadow_blur? Kinematic.TrackInput<number> Shadow blur sigma in local canvas units. Default: 0. Minimum: 0.
+---@field shadow_spread? Kinematic.TrackInput<number> Distance to expand the shadow silhouette before blurring, in local canvas units. Default: 0. Minimum: 0.
 ---@field shadow_color? Kinematic.TrackInput<Kinematic.Color>|{r?:Kinematic.TrackInput<number>,g?:Kinematic.TrackInput<number>,b?:Kinematic.TrackInput<number>,a?:Kinematic.TrackInput<number>} Shadow color. Default: [0, 0, 0, 0].
 
 --- 2D rectangle sampling the premultiplied output of a canvas.
@@ -3430,6 +3456,7 @@ function k.spot_light(options) end
 ---@field blur? Kinematic.TrackInput<number> Gaussian blur sigma in local canvas units. Default: 0. Minimum: 0.
 ---@field shadow_offset? Kinematic.TrackInput<Kinematic.Vec2>|{x?:Kinematic.TrackInput<number>,y?:Kinematic.TrackInput<number>} Shadow offset in local canvas units. Default: [0, 0].
 ---@field shadow_blur? Kinematic.TrackInput<number> Shadow blur sigma in local canvas units. Default: 0. Minimum: 0.
+---@field shadow_spread? Kinematic.TrackInput<number> Distance to expand the shadow silhouette before blurring, in local canvas units. Default: 0. Minimum: 0.
 ---@field shadow_color? Kinematic.TrackInput<Kinematic.Color>|{r?:Kinematic.TrackInput<number>,g?:Kinematic.TrackInput<number>,b?:Kinematic.TrackInput<number>,a?:Kinematic.TrackInput<number>} Shadow color. Default: [0, 0, 0, 0].
 
 --- Built-in regular polygon scene object.
@@ -3637,6 +3664,7 @@ function k.cone(options) end
 ---@field blur Kinematic.Track<number> Gaussian blur sigma in local canvas units. Default: 0. Minimum: 0.
 ---@field shadow_offset Kinematic.Vec2Track Shadow offset in local canvas units. Default: [0, 0].
 ---@field shadow_blur Kinematic.Track<number> Shadow blur sigma in local canvas units. Default: 0. Minimum: 0.
+---@field shadow_spread Kinematic.Track<number> Distance to expand the shadow silhouette before blurring, in local canvas units. Default: 0. Minimum: 0.
 ---@field shadow_color Kinematic.ColorTrack Shadow color. Default: [0, 0, 0, 0].
 ---@field auto_update Kinematic.Track<boolean> Whether [`SimulationState::on_update`] runs automatically on project frames. Drawing is unaffected, so a paused simulation keeps showing its latest state. During seek replay, the value is sampled from its historical track at every frame. Default: true.
 local Script2D = {}
@@ -3680,6 +3708,7 @@ function Script2D:mutate(callback) end
 ---@field blur number Gaussian blur sigma in local canvas units. Default: 0. Minimum: 0.
 ---@field shadow_offset Kinematic.Vec2 Shadow offset in local canvas units. Default: [0, 0].
 ---@field shadow_blur number Shadow blur sigma in local canvas units. Default: 0. Minimum: 0.
+---@field shadow_spread number Distance to expand the shadow silhouette before blurring, in local canvas units. Default: 0. Minimum: 0.
 ---@field shadow_color Kinematic.Color Shadow color. Default: [0, 0, 0, 0].
 ---@field auto_update boolean Whether [`SimulationState::on_update`] runs automatically on project frames. Drawing is unaffected, so a paused simulation keeps showing its latest state. During seek replay, the value is sampled from its historical track at every frame. Default: true.
 
@@ -3701,6 +3730,7 @@ function Script2D:mutate(callback) end
 ---@field blur? Kinematic.TrackInput<number> Gaussian blur sigma in local canvas units. Default: 0. Minimum: 0.
 ---@field shadow_offset? Kinematic.TrackInput<Kinematic.Vec2>|{x?:Kinematic.TrackInput<number>,y?:Kinematic.TrackInput<number>} Shadow offset in local canvas units. Default: [0, 0].
 ---@field shadow_blur? Kinematic.TrackInput<number> Shadow blur sigma in local canvas units. Default: 0. Minimum: 0.
+---@field shadow_spread? Kinematic.TrackInput<number> Distance to expand the shadow silhouette before blurring, in local canvas units. Default: 0. Minimum: 0.
 ---@field shadow_color? Kinematic.TrackInput<Kinematic.Color>|{r?:Kinematic.TrackInput<number>,g?:Kinematic.TrackInput<number>,b?:Kinematic.TrackInput<number>,a?:Kinematic.TrackInput<number>} Shadow color. Default: [0, 0, 0, 0].
 ---@field auto_update? Kinematic.TrackInput<boolean> Whether [`SimulationState::on_update`] runs automatically on project frames. Drawing is unaffected, so a paused simulation keeps showing its latest state. During seek replay, the value is sampled from its historical track at every frame. Default: true.
 
