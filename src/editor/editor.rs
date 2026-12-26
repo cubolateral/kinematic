@@ -78,10 +78,15 @@ struct InspectorEdit {
 pub(crate) struct InspectorEdits(Vec<InspectorEdit>);
 
 impl InspectorEdits {
-    pub(crate) fn contains(&self, entity: hecs::Entity, target: &TrackStorage) -> bool {
+    pub(crate) fn original(
+        &self,
+        entity: hecs::Entity,
+        target: &TrackStorage,
+    ) -> Option<&TrackValue> {
         self.0
             .iter()
-            .any(|edit| edit.entity == entity && edit.target.same(target))
+            .find(|edit| edit.entity == entity && edit.target.same(target))
+            .map(|edit| &edit.original)
     }
 
     pub(crate) fn record(
@@ -90,7 +95,7 @@ impl InspectorEdits {
         target: TrackStorage,
         original: TrackValue,
     ) {
-        if !self.contains(entity, &target) {
+        if self.original(entity, &target).is_none() {
             self.0.push(InspectorEdit {
                 entity,
                 target,
@@ -2615,7 +2620,7 @@ mod tests {
 
         assert_eq!(dynamic.get(&scene.world(), entity), TrackValue::F32(1.0));
         assert_eq!(target.get(&scene.world(), entity), original);
-        assert!(!edits.contains(entity, &target));
+        assert!(edits.original(entity, &target).is_none());
         assert_ne!(scene.render_key(), render_key);
     }
 
@@ -2638,7 +2643,7 @@ mod tests {
         edits.reset_all(&scene);
 
         assert_eq!(object.get_uniform::<f32>("amount"), 0.25);
-        assert!(!edits.contains(entity, &target));
+        assert!(edits.original(entity, &target).is_none());
     }
 
     #[test]

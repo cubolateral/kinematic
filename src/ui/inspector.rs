@@ -26,6 +26,7 @@ pub(super) struct State {
 struct RotationEdit {
     quaternion: glam::Quat,
     euler: [f32; 3],
+    raw: [f32; 4],
     mode: usize,
 }
 
@@ -34,6 +35,7 @@ impl RotationEdit {
         Self {
             quaternion,
             euler: euler_degrees(quaternion),
+            raw: quaternion.to_array(),
             mode: 0,
         }
     }
@@ -42,6 +44,7 @@ impl RotationEdit {
         if self.quaternion != quaternion {
             self.quaternion = quaternion;
             self.euler = euler_degrees(quaternion);
+            self.raw = quaternion.to_array();
         }
     }
 }
@@ -159,7 +162,7 @@ pub(super) fn draw(
                     target.name(),
                     &mut value,
                     Some(&target),
-                    inspector_edits.contains(entity, &target),
+                    inspector_edits.original(entity, &target),
                 );
 
                 if edit.changed {
@@ -199,11 +202,148 @@ fn edit_value(
     name: &str,
     value: &mut TrackValue,
     track: Option<&TrackStorage>,
-    show_reset: bool,
+    original: Option<&TrackValue>,
 ) -> properties::Edit {
-    properties::row(ui, name, show_reset, || {
-        edit_value_input(ui, state, "##value", value, track)
-    })
+    let changed = match value {
+        TrackValue::Vector2(v) => edit_float_components(
+            ui,
+            &mut state.numeric,
+            name,
+            v.to_array(),
+            channels(original),
+            ["x", "y"],
+            "",
+        )
+        .is_some_and(|values| {
+            *v = values.into();
+            true
+        }),
+        TrackValue::Vector3(v) => edit_float_components(
+            ui,
+            &mut state.numeric,
+            name,
+            v.to_array(),
+            channels(original),
+            ["x", "y", "z"],
+            "",
+        )
+        .is_some_and(|values| {
+            *v = values.into();
+            true
+        }),
+        TrackValue::Quad(v) => edit_float_components(
+            ui,
+            &mut state.numeric,
+            name,
+            v.to_array(),
+            channels(original),
+            ["a", "b", "c", "d"],
+            "",
+        )
+        .is_some_and(|values| {
+            *v = values.into();
+            true
+        }),
+        TrackValue::Quaternion(v) => ui.group(|| edit_rotation(ui, state, name, v, original)),
+        _ => {
+            return properties::row(ui, name, original.is_some(), || {
+                edit_value_input(ui, state, "##value", value, track)
+            });
+        }
+    };
+
+    properties::Edit {
+        changed,
+        ..Default::default()
+    }
+}
+
+fn channels<const N: usize>(original: Option<&TrackValue>) -> Option<[f32; N]> {
+    original.map(|value| std::array::from_fn(|i| value.channel(i as u8)))
+}
+
+fn edit_rotation(
+    ui: &dear_imgui_rs::Ui,
+    state: &mut State,
+    name: &str,
+    value: &mut glam::Quat,
+    original: Option<&TrackValue>,
+) -> bool {
+    let _id = ui.push_id(name);
+    let id = ui.get_id("rotation_mode");
+    let rotation = state
+        .rotations
+        .entry(id)
+        .or_insert_with(|| RotationEdit::new(*value));
+    rotation.sync(*value);
+
+    let mut mode = rotation.mode;
+    let original = match original {
+        Some(TrackValue::Quaternion(value)) => Some(*value),
+        _ => None,
+    };
+    let changed = if mode == 0 {
+        let baseline = original.map(euler_degrees);
+        edit_float_components(
+            ui,
+            &mut state.numeric,
+            name,
+            rotation.euler,
+            baseline,
+            ["x", "y", "z"],
+            "°",
+        )
+        .is_some_and(|angles| {
+            *value = if Some(angles) == baseline {
+                original.unwrap()
+            } else {
+                quaternion_from_degrees(angles)
+            };
+            let rotation = state.rotations.get_mut(&id).unwrap();
+            rotation.quaternion = *value;
+            rotation.euler = angles;
+            rotation.raw = value.to_array();
+            true
+        })
+    } else {
+        let baseline = original.map(|value| value.to_array());
+        edit_float_components(
+            ui,
+            &mut state.numeric,
+            name,
+            rotation.raw,
+            baseline,
+            ["x", "y", "z", "w"],
+            "",
+        )
+        .is_some_and(|raw| {
+            *value = if Some(raw) == baseline {
+                original.unwrap()
+            } else {
+                normalized_quaternion(glam::Quat::from_array(raw))
+            };
+            let rotation = state.rotations.get_mut(&id).unwrap();
+            rotation.quaternion = *value;
+            rotation.raw = raw;
+            rotation.euler = euler_degrees(*value);
+            true
+        })
+    };
+
+    let mode_edit = properties::row(ui, "", false, || {
+        let changed = controls::choice(ui, "##rotation_mode", &mut mode, &["Euler", "Quaternion"]);
+
+        if ui.is_item_hovered() {
+            widgets::tooltip(ui, "Euler angles use degrees and XYZ rotation order");
+        }
+
+        changed
+    });
+    if mode_edit.changed {
+        state.rotations.get_mut(&id).unwrap().mode = mode;
+    }
+
+    changed
 }
 
 fn edit_value_input(
@@ -254,17 +394,6 @@ fn edit_value_input(
                 max.as_ref(),
             )
         }
-        TrackValue::Quad(v) => {
-            let mut values = v.to_array();
-
-            if edit_float_components(ui, state, name, &mut values, ["a", "b", "c", "d"], "") {
-                *v = values.into();
-
-                true
-            } else {
-                false
-            }
-        }
         TrackValue::U32(v) => numbers::drag(
             ui,
             &mut state.numeric,
@@ -297,76 +426,11 @@ fn edit_value_input(
                 _ => None,
             },
         ),
-        TrackValue::Vector2(v) => {
-            let mut values = v.to_array();
-
-            if edit_float_components(ui, state, name, &mut values, ["x", "y"], "") {
-                *v = values.into();
-
-                true
-            } else {
-                false
-            }
-        }
-        TrackValue::Vector3(v) => {
-            let mut values = v.to_array();
-
-            if edit_float_components(ui, state, name, &mut values, ["x", "y", "z"], "") {
-                *v = values.into();
-
-                true
-            } else {
-                false
-            }
-        }
-        TrackValue::Quaternion(v) => {
-            let id = ui.get_id("rotation_mode");
-            let rotation = state
-                .rotations
-                .entry(id)
-                .or_insert_with(|| RotationEdit::new(*v));
-
-            rotation.sync(*v);
-
-            let mut mode = rotation.mode;
-            let changed = if mode == 0 {
-                let mut values = rotation.euler;
-
-                if edit_float_components(ui, state, name, &mut values, ["x", "y", "z"], "°") {
-                    *v = quaternion_from_degrees(values);
-
-                    let rotation = state.rotations.get_mut(&id).unwrap();
-
-                    rotation.quaternion = *v;
-                    rotation.euler = values;
-
-                    true
-                } else {
-                    false
-                }
-            } else {
-                let mut values = v.to_array();
-
-                if edit_float_components(ui, state, name, &mut values, ["x", "y", "z", "w"], "") {
-                    *v = normalized_quaternion(glam::Quat::from_array(values));
-
-                    state.rotations.get_mut(&id).unwrap().sync(*v);
-
-                    true
-                } else {
-                    false
-                }
-            };
-
-            if controls::choice(ui, "##rotation_mode", &mut mode, &["Euler", "Quaternion"]) {
-                state.rotations.get_mut(&id).unwrap().mode = mode;
-            }
-
-            if ui.is_item_hovered() {
-                widgets::tooltip(ui, "Euler angles use degrees and XYZ rotation order");
-            }
-
-            changed
+        TrackValue::Vector2(_)
+        | TrackValue::Vector3(_)
+        | TrackValue::Quad(_)
+        | TrackValue::Quaternion(_) => {
+            unreachable!("Compound values are edited as a group.")
         }
         TrackValue::Color(v)
         | TrackValue::Paint(Paint {
@@ -420,20 +484,20 @@ fn edit_value_input(
 
 fn edit_float_components<const N: usize>(
     ui: &dear_imgui_rs::Ui,
-    state: &mut State,
+    numeric: &mut numbers::State,
     name: &str,
-    values: &mut [f32; N],
+    mut values: [f32; N],
+    original: Option<[f32; N]>,
     prefixes: [&str; N],
     unit: &str,
-) -> bool {
-    properties::components(ui, values, prefixes, |prefix, value| {
-        let label = format!("{name}:{prefix}");
+) -> Option<[f32; N]> {
+    properties::compound(ui, name, &mut values, prefixes, original, |_, value| {
         let format = format!("{}{unit}", numbers::float_format(*value));
 
         numbers::drag(
             ui,
-            &mut state.numeric,
-            &label,
+            numeric,
+            "##value",
             value,
             if unit.is_empty() { 0.01 } else { 0.1 },
             &format,
@@ -441,6 +505,7 @@ fn edit_float_components<const N: usize>(
             None,
         )
     })
+    .then_some(values)
 }
 
 fn euler_degrees(quaternion: glam::Quat) -> [f32; 3] {
@@ -498,7 +563,7 @@ mod tests {
                                 "Position with a name too long for this narrow inspector",
                                 &mut vector,
                                 None,
-                                true
+                                Some(&TrackValue::Vector2(glam::Vec2::ZERO))
                             )
                             .changed
                         );
@@ -513,7 +578,7 @@ mod tests {
                             let _id = ui.push_id("without_reset");
 
                             assert!(
-                                !edit_value(ui, &mut state, "Position", &mut vector, None, false)
+                                !edit_value(ui, &mut state, "Position", &mut vector, None, None)
                                     .changed
                             );
                             assert_eq!(ui.item_rect_size(), size);
@@ -523,12 +588,12 @@ mod tests {
                     let _id = ui.push_id("rotation");
 
                     assert!(
-                        !edit_value(ui, &mut state, "Rotation", &mut quaternion, None, false)
+                        !edit_value(ui, &mut state, "Rotation", &mut quaternion, None, None)
                             .changed
                     );
 
                     if frame == 1 {
-                        assert!(ui.item_rect_size()[1] >= ui.frame_height() * 5.0);
+                        assert!(ui.item_rect_size()[1] >= ui.frame_height() * 4.0);
                     }
                 });
 

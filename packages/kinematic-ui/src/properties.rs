@@ -13,6 +13,33 @@ pub fn row(
     show_reset: bool,
     input: impl FnOnce() -> bool,
 ) -> Edit {
+    layout(
+        ui,
+        name,
+        || {
+            label(ui, name, show_reset);
+            show_reset && reset_button(ui)
+        },
+        || {
+            let _width = ui.push_item_width(-1.0);
+            let (changed, committed) = ui.group(|| (input(), ui.is_item_deactivated_after_edit()));
+
+            (changed, committed)
+        },
+    )
+    .map_or_else(Edit::default, |(reset, (changed, committed))| Edit {
+        changed,
+        reset,
+        committed: committed || reset,
+    })
+}
+
+fn layout<L, R>(
+    ui: &dear_imgui_rs::Ui,
+    name: &str,
+    left: impl FnOnce() -> L,
+    right: impl FnOnce() -> R,
+) -> Option<(L, R)> {
     let _id = ui.push_id(name);
     let width = ui.content_region_avail_width().max(1.0);
 
@@ -26,7 +53,7 @@ pub fn row(
             [width, 0.0],
             0.0,
         ) else {
-            return Edit::default();
+            return None;
         };
 
         ui.table_setup_column_stretch_weight("Name", dear_imgui_rs::TableColumnFlags::empty(), 0.4);
@@ -37,16 +64,26 @@ pub fn row(
         );
         ui.table_next_column();
 
-        let position = ui.cursor_screen_pos();
-        let name_width = ui.content_region_avail_width();
-        let reset_width = if show_reset {
-            ui.frame_height() + 4.0
-        } else {
-            0.0
-        };
-        let text_width = (name_width - reset_width).max(0.0);
+        let left = left();
+        ui.table_next_column();
+
+        Some((left, right()))
+    })
+}
+
+fn label(ui: &dear_imgui_rs::Ui, name: &str, reserve_reset: bool) {
+    let position = ui.cursor_screen_pos();
+    let name_width = ui.content_region_avail_width();
+    let reset_width = if reserve_reset {
+        ui.frame_height() + 4.0
+    } else {
+        0.0
+    };
+    let text_width = (name_width - reset_width).max(0.0);
+
+    {
         let draw = ui.get_window_draw_list();
-        let clip = draw.push_clip_rect(
+        let _clip = draw.push_clip_rect(
             position,
             [position[0] + text_width, position[1] + ui.frame_height()],
             true,
@@ -60,43 +97,26 @@ pub fn row(
             ui.get_color_u32(dear_imgui_rs::StyleColor::Text),
             name,
         );
+    }
 
-        drop(clip);
-        drop(draw);
+    ui.dummy([text_width, ui.frame_height()]);
+}
 
-        ui.dummy([text_width, ui.frame_height()]);
+fn reset_button(ui: &dear_imgui_rs::Ui) -> bool {
+    let y = ui.item_rect_min()[1];
+    ui.same_line_with_spacing(0.0, 0.0);
+    let x = ui.cursor_screen_pos()[0];
+    ui.set_cursor_screen_pos([
+        x + (ui.content_region_avail_width() - ui.frame_height()).max(0.0),
+        y,
+    ]);
+    let reset = controls::text_button(ui, icons::RESET, [ui.frame_height(); 2]);
 
-        let mut reset = false;
+    if ui.is_item_hovered() {
+        crate::widgets::tooltip(ui, "Reset to the default value");
+    }
 
-        if show_reset {
-            ui.same_line_with_spacing(0.0, 0.0);
-            ui.set_cursor_screen_pos([
-                position[0] + (name_width - ui.frame_height()).max(0.0),
-                position[1],
-            ]);
-
-            reset = controls::text_button(ui, icons::RESET, [ui.frame_height(); 2]);
-
-            if ui.is_item_hovered() {
-                crate::widgets::tooltip(ui, "Reset to the default value");
-            }
-        }
-
-        ui.table_next_column();
-
-        let _width = ui.push_item_width(-1.0);
-        let (changed, committed) = ui.group(|| {
-            let changed = input();
-
-            (changed, ui.is_item_deactivated_after_edit())
-        });
-
-        Edit {
-            changed,
-            reset,
-            committed: committed || reset,
-        }
-    })
+    reset
 }
 
 pub fn field<T: PartialEq>(
@@ -128,13 +148,7 @@ pub fn components<T, const N: usize>(
 
         ui.align_text_to_frame_padding();
 
-        let color = match name {
-            "x" | "a" => [0.9, 0.45, 0.3, 1.0],
-            "y" | "b" => [0.45, 0.8, 0.4, 1.0],
-            "z" | "c" => [0.4, 0.65, 0.95, 1.0],
-            "w" => [0.8, 0.65, 0.9, 1.0],
-            _ => ui.style_color(dear_imgui_rs::StyleColor::Text),
-        };
+        let color = component_color(ui, name);
 
         ui.text_colored(color, name);
         ui.same_line_with_spacing(0.0, 6.0);
@@ -144,6 +158,107 @@ pub fn components<T, const N: usize>(
     }
 
     changed
+}
+
+fn component_color(ui: &dear_imgui_rs::Ui, name: &str) -> [f32; 4] {
+    match name {
+        "x" | "a" => [0.9, 0.45, 0.3, 1.0],
+        "y" | "b" => [0.45, 0.8, 0.4, 1.0],
+        "z" | "c" => [0.4, 0.65, 0.95, 1.0],
+        "w" | "d" => [0.8, 0.65, 0.9, 1.0],
+        _ => ui.style_color(dear_imgui_rs::StyleColor::Text),
+    }
+}
+
+pub fn compound<const N: usize>(
+    ui: &dear_imgui_rs::Ui,
+    name: &str,
+    values: &mut [f32; N],
+    names: [&str; N],
+    original: Option<[f32; N]>,
+    mut input: impl FnMut(&str, &mut f32) -> bool,
+) -> bool {
+    use dear_imgui_rs::{StyleColor, StyleVar};
+
+    let edited = std::array::from_fn::<_, N, _>(|i| {
+        original.is_some_and(|original| values[i] != original[i])
+    });
+    let style = ui.clone_style();
+    let channel_spacing = [style.item_spacing()[0], 0.0];
+    let Some((resets, changed)) = layout(
+        ui,
+        name,
+        || {
+            let _spacing = ui.push_style_var(StyleVar::ItemSpacing(channel_spacing));
+
+            std::array::from_fn::<_, N, _>(|i| {
+                let _id = ui.push_id(names[i]);
+                label(ui, if i == 0 { name } else { "" }, edited[i]);
+
+                edited[i] && reset_button(ui)
+            })
+        },
+        || {
+            let _spacing = ui.push_style_var(StyleVar::ItemSpacing(channel_spacing));
+            let origin = ui.cursor_screen_pos();
+            let width = ui.content_region_avail_width().max(1.0);
+            let height = ui.frame_height();
+
+            ui.get_window_draw_list()
+                .add_rect(
+                    origin,
+                    [origin[0] + width, origin[1] + height * N as f32],
+                    ui.get_color_u32(StyleColor::FrameBg),
+                )
+                .rounding(style.frame_rounding())
+                .filled(true)
+                .build();
+
+            let _background = ui.push_style_color(StyleColor::FrameBg, [0.0; 4]);
+            let padding = style.frame_padding();
+            let label_width = names
+                .iter()
+                .map(|name| text_size(ui, name)[0])
+                .fold(0.0, f32::max);
+            let label_inset = padding[0] + style.item_inner_spacing()[0];
+            let offset = (label_inset + label_width + padding[0]).min(width * 0.25);
+            let mut changed = false;
+
+            for (value, name) in values.iter_mut().zip(names) {
+                let _id = ui.push_id(name);
+                let position = ui.cursor_screen_pos();
+                ui.set_cursor_pos_x(ui.cursor_pos_x() + offset);
+                ui.set_next_item_width((width - 2.0 * offset).max(1.0));
+                changed |= input(name, value);
+
+                let draw = ui.get_window_draw_list();
+                let _clip = draw.push_clip_rect(
+                    position,
+                    [position[0] + offset, position[1] + height],
+                    true,
+                );
+                draw.add_text(
+                    [position[0] + label_inset, position[1] + padding[1]],
+                    ui.get_color_u32_from_rgba(component_color(ui, name)),
+                    name,
+                );
+            }
+
+            changed
+        },
+    ) else {
+        return false;
+    };
+
+    if let Some(original) = original {
+        for (i, reset) in resets.into_iter().enumerate() {
+            if reset {
+                values[i] = original[i];
+            }
+        }
+    }
+
+    changed || resets.into_iter().any(|reset| reset)
 }
 
 pub fn read_only(ui: &dear_imgui_rs::Ui, name: &str, value: &str) {
@@ -183,6 +298,69 @@ pub fn slider(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn compound_reset_restores_only_the_clicked_channel() {
+        let _lock = crate::TEST_LOCK.lock().unwrap();
+        let mut context = dear_imgui_rs::Context::create();
+        context.set_ini_filename(None::<&str>).unwrap();
+        context
+            .font_atlas()
+            .try_claim_legacy_renderer()
+            .unwrap()
+            .build();
+        context.io_mut().set_display_size([640.0, 480.0]);
+
+        let mut values = [10.0, 20.0];
+        let mut reset = [0.0; 2];
+
+        for frame in 0..5 {
+            if frame >= 2 {
+                context.io_mut().add_mouse_pos_event(reset);
+            }
+            if frame >= 3 {
+                context
+                    .io_mut()
+                    .add_mouse_button_event(dear_imgui_rs::MouseButton::Left, frame == 3);
+            }
+
+            let ui = context.frame();
+            ui.window("Compound reset test")
+                .position([0.0, 0.0], dear_imgui_rs::Condition::Always)
+                .size([360.0, 200.0], dear_imgui_rs::Condition::Always)
+                .build(|| {
+                    compound(
+                        ui,
+                        "Position",
+                        &mut values,
+                        ["x", "y"],
+                        Some([1.0, 2.0]),
+                        |name, _| {
+                            let height = ui.frame_height();
+                            if name == "y" {
+                                let position = ui.cursor_screen_pos();
+                                let style = ui.clone_style();
+                                let label_width = text_size(ui, "x")[0].max(text_size(ui, "y")[0]);
+                                reset = [
+                                    position[0]
+                                        - label_width
+                                        - 2.0
+                                            * (style.frame_padding()[0] + style.cell_padding()[0])
+                                        - style.item_inner_spacing()[0]
+                                        - height * 0.5,
+                                    position[1] + height * 0.5,
+                                ];
+                            }
+                            ui.dummy([1.0, height]);
+                            false
+                        },
+                    );
+                });
+            context.end_frame();
+        }
+
+        assert_eq!(values, [10.0, 2.0]);
+    }
 
     #[test]
     fn property_sliders_commit_on_release() {

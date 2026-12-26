@@ -72,6 +72,9 @@ Pause before changing properties. An Inspector edit applies only at the current 
 does not change Lua or save to the project, and it disappears when playback resumes, the
 timeline moves, or the scene reloads. This also applies to objects with explicit IDs. To
 keep a value, update the constructor options or add an animation in code.
+Vectors, quads, and rotations show a reset button beside each edited channel.
+Click it to restore that channel alone. Quaternion values are normalized for
+the scene after editing or resetting a channel.
 
 **Shader Uniforms** shows the current values of active scalar and floating-point
 vector uniforms, including those declared only in GLSL. You can preview edits
