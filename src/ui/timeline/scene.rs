@@ -85,6 +85,31 @@ pub(super) fn draw(
     }
 
     for (index, _, range, events) in &scenes {
+        for (event_index, (_, _, creation_time, stored_duration)) in events.iter().enumerate() {
+            let drag = state
+                .event_drag()
+                .filter(|drag| drag.scene == *index && drag.event == event_index);
+            let duration = drag.map_or(*stored_duration, |drag| drag.duration);
+            let global_start = range[0] + creation_time;
+            let global_end = global_start + duration;
+
+            if global_end < time.start || global_start > time.end {
+                continue;
+            }
+
+            painting::event_span(
+                ui,
+                draw_list,
+                [
+                    time.x(layout, global_start.max(time.start)),
+                    top + EVENT_HEIGHT,
+                ],
+                [time.x(layout, global_end.min(time.end)), top + SCENE_HEIGHT],
+            );
+        }
+    }
+
+    for (index, _, range, events) in &scenes {
         for (event_index, (file_event, event_name, creation_time, stored_duration)) in
             events.iter().enumerate()
         {
@@ -104,8 +129,6 @@ pub(super) fn draw(
                 top + EVENT_HEIGHT,
             ];
             let duration_max = [time.x(layout, global_end.min(time.end)), top + SCENE_HEIGHT];
-
-            painting::event_span(ui, draw_list, duration_min, duration_max);
 
             let text_size = text_size(ui, event_name);
             let handle_min = [time.x(layout, global_end), top + EVENT_HEIGHT];
