@@ -64,6 +64,10 @@ Selection and navigation overlays do not appear in the MP4.
 
 ## Inspect and try a value
 
+Click a component heading to collapse or expand its properties. Groups start expanded.
+The Inspector remembers their state by group name while the project is open, including
+when you reload the scene.
+
 Pause before changing properties. An Inspector edit applies only at the current time. It
 does not change Lua or save to the project, and it disappears when playback resumes, the
 timeline moves, or the scene reloads. This also applies to objects with explicit IDs. To

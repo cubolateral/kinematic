@@ -1,9 +1,9 @@
 //! Hierarchy rows shared by editor trees; application objects stay with the caller.
 
-use crate::widgets::text_size;
+use crate::{disclosure, widgets::text_size};
+
 const ROW_HEIGHT: f32 = 24.0;
-const INDENT: f32 = 16.0;
-const NAME_SPACING: f32 = 4.0;
+const INDENT: f32 = disclosure::WIDTH;
 
 pub struct Row<'a> {
     pub label: &'a str,
@@ -89,7 +89,7 @@ pub fn row(ui: &dear_imgui_rs::Ui, row: Row<'_>) -> Response {
     }
 
     draw_list.add_text(
-        [arrow_x + INDENT + NAME_SPACING, text_y],
+        [arrow_x + disclosure::LABEL_OFFSET, text_y],
         ui.get_color_u32(if row.highlighted {
             dear_imgui_rs::StyleColor::CheckMark
         } else {
@@ -160,20 +160,12 @@ pub fn row(ui: &dear_imgui_rs::Ui, row: Row<'_>) -> Response {
 }
 
 fn draw_arrow(ui: &dear_imgui_rs::Ui, position: [f32; 2], expanded: bool, clicked: bool) -> bool {
-    let icon = if expanded {
-        crate::icons::CHEVRON_DOWN
-    } else {
-        crate::icons::CHEVRON_RIGHT
-    };
-    let size = text_size(ui, icon);
-
-    ui.get_window_draw_list().add_text(
-        [
-            position[0] + (INDENT - size[0]) * 0.5,
-            position[1] + (ROW_HEIGHT - size[1]) * 0.5,
-        ],
-        ui.get_color_u32(dear_imgui_rs::StyleColor::TextDisabled),
-        icon,
+    disclosure::draw(
+        ui,
+        &ui.get_window_draw_list(),
+        position,
+        [INDENT, ROW_HEIGHT],
+        expanded,
     );
 
     let mouse_x = ui.io().mouse_pos()[0];
@@ -204,7 +196,7 @@ pub fn root(
 
     draw_list.add_text(
         [
-            position[0] + INDENT + NAME_SPACING,
+            position[0] + disclosure::LABEL_OFFSET,
             position[1] + (ROW_HEIGHT - text_size(ui, label)[1]) * 0.5,
         ],
         ui.get_color_u32(if selected {

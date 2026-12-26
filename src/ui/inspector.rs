@@ -10,10 +10,9 @@ use crate::{
     },
     editor::Editor,
 };
-use kinematic_ui::widgets;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
-use kinematic_ui::{controls, numbers, properties};
+use kinematic_ui::{controls, group, numbers, properties, widgets};
 
 pub(super) const WINDOW_NAME: &str = "Inspector";
 #[derive(Default)]
@@ -21,6 +20,7 @@ pub(super) struct State {
     audio: audio::State,
     numeric: numbers::State,
     rotations: HashMap<dear_imgui_rs::Id, RotationEdit>,
+    collapsed_groups: HashSet<String>,
 }
 
 struct RotationEdit {
@@ -124,7 +124,22 @@ pub(super) fn draw(
 
             let _group_id = ui.push_id(group_index);
 
-            properties::section(ui, &name);
+            let was_expanded = !state.collapsed_groups.contains(&name);
+            let expanded = group::header(ui, &name, was_expanded);
+
+            if expanded != was_expanded {
+                if expanded {
+                    state.collapsed_groups.remove(&name);
+                } else {
+                    state.collapsed_groups.insert(name);
+                }
+            }
+
+            if !expanded {
+                continue;
+            }
+
+            let _body = group::begin_body(ui);
 
             for target in targets {
                 let _id = ui.push_id(target.name());

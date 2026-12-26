@@ -528,6 +528,7 @@ impl Ui {
         self.code.reset();
 
         self.settings.project_open = false;
+        self.inspector = inspector::State::default();
 
         self.home.refresh();
     }

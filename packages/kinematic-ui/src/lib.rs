@@ -3,7 +3,9 @@
 pub mod canvas;
 pub mod controls;
 pub mod diagnostics;
+pub mod disclosure;
 pub mod docking;
+pub mod group;
 pub mod icons;
 pub mod lists;
 pub mod menu;

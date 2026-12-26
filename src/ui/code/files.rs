@@ -2,8 +2,7 @@ use crate::editor::documents::{Documents, FileEntry, SceneTemplate};
 use crate::ui::inputs::{self, Action as InputAction};
 use crate::utilities::terminal::open_terminal;
 use dear_imgui_rs::{Condition, MouseButton, StyleColor, Ui};
-use kinematic_ui::widgets;
-use kinematic_ui::{controls, icons, menu};
+use kinematic_ui::{controls, disclosure, icons, menu, widgets};
 use std::{
     collections::{BTreeMap, BTreeSet},
     path::{Path, PathBuf},
@@ -585,20 +584,12 @@ impl State {
         kinematic_ui::lists::file_label(ui, position, name, entry.directory, selected);
 
         if entry.directory {
-            let icon = if node.is_some() {
-                icons::CHEVRON_DOWN
-            } else {
-                icons::CHEVRON_RIGHT
-            };
-            let size = ui.calc_text_size(icon);
-
-            ui.get_window_draw_list().add_text(
-                [
-                    position[0] + (ui.tree_node_to_label_spacing() - size[0]) * 0.5,
-                    position[1] + (ui.frame_height() - size[1]) * 0.5,
-                ],
-                ui.get_color_u32(StyleColor::TextDisabled),
-                icon,
+            disclosure::draw(
+                ui,
+                &ui.get_window_draw_list(),
+                position,
+                [ui.tree_node_to_label_spacing(), ui.frame_height()],
+                node.is_some(),
             );
         }
 
