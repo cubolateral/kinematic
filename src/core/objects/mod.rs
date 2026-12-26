@@ -19,7 +19,7 @@ pub use canvas::*;
 pub(crate) use image::ImageSource;
 pub use image_shader::{ImageShader, ImageShaderData, ImageShaderUniform};
 pub(crate) use image_shader::{
-    set_shader_uniform, shader_uniform, shader_uniforms, shader_untracked_uniforms,
+    set_shader_uniform, shader_inspection_uniforms, shader_uniform, shader_uniforms,
     valid_binding_name, validate_shader_track_value, validate_shader_values,
 };
 pub(crate) use latex_geometry::validate_latex;

@@ -1,4 +1,18 @@
-use crate::core::TrackableInfo;
+use crate::core::{TrackStorage, TrackableInfo};
+
+pub(crate) enum InspectionField {
+    Track(TrackStorage),
+    ReadOnlyUniform(String),
+}
+
+impl InspectionField {
+    pub(crate) fn name(&self) -> &str {
+        match self {
+            Self::Track(track) => track.name(),
+            Self::ReadOnlyUniform(name) => name,
+        }
+    }
+}
 
 /// Concrete Rust type of a spawned scene object.
 pub(crate) struct ObjectType(pub(crate) std::any::TypeId);
@@ -57,18 +71,20 @@ impl Inspection {
         fields
     }
 
-    /// Groups editable fields by their declaring component.
+    /// Groups inspector fields by their declaring component or shader.
     pub(crate) fn track_groups(
         &self,
         world: &hecs::World,
         entity: hecs::Entity,
-    ) -> Vec<(String, Vec<crate::core::TrackStorage>)> {
+    ) -> Vec<(String, Vec<InspectionField>)> {
         let mut groups = Vec::new();
 
         for component in self.trackables(world, entity) {
             let fields = (component.get)()
                 .iter()
-                .map(|info| crate::core::TrackStorage::native((component.type_id)(), info))
+                .map(|info| {
+                    InspectionField::Track(TrackStorage::native((component.type_id)(), info))
+                })
                 .collect();
 
             groups.push((component.name.to_owned(), fields));
@@ -81,16 +97,24 @@ impl Inspection {
                     fields
                         .iter()
                         .map(|name| {
-                            crate::core::TrackStorage::Custom(properties.fields[name].0.clone())
+                            InspectionField::Track(TrackStorage::Custom(
+                                properties.fields[name].0.clone(),
+                            ))
                         })
                         .collect(),
                 ));
             }
         }
 
-        let uniforms = crate::core::objects::shader_uniforms(world, entity)
+        let uniforms = crate::core::objects::shader_inspection_uniforms(world, entity)
             .into_iter()
-            .map(|(name, _)| crate::core::TrackStorage::uniform(name))
+            .map(|(name, editable)| {
+                if editable {
+                    InspectionField::Track(TrackStorage::uniform(name))
+                } else {
+                    InspectionField::ReadOnlyUniform(name)
+                }
+            })
             .collect::<Vec<_>>();
 
         if !uniforms.is_empty() {

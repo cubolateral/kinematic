@@ -346,15 +346,14 @@ pub(crate) fn shader_uniforms(
         .unwrap_or_default()
 }
 
-pub(crate) fn shader_untracked_uniforms(world: &hecs::World, entity: hecs::Entity) -> Vec<String> {
+pub(crate) fn shader_inspection_uniforms(
+    world: &hecs::World,
+    entity: hecs::Entity,
+) -> Vec<(String, bool)> {
     if let Ok(data) = world.get::<&ImageShaderData>(entity) {
-        return data
-            .shader
-            .uniforms
-            .iter()
-            .flat_map(|uniforms| uniforms.iter())
-            .filter(|(name, value)| value.is_none() && !data.textures.contains_key(*name))
-            .map(|(name, _)| name.clone())
+        return inspection_uniforms(&data.uniforms, data.shader.uniforms.as_deref())
+            .filter(|(name, editable)| *editable || !data.textures.contains_key(*name))
+            .map(|(name, editable)| (name.clone(), editable))
             .collect();
     }
 
@@ -362,13 +361,34 @@ pub(crate) fn shader_untracked_uniforms(world: &hecs::World, entity: hecs::Entit
         return Vec::new();
     };
 
-    data.shader
-        .iter()
-        .filter_map(|shader| shader.uniforms.as_deref())
-        .flat_map(|uniforms| uniforms.iter())
-        .filter(|(_, value)| value.is_none())
-        .map(|(name, _)| name.clone())
+    let definitions = data
+        .shader
+        .as_ref()
+        .and_then(|shader| shader.uniforms.as_deref());
+
+    inspection_uniforms(&data.uniforms, definitions)
+        .map(|(name, editable)| (name.clone(), editable))
         .collect()
+}
+
+fn inspection_uniforms<'a>(
+    values: &'a BTreeMap<String, TrackValue>,
+    definitions: Option<&'a crate::core::shader_uniforms::ShaderUniforms>,
+) -> impl Iterator<Item = (&'a String, bool)> {
+    definitions
+        .into_iter()
+        .flat_map(|uniforms| &uniforms.0)
+        .filter_map(|(name, default)| {
+            let editable = values.contains_key(name);
+
+            (editable || default.is_none()).then_some((name, editable))
+        })
+        .chain(
+            values
+                .keys()
+                .filter(move |name| definitions.is_none_or(|uniforms| uniforms.get(name).is_none()))
+                .map(|name| (name, true)),
+        )
 }
 
 #[cfg(test)]

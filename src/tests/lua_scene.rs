@@ -1260,7 +1260,12 @@ return k.object_2d('Custom 2D', {
 }
 
 pub(crate) fn declared_uniforms_use_the_same_properties_in_2d_and_3d() {
-    use crate::core::{TrackValue, components::Inspection, objects::shader_uniform, types::vec2};
+    use crate::core::{
+        TrackValue,
+        components::{Inspection, InspectionField},
+        objects::shader_uniform,
+        types::vec2,
+    };
 
     let source = r#"
 return function()
@@ -1270,10 +1275,11 @@ return function()
             const float halfZoom = 0.5;
             uniform vec2 center;
             uniform float zoom = halfZoom * 2.0;
+            uniform mat2 skew;
             uniform int passes = 3;
             uniform float unused;
             out vec4 color;
-            void main() { color = vec4(center, zoom, float(passes)); }
+            void main() { color = vec4(center + skew[0], zoom, float(passes)); }
         ]] },
         --[[bindings]]
     })
@@ -1288,6 +1294,22 @@ return function()
 end
 "#;
     let default = load(&source.replace("INITIAL_ZOOM", "1"));
+    {
+        let world = default.scene().world();
+        let entity = default.entity("fractal").unwrap();
+        let inspection = world.get::<&Inspection>(entity).unwrap();
+        let (_, fields) = inspection
+            .track_groups(&world, entity)
+            .into_iter()
+            .find(|(name, _)| name == "Shader Uniforms")
+            .unwrap();
+
+        assert_eq!(
+            fields.iter().map(InspectionField::name).collect::<Vec<_>>(),
+            ["center", "zoom", "skew", "passes"]
+        );
+        assert!(matches!(&fields[2], InspectionField::ReadOnlyUniform(_)));
+    }
     let overridden = load(
         &source
             .replace("--[[bindings]]", "uniforms = { zoom = 4 },")
@@ -1348,8 +1370,11 @@ end
         .unwrap();
 
     assert_eq!(targets.len(), 1);
-    assert_eq!(targets[0].name(), "gain");
-    assert_eq!(targets[0].get(&world, entity), TrackValue::F32(0.5));
+    let InspectionField::Track(target) = &targets[0] else {
+        panic!("Expected an editable uniform.");
+    };
+    assert_eq!(target.name(), "gain");
+    assert_eq!(target.get(&world, entity), TrackValue::F32(0.5));
 }
 
 #[test]

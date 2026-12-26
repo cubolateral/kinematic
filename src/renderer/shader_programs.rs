@@ -1,4 +1,4 @@
-use std::{cell::RefCell, rc::Rc};
+use std::{cell::RefCell, collections::HashMap, rc::Rc};
 
 use glow::HasContext;
 
@@ -68,7 +68,7 @@ pub(crate) fn reflect(
             .filter_map(|index| {
                 let uniform = gl.get_active_uniform(program, index)?;
                 let name = &uniform.name;
-                let base = name.split(['[', '.']).next().unwrap_or(name);
+                let base = uniform_base(name);
 
                 if base.starts_with("gl_")
                     || !(if image {
@@ -89,14 +89,118 @@ pub(crate) fn reflect(
 
                 Some((uniform.name, default))
             })
-            .collect();
+            .collect::<Vec<_>>();
 
         gl.delete_program(program);
 
         uniforms
     };
 
-    Ok(Some(uniforms))
+    let vertex = if image { None } else { vertex };
+
+    Ok(Some(order_uniforms(uniforms, vertex, fragment)))
+}
+
+fn uniform_base(name: &str) -> &str {
+    name.split(['[', '.']).next().unwrap_or(name)
+}
+
+fn order_uniforms(
+    mut uniforms: Vec<(String, Option<TrackValue>)>,
+    vertex: Option<&str>,
+    fragment: &str,
+) -> ShaderUniforms {
+    let mut positions = HashMap::new();
+
+    for source in vertex.into_iter().chain([fragment]) {
+        for name in uniform_declarations(source) {
+            let position = positions.len();
+
+            positions.entry(name).or_insert(position);
+        }
+    }
+
+    uniforms.sort_by(|(left, _), (right, _)| {
+        positions
+            .get(uniform_base(left))
+            .unwrap_or(&usize::MAX)
+            .cmp(positions.get(uniform_base(right)).unwrap_or(&usize::MAX))
+            .then_with(|| left.cmp(right))
+    });
+
+    ShaderUniforms(uniforms)
+}
+
+fn uniform_declarations(source: &str) -> Vec<&str> {
+    let mut names = Vec::new();
+    let mut depth = 0;
+    let mut declaration = false;
+    let mut initializer = false;
+    let mut name = None;
+
+    for token in glsl_tokens(source) {
+        match token {
+            "uniform" => {
+                declaration = true;
+                initializer = false;
+                depth = 0;
+                name = None;
+            }
+            _ if !declaration => {}
+            "(" | "[" | "{" => depth += 1,
+            ")" | "]" | "}" => depth -= 1,
+            _ if depth != 0 => {}
+            ";" | "," => {
+                names.extend(name.take());
+                declaration = token == ",";
+                initializer = false;
+            }
+            "=" => initializer = true,
+            _ if !initializer && token.starts_with(is_identifier_start) => {
+                name = Some(token);
+            }
+            _ => {}
+        }
+    }
+
+    names
+}
+
+fn is_identifier_start(c: char) -> bool {
+    c.is_ascii_alphabetic() || c == '_'
+}
+
+fn glsl_tokens(mut source: &str) -> impl Iterator<Item = &str> {
+    std::iter::from_fn(move || {
+        loop {
+            source = source.trim_start();
+
+            if let Some(comment) = source.strip_prefix("/*") {
+                source = comment.split_once("*/").map_or("", |(_, rest)| rest);
+            } else if source.starts_with("//") || source.starts_with('#') {
+                loop {
+                    let (line, rest) = source.split_once('\n').unwrap_or((source, ""));
+                    source = rest;
+                    if !line.trim_end_matches('\r').ends_with('\\') {
+                        break;
+                    }
+                }
+            } else {
+                let first = source.chars().next()?;
+                let end = if is_identifier_start(first) {
+                    source
+                        .find(|c: char| !is_identifier_start(c) && !c.is_ascii_digit())
+                        .unwrap_or(source.len())
+                } else {
+                    first.len_utf8()
+                };
+                let (token, rest) = source.split_at(end);
+                source = rest;
+
+                return Some(token);
+            }
+        }
+    })
 }
 
 fn read_value(
@@ -197,5 +301,33 @@ fn link(gl: &glow::Context, vertex: &str, fragment: &str) -> Result<glow::Native
         }
 
         result
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reflected_uniforms_follow_glsl_declarations() {
+        let vertex = "
+            // uniform float alpha;
+            uniform float zebra, amount = min(1.0, 2.0);
+        ";
+        let fragment = "
+            /* uniform float alpha; */
+            uniform vec4 colors[2];
+            uniform float alpha, amount;
+        ";
+        let reflected = ["alpha", "amount", "colors[0]", "generated", "zebra"]
+            .map(|name| (name.to_owned(), None))
+            .into();
+
+        let ordered = order_uniforms(reflected, Some(vertex), fragment);
+
+        assert_eq!(
+            ordered.0.iter().map(|(name, _)| name).collect::<Vec<_>>(),
+            ["zebra", "amount", "colors[0]", "alpha", "generated"]
+        );
     }
 }

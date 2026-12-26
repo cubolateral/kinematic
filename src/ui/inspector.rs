@@ -3,9 +3,9 @@ mod audio;
 use crate::{
     core::{
         TrackChoices, TrackLimits, TrackStorage, TrackValue,
-        components::{Inspection, Name},
+        components::{Inspection, InspectionField, Name},
         normalized_quaternion,
-        objects::{CanvasSettings, ProjectionSource, shader_untracked_uniforms},
+        objects::{CanvasSettings, ProjectionSource},
         types::Paint,
     },
     editor::Editor,
@@ -105,17 +105,6 @@ pub(super) fn draw(
             );
         }
 
-        let untracked_uniforms = shader_untracked_uniforms(&world, entity);
-        if !untracked_uniforms.is_empty() {
-            properties::section(ui, "Other Shader Uniforms");
-
-            for name in untracked_uniforms {
-                properties::read_only(ui, &name, "Active");
-            }
-        }
-
-        let _disabled = ui.begin_disabled_with_cond(is_exporting || is_playing);
-
         for (group_index, (name, targets)) in inspection
             .track_groups(&world, entity)
             .into_iter()
@@ -139,6 +128,14 @@ pub(super) fn draw(
 
             for target in targets {
                 let _id = ui.push_id(target.name());
+                let target = match target {
+                    InspectionField::Track(track) => track,
+                    InspectionField::ReadOnlyUniform(name) => {
+                        properties::read_only(ui, &name, "Active");
+                        continue;
+                    }
+                };
+                let _disabled = ui.begin_disabled_with_cond(is_exporting || is_playing);
                 let mut value = target.get(&world, entity);
                 let before = value.clone();
                 let edit = edit_value(

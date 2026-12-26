@@ -347,7 +347,7 @@ pub(super) fn configure(
         };
         let mut values = definitions
             .into_iter()
-            .flatten()
+            .flat_map(|uniforms| &uniforms.0)
             .filter_map(|(name, value)| Some((name.clone(), value.as_ref()?.clone())))
             .collect::<BTreeMap<_, _>>();
 

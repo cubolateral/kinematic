@@ -80,6 +80,8 @@ properties. An object can use `k.color(...)` to override a `vec3` (RGB) or
 `vec4` (RGBA) and animate it as a color. Arrays, matrices, and samplers can
 remain in GLSL. Image shader samplers can be assigned with `textures`. A custom
 uniform must be used by the shader to remain active after compilation.
+The Inspector lists active uniforms in GLSL declaration order, starting with
+the vertex shader when both stages declare uniforms.
 
 ## Image coordinates and transparency
 
