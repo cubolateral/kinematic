@@ -30,7 +30,7 @@ pub(super) fn draw(
     let mut toggle_fullscreen = false;
     let is_exporting = editor.is_exporting();
 
-    kinematic_ui::windows::viewport_panel(ui, WINDOW_NAME, || {
+    kinematic_ui::windows::panel_frame(ui, WINDOW_NAME, || {
         let _disabled = ui.begin_disabled_with_cond(is_exporting);
         let plain_keyboard_input = keyboard_enabled
             && !is_exporting

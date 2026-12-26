@@ -61,13 +61,14 @@ To add a panel:
 3. Call it from `Ui::draw`.
 4. Add its fixed position and dock assignment to `workspace::State`.
 
-Use `kinematic_ui::windows::panel` for docked panels, `windows::window` for
-floating windows, `windows::modal` for dialogs, and `windows::sized_modal` when
-a dialog needs a specific size. These templates own positioning and sizing.
-callers supply content and actions. Keep them independent of editor and project types.
-Context menus keep their contextual anchors. Panel groups use `docking::header`
-for a single row of titles. Apply requested panel changes before drawing docked
-windows. Shared windows inherit the configured corner radius. Floating windows
+Use `kinematic_ui::windows::panel` for docked panels with a fixed title row
+and scrollable contents. Use `windows::window` for floating windows,
+`windows::modal` for dialogs, and `windows::sized_modal` when a dialog needs a
+specific size. These templates own positioning and sizing. Callers supply content
+and actions. Keep the templates independent of editor and project types. Context
+menus keep their contextual anchors. Sidebar groups use `docking::position_menu`
+for the tabs and dock position button. Apply requested panel changes before drawing
+docked windows. Shared windows inherit the configured corner radius. Floating windows
 use a thin border in the title bar color. Workspace spacing controls the gaps
 between docked panels, which lighten when the background is very dark.
 

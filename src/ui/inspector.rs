@@ -13,7 +13,7 @@ use crate::{
 use kinematic_ui::widgets;
 use std::collections::HashMap;
 
-use kinematic_ui::{controls, numbers, properties, windows};
+use kinematic_ui::{controls, numbers, properties};
 
 pub(super) const WINDOW_NAME: &str = "Inspector";
 #[derive(Default)]
@@ -56,8 +56,7 @@ pub(super) fn draw(
     let is_exporting = editor.is_exporting();
     let is_playing = editor.timeline_mut().is_playing();
 
-    windows::panel(ui, WINDOW_NAME, || {
-        workspace.position_menu(ui, 2);
+    workspace.sidebar_panel(ui, 2, || {
         super::timeline::audio_shortcuts(editor, ui, true);
 
         if let Some(clip) = editor.selected_audio() {

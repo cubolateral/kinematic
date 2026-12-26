@@ -34,8 +34,9 @@ Scene Tree, Timeline, and Preview share object selection. Inspector reads that
 selection. Audio selection is separate. Inactive objects do not appear in editor views.
 
 Click empty space in Files to clear the file selection.
-Move sidebar panels with their dock position selector. Sidebar positions and sizes
-are saved automatically. Preview remains above the shared Timeline and Console area.
+Move sidebar panels with their dock position selector. The tabs and selector stay
+visible as you scroll the panel contents. Sidebar positions and sizes are saved
+automatically. Preview remains above the shared Timeline and Console area.
 
 ## Navigate the preview
 

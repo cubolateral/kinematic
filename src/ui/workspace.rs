@@ -96,7 +96,16 @@ impl State {
         self.hidden = !self.hidden;
     }
 
-    pub fn position_menu(&mut self, ui: &dear_imgui_rs::Ui, panel: usize) {
+    pub fn sidebar_panel(&mut self, ui: &dear_imgui_rs::Ui, panel: usize, content: impl FnOnce()) {
+        kinematic_ui::windows::panel(
+            ui,
+            PANEL_NAMES[panel],
+            || self.position_menu(ui, panel),
+            content,
+        );
+    }
+
+    fn position_menu(&mut self, ui: &dear_imgui_rs::Ui, panel: usize) {
         let titles = PANEL_NAMES
             .iter()
             .enumerate()
@@ -478,7 +487,7 @@ mod tests {
                     .chain([preview::WINDOW_NAME])
                     .chain(BOTTOM_PANELS)
                 {
-                    kinematic_ui::windows::panel(ui, name, || {});
+                    kinematic_ui::windows::panel_frame(ui, name, || {});
                 }
 
                 context.end_frame();
@@ -539,7 +548,7 @@ mod tests {
                 timeline::WINDOW_NAME,
                 code::CONSOLE_WINDOW,
             ]) {
-                kinematic_ui::windows::panel(ui, name, || {
+                kinematic_ui::windows::panel_frame(ui, name, || {
                     assert!(ui.is_window_docked(), "{name} must be docked.");
 
                     let [x, y] = ui.window_pos();
@@ -666,7 +675,7 @@ mod tests {
     }
 
     #[test]
-    fn title_rows_switch_panels_without_native_tab_bars() {
+    fn title_rows_switch_panels_while_contents_are_scrolled() {
         let _lock = crate::ui::IMGUI_TEST_LOCK.lock().unwrap();
         let mut context = dear_imgui_rs::Context::create();
 
@@ -720,7 +729,7 @@ mod tests {
                             state.bottom_panel(ui, name, || visible.push(name));
                             continue;
                         }
-                        kinematic_ui::windows::panel(ui, name, || {
+                        let header = || {
                             let origin = ui.cursor_screen_pos();
 
                             if frame >= 3 {
@@ -733,7 +742,7 @@ mod tests {
                                     "The native tab bar must not reserve a second title row."
                                 );
                             }
-                            if sidebar && names.contains(&target) {
+                            if names.contains(&target) {
                                 let target_index =
                                     names.iter().position(|&name| name == target).unwrap();
                                 let spacing = ui.clone_style().item_spacing()[0];
@@ -741,12 +750,8 @@ mod tests {
                                     .iter()
                                     .map(|name| ui.calc_text_size(name)[0])
                                     .sum::<f32>();
-                                let available = ui.content_region_avail_width()
-                                    - if sidebar {
-                                        ui.frame_height() + spacing
-                                    } else {
-                                        0.0
-                                    };
+                                let available =
+                                    ui.content_region_avail_width() - ui.frame_height() - spacing;
                                 let scale = ((available
                                     - spacing * names.len().saturating_sub(1) as f32)
                                     / full_width)
@@ -762,14 +767,21 @@ mod tests {
                                 ]);
                             }
 
-                            if sidebar {
-                                state.position_menu(ui, panel);
-                            }
+                            state.position_menu(ui, panel);
+                        };
+
+                        kinematic_ui::windows::panel(ui, name, header, || {
                             visible.push(name);
+                            ui.dummy([1.0, 1000.0]);
+                            ui.set_scroll_y(120.0);
+
+                            if frame == 2 {
+                                assert_eq!(ui.scroll_y(), 120.0);
+                            }
                         });
                     }
                 }
-                kinematic_ui::windows::viewport_panel(ui, preview::WINDOW_NAME, || {
+                kinematic_ui::windows::panel_frame(ui, preview::WINDOW_NAME, || {
                     if frame == 6 {
                         if step == 3 {
                             expanded_height = ui.window_size()[1];
@@ -874,7 +886,7 @@ mod tests {
                     let mut regions = Vec::new();
 
                     for name in PANEL_NAMES {
-                        kinematic_ui::windows::panel(ui, name, || {
+                        kinematic_ui::windows::panel_frame(ui, name, || {
                             assert!(ui.is_window_docked(), "{name} must be docked.");
                             ui.text(name);
                             regions.push((ui.window_pos(), ui.window_size()))
@@ -889,7 +901,7 @@ mod tests {
                     timeline::WINDOW_NAME,
                     code::CONSOLE_WINDOW,
                 ] {
-                    kinematic_ui::windows::panel(ui, name, || {});
+                    kinematic_ui::windows::panel_frame(ui, name, || {});
                 }
 
                 let mut width = 0.0;
@@ -917,7 +929,7 @@ mod tests {
                 state.draw(ui, GAP);
 
                 for name in PANEL_NAMES {
-                    kinematic_ui::windows::panel(ui, name, || {});
+                    kinematic_ui::windows::panel_frame(ui, name, || {});
                 }
 
                 for name in [
@@ -925,7 +937,7 @@ mod tests {
                     timeline::WINDOW_NAME,
                     code::CONSOLE_WINDOW,
                 ] {
-                    kinematic_ui::windows::panel(ui, name, || {});
+                    kinematic_ui::windows::panel_frame(ui, name, || {});
                 }
 
                 context.end_frame();
@@ -951,7 +963,7 @@ mod tests {
             state.draw(ui, GAP);
 
             for name in PANEL_NAMES {
-                kinematic_ui::windows::panel(ui, name, || {});
+                kinematic_ui::windows::panel_frame(ui, name, || {});
             }
 
             for name in [
@@ -959,7 +971,7 @@ mod tests {
                 timeline::WINDOW_NAME,
                 code::CONSOLE_WINDOW,
             ] {
-                kinematic_ui::windows::panel(ui, name, || {});
+                kinematic_ui::windows::panel_frame(ui, name, || {});
             }
 
             context.end_frame();

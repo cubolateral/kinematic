@@ -166,13 +166,20 @@ fn set_next_size(size: [f32; 2], condition: Condition) {
     }
 }
 
-pub fn panel<T>(ui: &Ui, title: &str, content: impl FnOnce() -> T) -> Option<T> {
-    crate::widgets::hide_window_tab_bar(ui);
+pub fn panel<T>(
+    ui: &Ui,
+    title: &str,
+    header: impl FnOnce(),
+    content: impl FnOnce() -> T,
+) -> Option<T> {
+    panel_frame(ui, title, || {
+        header();
 
-    ui.window(title)
-        .collapsed(false, Condition::Always)
-        .flags(WindowFlags::NO_COLLAPSE)
-        .build(content)
+        ui.child_window("Panel contents")
+            .flags(WindowFlags::NO_BACKGROUND)
+            .build(ui, content)
+    })
+    .flatten()
 }
 
 pub fn panel_with_footer<R>(
@@ -182,32 +189,23 @@ pub fn panel_with_footer<R>(
     content: impl FnOnce(),
     footer: impl FnOnce() -> R,
 ) -> Option<R> {
-    crate::widgets::hide_window_tab_bar(ui);
+    panel_frame(ui, title, || {
+        let origin = ui.cursor_screen_pos();
+        let available = ui.content_region_avail();
+        let bottom = ui.window_pos()[1] + ui.window_size()[1];
+        let footer_y = bottom - ui.clone_style().window_padding()[1] - ui.frame_height();
 
-    ui.window(title)
-        .collapsed(false, Condition::Always)
-        .flags(
-            WindowFlags::NO_COLLAPSE
-                | WindowFlags::NO_SCROLLBAR
-                | WindowFlags::NO_SCROLL_WITH_MOUSE,
-        )
-        .build(|| {
-            let origin = ui.cursor_screen_pos();
-            let available = ui.content_region_avail();
-            let bottom = ui.window_pos()[1] + ui.window_size()[1];
-            let footer_y = bottom - ui.clone_style().window_padding()[1] - ui.frame_height();
+        if expanded {
+            let height = (footer_y - origin[1] - ui.clone_style().item_spacing()[1]).max(1.0);
+            ui.child_window("Panel contents")
+                .size([available[0], height])
+                .build(ui, content);
+        }
 
-            if expanded {
-                let height = (footer_y - origin[1] - ui.clone_style().item_spacing()[1]).max(1.0);
-                ui.child_window("Panel contents")
-                    .size([available[0], height])
-                    .build(ui, content);
-            }
+        ui.set_cursor_screen_pos([origin[0], footer_y]);
 
-            ui.set_cursor_screen_pos([origin[0], footer_y]);
-
-            footer()
-        })
+        footer()
+    })
 }
 
 pub fn tabs<'ui>(ui: &'ui Ui, id: &str) -> Option<dear_imgui_rs::TabBarToken<'ui>> {
@@ -285,7 +283,7 @@ pub fn fullscreen<R>(
         .build(content)
 }
 
-pub fn viewport_panel<R>(ui: &Ui, title: &str, content: impl FnOnce() -> R) -> Option<R> {
+pub fn panel_frame<R>(ui: &Ui, title: &str, content: impl FnOnce() -> R) -> Option<R> {
     crate::widgets::hide_window_tab_bar(ui);
 
     ui.window(title)

@@ -384,8 +384,7 @@ impl State {
         self.files.focused = false;
 
         if !workspace.hidden {
-            super::windows::panel(ui, FILES_WINDOW, || {
-                workspace.position_menu(ui, 0);
+            workspace.sidebar_panel(ui, 0, || {
                 self.files.draw(documents, ui, &mut self.error);
                 if let Some(path) = self.files.open_requested.take() {
                     self.error = self

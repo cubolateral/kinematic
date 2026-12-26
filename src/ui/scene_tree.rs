@@ -66,8 +66,7 @@ pub(super) fn draw(
     let mut empty_clicked = false;
     let mut visibility_changed = false;
 
-    kinematic_ui::windows::panel(ui, WINDOW_NAME, || {
-        workspace.position_menu(ui, 1);
+    workspace.sidebar_panel(ui, 1, || {
         let _disabled = ui.begin_disabled_with_cond(is_exporting);
         let root_name = world
             .get::<&Name>(root)
