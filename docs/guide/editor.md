@@ -165,6 +165,7 @@ the background where there is enough contrast and lighten near-black
 backgrounds. Floating windows use a thin border that matches their title bar.
 
 The Home screen keeps its top bar and footer, with no separators against its content.
+The project controls and list have equal margins on all four sides.
 
 ## Settings and shortcuts
 

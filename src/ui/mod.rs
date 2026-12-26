@@ -60,7 +60,6 @@ fn draw_top_bar(
     };
 
     title_bar.begin(ui);
-    title_bar.logo(ui);
 
     let menu_width = ui.calc_text_size("ProjectEditorHelp")[0]
         + ui.calc_text_size(kinematic_ui::icons::EXPORT)[0]
@@ -429,7 +428,6 @@ impl Ui {
 
             if let Some(_bar) = kinematic_ui::title_bar::begin(ui) {
                 self.title_bar.begin(ui);
-                self.title_bar.logo(ui);
                 self.title_bar
                     .finish(ui, Some(&mut self.settings.editor_open));
             }

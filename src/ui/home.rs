@@ -12,16 +12,6 @@ use super::{ProjectAction, code};
 
 mod projects;
 
-const LOGO: &str =
-    " █████   ████  ███                                                 █████     ███          
-░░███   ███░  ░░░                                                 ░░███     ░░░           
- ░███  ███    ████  ████████    ██████  █████████████    ██████   ███████   ████   ██████ 
- ░███████    ░░███ ░░███░░███  ███░░███░░███░░███░░███  ░░░░░███ ░░░███░   ░░███  ███░░███
- ░███░░███    ░███  ░███ ░███ ░███████  ░███ ░███ ░███   ███████   ░███     ░███ ░███ ░░░ 
- ░███ ░░███   ░███  ░███ ░███ ░███░░░   ░███ ░███ ░███  ███░░███   ░███ ███ ░███ ░███  ███
- █████ ░░████ █████ ████ █████░░██████  █████░███ █████░░████████  ░░█████  █████░░██████ 
-░░░░░   ░░░░ ░░░░░ ░░░░ ░░░░░  ░░░░░░  ░░░░░ ░░░ ░░░░░  ░░░░░░░░    ░░░░░  ░░░░░  ░░░░░░";
-
 #[derive(Clone, Debug, Default, Deserialize, PartialEq, Serialize)]
 #[serde(default)]
 pub(super) struct ProjectDetails {
@@ -139,25 +129,14 @@ impl State {
                 )
                 .build(|| {
                     let width = (size[0] * 0.86).min(1100.0);
-                    let left = (size[0] - width) * 0.5;
+                    let content_min_height = ui.frame_height() * 3.0;
+                    let margin = ((size[0] - width).min((size[1] - content_min_height).max(0.0))
+                        * 0.5)
+                        .floor();
 
-                    ui.set_cursor_pos([left, (size[1] * 0.14).clamp(24.0, 100.0)]);
-
-                    {
-                        let font_size =
-                            ui.current_font_size() * (width / ui.calc_text_size(LOGO)[0]).min(1.0);
-                        let _font = ui.push_font_with_size(None, font_size);
-                        let logo_width = ui.calc_text_size(LOGO)[0];
-
-                        ui.set_cursor_pos([left + (width - logo_width) * 0.5, ui.cursor_pos()[1]]);
-
-                        widgets::text(ui, LOGO);
-                    }
-
-                    ui.dummy([0.0, ui.frame_height()]);
-                    ui.set_cursor_pos([left, ui.cursor_pos()[1]]);
+                    ui.set_cursor_pos([margin; 2]);
                     ui.child_window("Home content")
-                        .size([width, 0.0])
+                        .size([size[0] - margin * 2.0, size[1] - margin * 2.0])
                         .build(ui, || {
                             if controls::button(ui, &format!("{}  Create project", icons::PLUS)) {
                                 code.projects_open = true;

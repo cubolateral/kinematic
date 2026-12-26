@@ -309,8 +309,7 @@ def generate():
         (destination / f'{name}.md').write_text('\n'.join(text))
     (destination / 'index.md').write_text('\n'.join(index) + '\n')
     (DOCS / 'public').mkdir(exist_ok=True)
-    logo = (ROOT / 'assets/brand/logo.svg').read_text().replace('#000000', '#ffffff')
-    (DOCS / 'public/logo.svg').write_text(logo)
+    shutil.copyfile(ROOT / 'assets/brand/logo.svg', DOCS / 'public/logo.svg')
     downloads = DOCS / 'public/downloads'
     if downloads.exists():
         shutil.rmtree(downloads)

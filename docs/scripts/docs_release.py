@@ -50,6 +50,7 @@ def build():
             destination = checkout / name
             destination.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(ROOT / name, destination)
+        shutil.copyfile(ROOT / 'assets/brand/logo.svg', checkout / 'docs/public/logo.svg')
         for page in (checkout / 'docs/api').glob('*.md'):
             page.write_text(page.read_text().replace('/blob/main/src/', f'/blob/{tag}/src/')
                             .replace('/tree/main/src/', f'/tree/{tag}/src/'))

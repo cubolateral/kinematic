@@ -182,7 +182,7 @@ function Track:play(easing) end'''
                 page.write_text('<h1 id="revisao">Revisão</h1><a href="#revisao">Link</a>')
                 docs.links()
 
-    def test_release_overlay_changes_only_the_requested_guide(self):
+    def test_release_uses_current_logo_and_requested_editorial_content(self):
         from tempfile import TemporaryDirectory
         from unittest.mock import patch
         import json
@@ -191,9 +191,11 @@ function Track:play(easing) end'''
             with self.subTest(editorial_tag=editorial_tag), TemporaryDirectory() as temporary:
                 root = Path(temporary)
                 for name, content in {
+                    'assets/brand/logo.svg': '<svg id="current"/>',
                     'docs/index.md': 'Corrected guide.',
                     'docs/api/Scene.md': 'https://github.com/owner/repo/blob/main/src/api.lua',
                     'docs/public/kinematic.lua': 'Tagged Lua definitions.',
+                    'docs/public/logo.svg': '<svg id="previous"/>',
                     'docs/editorial.json': json.dumps({editorial_tag: 'a' * 40} if editorial_tag else {}),
                     'docs/package.json': '{}', 'docs/package-lock.json': '{}',
                     'docs/scripts/docs.py': '', 'docs/scripts/test_docs.py': '', 'docs/scripts/docs_release.py': '',
@@ -233,6 +235,7 @@ function Track:play(easing) end'''
                         output = cwd / '.vitepress/dist'
                         output.mkdir(parents=True, exist_ok=True)
                         (output / 'index.html').write_text((cwd / 'index.md').read_text())
+                        docs.shutil.copyfile(cwd / 'public/logo.svg', output / 'logo.svg')
                     return docs.subprocess.CompletedProcess(args, 0, result)
                 with patch.object(docs_release, 'ROOT', root), patch.object(docs_release, 'run', execute), patch.dict(docs.os.environ, {'GH_REPO': 'owner/kinematic'}):
                     docs_release.build()
@@ -241,6 +244,8 @@ function Track:play(easing) end'''
                 self.assertEqual((root / 'docs/.cache/releases/v0.1.0/docs/public/kinematic.lua').read_text(), 'Tagged Lua definitions.')
                 self.assertEqual((root / 'docs/.cache/pages/stable/index.html').read_text(), expected)
                 self.assertEqual((root / 'docs/.cache/pages/versions/v0.1.0/index.html').read_text(), expected)
+                self.assertEqual((root / 'docs/.cache/pages/stable/logo.svg').read_text(), '<svg id="current"/>')
+                self.assertEqual((root / 'docs/.cache/pages/versions/v0.1.0/logo.svg').read_text(), '<svg id="current"/>')
                 self.assertEqual((root / 'docs/.cache/releases/v0.1.0/src/api.lua').read_text(), 'Tagged runtime.')
 
     def test_version_entry_points_use_the_generated_theme_and_available_version(self):

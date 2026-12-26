@@ -1,6 +1,9 @@
 <div align="center">
 
-<img src="assets/brand/logo.png" alt="Kinematic logo" width="128">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/brand/logo.png">
+  <img src="assets/brand/logo-dark.svg" alt="Kinematic logo" width="128">
+</picture>
 
 # Kinematic
 
