@@ -32,6 +32,12 @@ for other 2D objects. Fractions and exponents can extend above and below the bas
 Both videos change mean velocity into mean acceleration. Only the grouping flag changes.
 Compare the paths of matching glyphs with the behavior of complete layout groups.
 
+When you add a power to a parenthesized expression, the existing expression moves
+into place and the new exponent fades in. When a term becomes the numerator
+of a fraction, it moves up while the new bar and denominator fade in. When an edited
+case or system changes the layout, matching terms, conditions, and rules move or
+resize in place. Stretchy braces and vertical bars stay visible as their height changes.
+
 ### Match glyphs: group = false
 
 <GuideDemo name="latex-morph-false" caption="Individual matching glyphs move into their new positions.">

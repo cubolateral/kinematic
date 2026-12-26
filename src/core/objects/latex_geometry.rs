@@ -7,7 +7,7 @@ use std::{
 };
 
 use ratex_font::{FontId, katex_ttf_glyph_char};
-use ratex_layout::{LayoutOptions, layout, to_display_list};
+use ratex_layout::{LayoutOptions, layout, layout_box::BoxContent, to_display_list};
 use ratex_lexer::lexer::Lexer;
 use ratex_parser::parse_node::ParseNode;
 use ratex_types::{
@@ -22,6 +22,8 @@ pub(crate) struct FormulaPart {
     pub key: String,
     pub group: usize,
     pub marks: Rc<[Rc<str>]>,
+    scope: Rc<str>,
+    role: Rc<str>,
 }
 
 pub(crate) struct FormulaGeometry {
@@ -163,10 +165,12 @@ fn color_key(color: MathColor) -> [u32; 4] {
 }
 
 struct FormulaTag {
-    group: String,
+    group: Rc<str>,
     run: Option<usize>,
     color: MathColor,
     marks: Rc<[Rc<str>]>,
+    delimiter: Option<(usize, u32)>,
+    kind: std::mem::Discriminant<BoxContent>,
 }
 
 // Cache in em units so size, color, and transform animation reuse the same layout.
@@ -240,6 +244,7 @@ pub(crate) fn try_geometry(text: &str) -> Result<Rc<FormulaGeometry>, String> {
         let mut previous_scope = "";
         let mut previous_run = None;
         let mut previous_marks = &[][..];
+        let mut previous_delimiter = None;
 
         assert_eq!(display.items.len(), tagged.items.len());
 
@@ -255,12 +260,40 @@ pub(crate) fn try_geometry(text: &str) -> Result<Rc<FormulaGeometry>, String> {
             let start = geometry.parts.len();
 
             let FormulaTag {
-                group, run, marks, ..
+                group,
+                run,
+                marks,
+                delimiter,
+                kind,
+                ..
             } = &groups[item_color(tagged).r as usize];
 
             emit(item, cache, fill, marks, &mut geometry.parts);
 
-            if group != previous_scope || *run != previous_run || marks.as_ref() != previous_marks {
+            // Stretchy delimiters can be laid out as several overlapping outlines.
+            if delimiter.is_some() {
+                let first = if *delimiter == previous_delimiter {
+                    start.saturating_sub(1)
+                } else {
+                    start
+                };
+                if geometry.parts.len() > first + 1 {
+                    let mut outlines = skia_safe::OpBuilder::default();
+                    for part in &geometry.parts[first..] {
+                        outlines.add(&part.path, skia_safe::PathOp::Union);
+                    }
+                    if let Some(path) = outlines.resolve() {
+                        geometry.parts.truncate(first + 1);
+                        geometry.parts[first].path = path;
+                    }
+                }
+            }
+            previous_delimiter = *delimiter;
+
+            if group.as_ref() != previous_scope
+                || *run != previous_run
+                || marks.as_ref() != previous_marks
+            {
                 tokens.next(' ');
 
                 previous_scope = group;
@@ -278,15 +311,46 @@ pub(crate) fn try_geometry(text: &str) -> Result<Rc<FormulaGeometry>, String> {
             let identity = match item {
                 DisplayItem::GlyphPath {
                     font, char_code, ..
-                } => format!("{font}:{char_code}"),
-                DisplayItem::Line { .. } => "Line".to_owned(),
-                DisplayItem::Rect { .. } => "Rect".to_owned(),
-                DisplayItem::Path { .. } => "Path".to_owned(),
+                } => {
+                    let font = if matches!(
+                        FontId::parse(font),
+                        Some(
+                            FontId::Size1Regular
+                                | FontId::Size2Regular
+                                | FontId::Size3Regular
+                                | FontId::Size4Regular
+                        )
+                    ) {
+                        FontId::MainRegular.as_str()
+                    } else {
+                        font
+                    };
+
+                    format!("{font}:{char_code}")
+                }
+                DisplayItem::Line { .. } => format!("Line/{kind:?}"),
+                DisplayItem::Rect { .. } => format!("Rect/{kind:?}"),
+                DisplayItem::Path { .. } => format!("Path/{kind:?}"),
             };
 
+            // Numbered boxes and presentation wrappers can change without changing a symbol's role.
+            let group = delimiter.map_or(group, |(root, _)| &groups[root].group);
+            let role = Rc::<str>::from(
+                group
+                    .split('/')
+                    .filter(|role| !role.starts_with('@'))
+                    .collect::<Vec<_>>()
+                    .join("/"),
+            );
+
             for (index, part) in geometry.parts[start..].iter_mut().enumerate() {
-                part.key = format!("{group}/{identity}/{index}");
+                part.key = match delimiter {
+                    Some((_, symbol)) => format!("Delimiter:{symbol}/{index}"),
+                    None => format!("{identity}/{index}"),
+                };
                 part.group = token;
+                part.scope = group.clone();
+                part.role = role.clone();
             }
         }
 
@@ -336,7 +400,7 @@ fn tag_groups(
     mark_colors: &MarkColors,
     inherited_marks: &Rc<[Rc<str>]>,
 ) {
-    use ratex_layout::layout_box::{BoxContent, VBoxChildKind};
+    use ratex_layout::layout_box::VBoxChildKind;
 
     let color = ratex_types::color::Color::new(groups.len() as f32, 0.0, 0.0, 1.0);
     let run = matches!(node.content, BoxContent::GlyphRun { .. }).then_some(groups.len());
@@ -351,15 +415,22 @@ fn tag_groups(
     };
 
     groups.push(FormulaTag {
-        group: group.to_owned(),
+        group: Rc::from(group),
         run,
         color: node.color,
         marks: marks.clone(),
+        delimiter: None,
+        kind: std::mem::discriminant(&node.content),
     });
 
     node.color = color;
 
     let mut child = |node: &mut ratex_layout::LayoutBox, role: &str| {
+        let start = groups.len();
+        let delimiter = matches!(role, "Left" | "Right")
+            .then(|| delimiter_symbol(node))
+            .flatten();
+
         if role.is_empty() {
             tag_groups(node, group, groups, mark_colors, &marks);
         } else {
@@ -371,6 +442,12 @@ fn tag_groups(
                 &marks,
             );
         }
+
+        if let Some(symbol) = delimiter {
+            for tag in &mut groups[start..] {
+                tag.delimiter = Some((start, symbol));
+            }
+        }
     };
 
     match &mut node.content {
@@ -378,11 +455,16 @@ fn tag_groups(
             let mut counts = HashMap::new();
 
             for node in children {
-                match &node.content {
+                let mut content = &node.content;
+                while let BoxContent::SupSub { base, .. } | BoxContent::OpLimits { base, .. } =
+                    content
+                {
+                    content = &base.content;
+                }
+
+                match content {
                     BoxContent::Glyph { .. }
                     | BoxContent::GlyphRun { .. }
-                    | BoxContent::SupSub { .. }
-                    | BoxContent::OpLimits { .. }
                     | BoxContent::Kern
                     | BoxContent::Empty => {
                         child(node, "");
@@ -399,10 +481,10 @@ fn tag_groups(
                         child(node, "");
                     }
                     _ => {
-                        let kind = std::mem::discriminant(&node.content);
+                        let kind = std::mem::discriminant(content);
                         let index = counts.entry(kind).or_insert(0);
 
-                        child(node, &format!("{kind:?}:{index}"));
+                        child(node, &format!("@{kind:?}:{index}"));
 
                         *index += 1;
                     }
@@ -433,29 +515,29 @@ fn tag_groups(
                 .collect();
 
             if let Some(node) = sup {
-                child(node, &format!("{identity:?}/Superscript"));
+                child(node, &format!("@{identity:?}/Superscript"));
             }
 
             if let Some(node) = sub {
-                child(node, &format!("{identity:?}/Subscript"));
+                child(node, &format!("@{identity:?}/Subscript"));
             }
 
             child(base, "");
         }
         BoxContent::Radical { body, index, .. } => {
-            child(body, "Radicand");
+            child(body, "@Radicand");
 
             if let Some(node) = index {
                 child(node, "RootIndex");
             }
         }
         BoxContent::Accent { base, accent, .. } => {
-            child(base, "Base");
+            child(base, "@Base");
             child(accent, "Accent");
         }
         BoxContent::LeftRight { left, inner, right } => {
             child(left, "Left");
-            child(inner, "Inner");
+            child(inner, "@Inner");
             child(right, "Right");
         }
         BoxContent::Array {
@@ -485,13 +567,13 @@ fn tag_groups(
 
             *border_color = color;
 
-            child(body, "Body");
+            child(body, "@Body");
         }
         BoxContent::RaiseBox { body, .. }
         | BoxContent::Scaled { body, .. }
         | BoxContent::Angl { body, .. }
         | BoxContent::Overline { body, .. }
-        | BoxContent::Underline { body, .. } => child(body, "Body"),
+        | BoxContent::Underline { body, .. } => child(body, "@Body"),
         BoxContent::ProofTree { children, .. } => {
             for (index, node) in children.iter_mut().enumerate() {
                 child(&mut node.box_, &format!("Proof{index}"));
@@ -503,6 +585,48 @@ fn tag_groups(
         | BoxContent::Kern
         | BoxContent::SvgPath { .. }
         | BoxContent::Empty => {}
+    }
+}
+
+fn delimiter_symbol(node: &ratex_layout::LayoutBox) -> Option<u32> {
+    use ratex_layout::layout_box::VBoxChildKind;
+
+    match &node.content {
+        BoxContent::Glyph { char_code, .. } => Some(*char_code),
+        BoxContent::RaiseBox { body, .. } if matches!(body.content, BoxContent::VBox(_)) => {
+            delimiter_symbol(body)
+        }
+        BoxContent::SvgPath { commands, .. } => {
+            // RaTeX draws two contours per bar in its vertically stretched SVG.
+            match commands
+                .iter()
+                .filter(|command| matches!(command, PathCommand::MoveTo { .. }))
+                .count()
+            {
+                2 => Some('∣' as u32),
+                4 => Some('∥' as u32),
+                _ => None,
+            }
+        }
+        BoxContent::VBox(children) => {
+            children.iter().find_map(|child| {
+                let VBoxChildKind::Box(node) = &child.kind else {
+                    return None;
+                };
+
+                // The middle piece distinguishes a brace from a stacked group delimiter.
+                match node.content {
+                    BoxContent::Glyph {
+                        char_code: 0x23a8, ..
+                    } => Some('{' as u32),
+                    BoxContent::Glyph {
+                        char_code: 0x23ac, ..
+                    } => Some('}' as u32),
+                    _ => None,
+                }
+            })
+        }
+        _ => None,
     }
 }
 
@@ -537,10 +661,52 @@ pub(super) fn morph_formula_parts<'a>(
 
         first.is_some() && first == to_formula.parts[b].marks.last()
     };
-    let prefer = (has_marks(from_formula) && has_marks(to_formula))
-        .then_some(&same_mark as &dyn Fn(usize, usize) -> bool);
+    let same_scope = |a: usize, b: usize| from_formula.parts[a].scope == to_formula.parts[b].scope;
+    let same_role = |a: usize, b: usize| from_formula.parts[a].role == to_formula.parts[b].role;
+    let same_key = |a: Option<usize>, b: Option<usize>| {
+        a.zip(b)
+            .and_then(|(a, b)| from_formula.parts.get(a).zip(to_formula.parts.get(b)))
+            .is_some_and(|(left, right)| left.key == right.key)
+    };
+    let same_run = |a: usize, b: usize| {
+        let previous = same_key(a.checked_sub(1), b.checked_sub(1));
+        let next = same_key(Some(a + 1), Some(b + 1));
 
-    super::text_morph::morph_parts_prefer(from, to, progress, group, prefer)
+        previous && (next || same_key(a.checked_sub(2), b.checked_sub(2)))
+            || next && same_key(Some(a + 2), Some(b + 2))
+    };
+    let same_neighbor = |a: usize, b: usize| {
+        let neighbors = [a.checked_sub(1).zip(b.checked_sub(1)), Some((a + 1, b + 1))];
+
+        neighbors.into_iter().flatten().any(|(left, right)| {
+            let pair = from_formula
+                .parts
+                .get(left)
+                .zip(to_formula.parts.get(right));
+            pair.is_some_and(|(left, right)| {
+                left.key == right.key
+                    && left.role == from_formula.parts[a].role
+                    && right.role == to_formula.parts[b].role
+            })
+        })
+    };
+    let same_mark_and_scope = |a, b| same_mark(a, b) && same_scope(a, b);
+    let same_run_and_scope = |a, b| same_run(a, b) && same_scope(a, b);
+    let mut preferences: Vec<&dyn Fn(usize, usize) -> bool> = Vec::new();
+    if has_marks(from_formula) && has_marks(to_formula) {
+        preferences.push(&same_mark_and_scope);
+        preferences.push(&same_mark);
+    }
+    // Keep intact sequences together before falling back to individual symbols.
+    preferences.extend([
+        &same_run_and_scope as &dyn Fn(usize, usize) -> bool,
+        &same_run,
+        &same_scope,
+        &same_role,
+        &same_neighbor,
+    ]);
+
+    super::text_morph::morph_parts_prefer(from, to, progress, group, &preferences)
 }
 
 pub(super) fn morph_opacity(
@@ -615,6 +781,8 @@ fn emit(
                     key: String::new(),
                     group: 0,
                     marks: marks.clone(),
+                    scope: Rc::default(),
+                    role: Rc::default(),
                 });
             }
         }
@@ -634,6 +802,8 @@ fn emit(
                 key: String::new(),
                 group: 0,
                 marks: marks.clone(),
+                scope: Rc::default(),
+                role: Rc::default(),
             });
         }
         DisplayItem::Line {
@@ -666,6 +836,8 @@ fn emit(
                     key: String::new(),
                     group: 0,
                     marks: marks.clone(),
+                    scope: Rc::default(),
+                    role: Rc::default(),
                 });
 
                 offset += dash * 2.0;
@@ -691,6 +863,8 @@ fn emit(
                         key: String::new(),
                         group: 0,
                         marks: marks.clone(),
+                        scope: Rc::default(),
+                        role: Rc::default(),
                     });
                 }
             };
@@ -742,6 +916,90 @@ mod tests {
 
     fn morph_geometry(text: &str, thickness: f32) -> Vec<super::super::text_morph::MorphPart> {
         super::morph_geometry(&geometry(text), thickness)
+    }
+
+    #[test]
+    fn formula_morph_fades_only_changed_parts_after_layout_edits() {
+        for (from, to, removed, added) in [
+            ("x+1", r"\frac{x+1}{2}", 0, 2),
+            (r"\frac{x+1}{2}", "x+1", 2, 0),
+            ("x+1", r"\frac{2}{x+1}", 0, 2),
+            ("n/2", r"\frac{n}{2}", 1, 1),
+            ("a+b", "x^{a+b}", 0, 1),
+            ("a+b", r"\begin{matrix} a+b & c \end{matrix}", 0, 1),
+            (r"\frac{a}{b}", r"\frac{\frac{a}{b}}{2}", 0, 2),
+            (r"\frac{x}{y}", r"\frac{y}{x}", 0, 0),
+            (r"x^{a}_{b}", r"x^{b}_{a}", 0, 0),
+            (
+                r"\begin{matrix} x & y \\ z & w \end{matrix}",
+                r"\begin{matrix} y & x \\ w & z \end{matrix}",
+                0,
+                0,
+            ),
+            (
+                r"f(z)=\frac{z}{2}+\frac{5z+2}{2}\left(\frac{1-\cos(\pi z)}{2}\right)",
+                r"f(z)=\frac{z}{2}+\frac{5z+2}{2}\left(\frac{1-\cos(\pi z)}{2}\right)^2",
+                0,
+                1,
+            ),
+            (
+                r"f(n)=\begin{cases} a & \text{if } n \text{ is even} \\ n+1 & \text{otherwise} \end{cases}",
+                r"f(n)=\begin{cases} \dfrac{x}{y} & \text{if } n \text{ is even} \\ n+1 & \text{otherwise} \end{cases}",
+                1,
+                3,
+            ),
+            (
+                r"\left\{\begin{array}{rl} x &= a \\ \hline y &= b \end{array}\right.",
+                r"\left\{\begin{array}{rl} x &= \dfrac{p}{q} \\ \hline y &= b \end{array}\right.",
+                1,
+                3,
+            ),
+            (
+                r"\begin{cases} n/2 & \text{when even} \\ n+1 & \text{otherwise} \end{cases}",
+                r"\begin{cases} n/2 & \text{when odd} \\ n+1 & \text{otherwise} \end{cases}",
+                4,
+                3,
+            ),
+            (r"\left(x\right)", r"\left(x+\frac{p}{q}\right)", 0, 4),
+            (r"\left|x\right|", r"\left|x+\frac{p}{q}\right|", 0, 4),
+            (r"\left\|x\right\|", r"\left\|x+\frac{p}{q}\right\|", 0, 4),
+            (r"abc+\frac{x}{y}", r"\widehat{abc}+\frac{x}{y}", 0, 1),
+            ("x+1", r"\sqrt{x+1}", 0, 2),
+            ("x+1", r"\boxed{x+1}", 0, 4),
+            ("x+1", r"\overline{x+1}", 0, 1),
+            (r"x^{n}", r"y^{n}", 1, 1),
+            (r"\frac{x}{y}", r"\sqrt{z}+\frac{x}{y}", 0, 4),
+        ] {
+            let from_formula = geometry(from);
+            let to_formula = geometry(to);
+            let from_parts = super::morph_geometry(&from_formula, 0.0);
+            let to_parts = super::morph_geometry(&to_formula, 0.0);
+
+            for group in [false, true] {
+                let draws = morph_formula_parts(
+                    &from_parts,
+                    &to_parts,
+                    &from_formula,
+                    &to_formula,
+                    0.5,
+                    group,
+                );
+                let faded: Vec<_> = draws.iter().filter(|draw| draw.opacity < 1.0).collect();
+
+                assert_eq!(
+                    (
+                        faded.iter().filter(|draw| !draw.incoming).count(),
+                        faded.iter().filter(|draw| draw.incoming).count(),
+                    ),
+                    (removed, added),
+                    "{from} -> {to} (group={group}): {:?}",
+                    faded
+                        .iter()
+                        .map(|draw| (&draw.part.key, draw.incoming))
+                        .collect::<Vec<_>>(),
+                );
+            }
+        }
     }
 
     #[test]
@@ -813,38 +1071,48 @@ mod tests {
     }
 
     #[test]
-    fn morph_preserves_fraction_script_and_matrix_groups() {
-        use crate::core::objects::text_morph::morph_parts;
-
-        for (from, to, fading) in [
-            (r"\frac{x}{y}", r"\frac{y}{x}", 4),
-            (r"x^{a}_{b}", r"x^{b}_{a}", 4),
+    fn morph_prefers_the_same_slot_or_neighbor_for_repeated_symbols() {
+        for (from, to, expected_targets) in [
+            ("2", r"\frac{2}{2}", &[Some(0)][..]),
+            ("a+2", r"\frac{2}{a+2}", &[Some(1), Some(2), Some(3)][..]),
             (
-                r"\begin{matrix} x & y \\ z & w \end{matrix}",
-                r"\begin{matrix} y & x \\ w & z \end{matrix}",
-                8,
+                r"\frac{a}{b}",
+                r"\frac{\frac{a}{b}}{b}",
+                &[Some(0), Some(1), Some(2)][..],
             ),
-            (r"\frac{\sqrt{x}}{x}", r"\frac{\sqrt{y}}{x}", 2),
+            (
+                r"x+\frac{x}{2}",
+                r"\frac{x}{2}+x",
+                &[Some(4), Some(3), Some(0), Some(1), Some(2)][..],
+            ),
+            (
+                r"\frac{x+x}{x}",
+                r"\frac{x+x+1}{x}",
+                &[Some(0), Some(1), Some(2), Some(5), Some(6)][..],
+            ),
         ] {
-            let from = morph_geometry(from, 0.0);
-            let to = morph_geometry(to, 0.0);
-            let draws = morph_parts(&from, &to, 0.5, false);
+            let from_formula = geometry(from);
+            let to_formula = geometry(to);
+            let from_parts = super::morph_geometry(&from_formula, 0.0);
+            let to_parts = super::morph_geometry(&to_formula, 0.0);
 
-            assert_eq!(
-                draws.iter().filter(|draw| draw.opacity == 0.5).count(),
-                fading
-            );
+            for group in [false, true] {
+                let draws = morph_formula_parts(
+                    &from_parts,
+                    &to_parts,
+                    &from_formula,
+                    &to_formula,
+                    0.5,
+                    group,
+                );
+                let targets: Vec<_> = draws[..from_parts.len()]
+                    .iter()
+                    .map(|draw| draw.target_index)
+                    .collect();
+
+                assert_eq!(targets, expected_targets, "{from} -> {to} (group={group})");
+            }
         }
-
-        let from = morph_geometry(r"\frac{x+x}{x}", 0.0);
-        let to = morph_geometry(r"\frac{x+x+1}{x}", 0.0);
-        let draws = morph_parts(&from, &to, 0.5, false);
-
-        assert_eq!(
-            draws.iter().filter(|draw| draw.opacity == 1.0).count(),
-            from.len()
-        );
-        assert_eq!(draws.iter().filter(|draw| draw.opacity == 0.5).count(), 2);
     }
 
     #[test]
@@ -1048,7 +1316,7 @@ mod tests {
         let decorations: Vec<_> = marked
             .parts
             .iter()
-            .filter(|part| part.key.contains("/Line/"))
+            .filter(|part| part.key.starts_with("Line/"))
             .collect();
 
         assert_eq!(marks(numerator), ["fraction", "1"]);

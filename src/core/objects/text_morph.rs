@@ -70,7 +70,7 @@ pub(super) fn morph_parts<'a>(
     progress: f32,
     group: bool,
 ) -> Vec<MorphDraw<'a>> {
-    morph_parts_prefer(from, to, progress, group, None)
+    morph_parts_prefer(from, to, progress, group, &[])
 }
 
 pub(super) fn morph_parts_prefer<'a>(
@@ -78,7 +78,7 @@ pub(super) fn morph_parts_prefer<'a>(
     to: &'a [MorphPart],
     progress: f32,
     group: bool,
-    prefer: Option<&dyn Fn(usize, usize) -> bool>,
+    preferences: &[&dyn Fn(usize, usize) -> bool],
 ) -> Vec<MorphDraw<'a>> {
     let ranges = |parts: &[MorphPart]| {
         let mut ranges: Vec<std::ops::Range<usize>> = Vec::new();
@@ -108,8 +108,13 @@ pub(super) fn morph_parts_prefer<'a>(
     let mut used = vec![false; targets.len()];
     let mut matches = vec![None; sources.len()];
 
-    // Reserve preferred matches before unmarked lookalikes can consume them.
-    for prefer in prefer.into_iter().map(Some).chain(std::iter::once(None)) {
+    // Reserve more specific matches before considering the remaining lookalikes.
+    for prefer in preferences
+        .iter()
+        .copied()
+        .map(Some)
+        .chain(std::iter::once(None))
+    {
         for (source, matched) in sources.iter().zip(&mut matches) {
             if matched.is_some() {
                 continue;
