@@ -1249,6 +1249,7 @@ pub(super) fn parse_easing(name: Option<String>) -> Result<Easing> {
             .ok_or_else(|| mlua::Error::runtime("Unknown easing curve.")),
     }
 }
+
 pub(super) fn duration(value: f32) -> Result<f32> {
     if value.is_finite() && value >= 0.0 {
         Ok(value)
@@ -1375,6 +1376,46 @@ fn register_scene(lua: &Lua, api: &Table) -> Result<()> {
 
             engine(|| runtime.scene.borrow_mut().as_mut().unwrap().wait(seconds))
         })?,
+    )?;
+    api.set(
+        "marker",
+        lua.create_function(
+            |lua,
+             (name, color): (
+                Option<String>,
+                Option<mlua::UserDataRef<value::ValueHandle>>,
+            )| {
+                let runtime = Runtime::from_lua(lua)?;
+                runtime.construction()?;
+
+                let color = color
+                    .map(|value| match value.0 {
+                        TrackValue::Color(color) => {
+                            value.0.validate().map_err(mlua::Error::runtime)?;
+                            Ok(color)
+                        }
+                        _ => Err(mlua::Error::runtime("Marker color must be a Color.")),
+                    })
+                    .transpose()?;
+
+                let source = lua
+                    .inspect_stack(1, |frame| {
+                        let source = frame.source().source?;
+                        let path = source.strip_prefix('@')?;
+                        Some((PathBuf::from(path), frame.current_line()?))
+                    })
+                    .flatten();
+
+                engine(|| {
+                    runtime
+                        .scene
+                        .borrow_mut()
+                        .as_mut()
+                        .unwrap()
+                        .marker(name, color, source)
+                })
+            },
+        )?,
     )?;
     api.set(
         "trajectory",

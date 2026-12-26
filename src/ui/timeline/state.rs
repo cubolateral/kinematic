@@ -33,6 +33,7 @@ pub(in crate::ui) struct State {
     view_focus: Option<usize>,
     saved_views: std::collections::HashMap<Option<usize>, (f32, f32)>,
     pub(super) interaction: Interaction,
+    pub(super) last_marker_click: Option<usize>,
     pressed_scene: Option<usize>,
     event_drag: Option<EventDrag>,
     pub(super) waveforms: std::collections::HashMap<usize, super::waveform::Waveform>,
@@ -54,6 +55,7 @@ impl State {
 
             self.view_focus = focus;
             self.duration = 0.0;
+            self.last_marker_click = None;
 
             self.sync_duration(duration);
 
@@ -75,7 +77,7 @@ impl State {
 
         self.duration = duration.max(0.0);
 
-        if old_duration <= 0.0 || old_span <= 0.0 {
+        if old_span <= 0.0 || old_span >= old_duration {
             self.view_start = 0.0;
             self.view_end = self.duration;
 
@@ -218,6 +220,7 @@ impl State {
 
     pub(super) fn cancel_interactions(&mut self) {
         self.interaction = Interaction::None;
+        self.last_marker_click = None;
         self.pressed_scene = None;
         self.event_drag = None;
         self.audio_drag = None;
@@ -242,6 +245,10 @@ mod tests {
         state.sync_duration(12.0);
 
         assert_eq!(state.view_range(), (0.0, 12.0));
+
+        state.sync_duration(15.0);
+
+        assert_eq!(state.view_range(), (0.0, 15.0));
     }
 
     #[test]

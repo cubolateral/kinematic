@@ -10,7 +10,7 @@ use crate::core::{
         Object, ObjectHandler, RootHandler, camera_matrix2d, canvas_2d, canvas_3d,
         children_by_z_index, draw_entity,
     },
-    types::{Rect2, Vector2},
+    types::{Color, Rect2, Vector2},
 };
 
 /// Shared ECS world used by scenes and their handlers.
@@ -43,6 +43,13 @@ pub(crate) trait SceneRuntime {
     fn validate_track(&self, address: &TrackAddress, value: &TrackValue) -> Result<(), String>;
 }
 
+pub(crate) struct TimelineMarker {
+    pub time: f32,
+    pub name: Option<String>,
+    pub color: Option<Color>,
+    pub source: Option<(std::path::PathBuf, usize)>,
+}
+
 pub struct Scene {
     pub(crate) audio: crate::core::audio::SceneAudio,
     name: String,
@@ -56,6 +63,7 @@ pub struct Scene {
     animator: Animator,
     scene_file: SceneFile,
     pub(crate) trajectories: Vec<crate::core::trajectory::ScheduledTrajectory>,
+    pub(crate) markers: Vec<TimelineMarker>,
     scheduled_events: Vec<ScheduledEvent>,
     revision: std::cell::Cell<u64>,
     plan_revision: std::cell::Cell<u64>,
@@ -139,6 +147,7 @@ impl Scene {
             animator,
             scene_file: SceneFile::default(),
             trajectories: Vec::new(),
+            markers: Vec::new(),
             scheduled_events: Vec::new(),
             revision: std::cell::Cell::new(0),
             plan_revision: std::cell::Cell::new(0),
@@ -261,6 +270,7 @@ impl Scene {
         std::mem::swap(&mut self.animator_time, &mut candidate.animator_time);
         std::mem::swap(&mut self.scheduled_events, &mut candidate.scheduled_events);
         std::mem::swap(&mut self.trajectories, &mut candidate.trajectories);
+        std::mem::swap(&mut self.markers, &mut candidate.markers);
         std::mem::swap(&mut self.scene_file, &mut candidate.scene_file);
 
         self.name = candidate.name.clone();
@@ -871,6 +881,23 @@ impl Scene {
     /// Waits for the specified duration on the current scene timeline.
     pub fn wait(&mut self, duration: f32) {
         self.play(Task::Wait(duration));
+    }
+
+    pub(crate) fn marker(
+        &mut self,
+        name: Option<String>,
+        color: Option<Color>,
+        source: Option<(std::path::PathBuf, usize)>,
+    ) {
+        let animator = self.animator.handle();
+        animator.assert_finite_scope();
+
+        self.markers.push(TimelineMarker {
+            time: animator.time(),
+            name,
+            color,
+            source,
+        });
     }
 
     /// Waits for the duration stored for a named scene event.

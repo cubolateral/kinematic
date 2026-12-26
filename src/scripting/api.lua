@@ -159,6 +159,13 @@ function k.view(dimension) end
 ---@param seconds number
 function k.wait(seconds) end
 
+--- Places a Timeline marker at the current scheduling time.
+--- Click to pause playback and seek to the marker. Double-click to open the Lua call site.
+--- Use markers outside of loop callbacks.
+---@param name? string Optional label shown on hover.
+---@param color? Kinematic.Color Marker color. Defaults to the editor accent.
+function k.marker(name, color) end
+
 --- Adds a named editable wait at the current timeline position.
 --- Its duration can be adjusted in the editor.
 ---@param name string

@@ -448,15 +448,28 @@ impl State {
 
     fn open_diagnostic(&mut self, settings: &Settings, documents: &Documents, message: &str) {
         if let Some((path, line, column)) = diagnostic_location(message) {
-            self.error = self
-                .launcher
-                .open(
-                    settings,
-                    &documents.context,
-                    Some((std::path::Path::new(path), line + 1, column + 1)),
-                )
-                .err();
+            self.open_source(
+                settings,
+                documents,
+                std::path::Path::new(path),
+                line + 1,
+                column + 1,
+            );
         }
+    }
+
+    pub(super) fn open_source(
+        &mut self,
+        settings: &Settings,
+        documents: &Documents,
+        path: &std::path::Path,
+        line: usize,
+        column: usize,
+    ) {
+        self.error = self
+            .launcher
+            .open(settings, &documents.context, Some((path, line, column)))
+            .err();
     }
 }
 fn diagnostic_location(error: &str) -> Option<(&str, usize, usize)> {

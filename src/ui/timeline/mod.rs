@@ -29,7 +29,7 @@ pub(super) fn draw(
     keyboard: bool,
     dragged_audio: Option<&std::path::Path>,
     workspace: &mut super::workspace::State,
-) {
+) -> Option<(std::path::PathBuf, usize)> {
     let is_exporting = editor.is_exporting();
     let fps = editor.project_info().1.fps;
 
@@ -38,6 +38,8 @@ pub(super) fn draw(
     }
 
     shortcuts(editor.timeline_mut(), ui, !is_exporting && keyboard);
+
+    let mut source = None;
 
     workspace.bottom_panel(ui, WINDOW_NAME, || {
         audio_shortcuts(editor, ui, keyboard);
@@ -64,7 +66,7 @@ pub(super) fn draw(
             dear_imgui_rs::WindowHoveredFlags::ALLOW_WHEN_BLOCKED_BY_ACTIVE_ITEM,
         );
         let mut view = None;
-        let mut marker_hovered = false;
+        let mut trajectory_hovered = false;
         let mut objects_hovered = false;
 
         ui.set_cursor_screen_pos([content_left, top + SCRUBBER_HEIGHT]);
@@ -82,7 +84,7 @@ pub(super) fn draw(
                 let draw_list = ui.get_window_draw_list();
                 let playhead_x = time.x(layout, time.current);
 
-                marker_hovered = scene::trajectory_markers(
+                trajectory_hovered = scene::trajectory_markers(
                     editor,
                     ui,
                     &draw_list,
@@ -102,34 +104,75 @@ pub(super) fn draw(
             });
 
         let Some((layout, mouse)) = view else { return };
-        let timeline_hovered = !marker_hovered
-            && (header_hovered || objects_hovered)
-            && layout.contains_timeline_x(mouse[0])
-            && (layout.top..=layout.bottom).contains(&mouse[1]);
-
-        if timeline_hovered
-            && !state.audio_hovered
-            && (ui.is_mouse_clicked(dear_imgui_rs::MouseButton::Left)
-                || ui.is_mouse_clicked(dear_imgui_rs::MouseButton::Right))
-        {
-            editor.clear_audio_selection();
-        }
-
         let draw_list = ui.get_window_draw_list();
         let playhead_x = time.x(layout, time.current);
 
         ruler::draw_time_grid_lines(ui, &draw_list, layout, time);
         ruler::draw_time_grid_labels(ui, &draw_list, layout, time, fps);
         ruler::draw_time_panel(ui, &draw_list, layout, time, playhead_x, fps);
+        let markers = editor
+            .timeline_markers()
+            .map(|(time, marker)| ruler::Marker {
+                time,
+                name: marker.name.as_deref(),
+                color: marker.color.map(|color| color.rgba()),
+            })
+            .collect::<Vec<_>>();
+        let hovered_marker = ruler::draw_markers(
+            ui,
+            &draw_list,
+            layout,
+            time,
+            &markers,
+            !is_exporting && state.interaction == Interaction::None,
+        );
+        let left = ui.is_mouse_clicked(dear_imgui_rs::MouseButton::Left);
+        let right = ui.is_mouse_clicked(dear_imgui_rs::MouseButton::Right);
+        let clicked_marker = hovered_marker
+            .filter(|_| left)
+            .map(|index| (index, markers[index].time));
+        let timeline_hovered = !trajectory_hovered
+            && clicked_marker.is_none()
+            && (header_hovered || objects_hovered)
+            && layout.contains_timeline_x(mouse[0])
+            && (layout.top..=layout.bottom).contains(&mouse[1]);
+
+        if timeline_hovered && !state.audio_hovered && (left || right) {
+            editor.clear_audio_selection();
+        }
 
         if is_exporting {
             state.interaction = Interaction::None;
 
             editor.timeline_mut().is_controlling = false;
         } else {
+            if left {
+                let previous = std::mem::replace(
+                    &mut state.last_marker_click,
+                    clicked_marker.map(|(index, _)| index),
+                );
+
+                if let Some((index, at)) = clicked_marker {
+                    if previous == Some(index)
+                        && ui.is_mouse_double_clicked(dear_imgui_rs::MouseButton::Left)
+                    {
+                        source = editor
+                            .timeline_markers()
+                            .nth(index)
+                            .and_then(|(_, marker)| marker.source.clone());
+                    } else {
+                        let timeline = editor.timeline_mut();
+                        timeline.pause();
+                        timeline.go_to(at);
+                    }
+                }
+            }
+
             interaction::update(editor.timeline_mut(), ui, layout, state, timeline_hovered);
         }
     });
+
+    source
 }
 
 pub(in crate::ui) fn audio_shortcuts(editor: &mut Editor, ui: &dear_imgui_rs::Ui, keyboard: bool) {

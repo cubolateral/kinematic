@@ -1504,6 +1504,22 @@ impl Editor {
         });
     }
 
+    pub(crate) fn timeline_markers(
+        &self,
+    ) -> impl Iterator<Item = (f32, &crate::core::TimelineMarker)> {
+        self.scenes().flat_map(|(index, _, range, _)| {
+            self.scenes[index]
+                .scene
+                .markers
+                .iter()
+                .filter_map(move |marker| {
+                    let time = range[0] + marker.time;
+
+                    (time <= range[1]).then_some((time, marker))
+                })
+        })
+    }
+
     pub(crate) fn trajectories(
         &self,
         index: usize,

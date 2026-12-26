@@ -64,6 +64,27 @@ Advances the current scheduling scope by a nonnegative duration in seconds.
 
 <section class="api-method">
 
+## <code class="api-signature"><a class="api-type-name" href="k.html">k</a><span class="api-punctuation">.</span><span class="api-function">marker</span><span class="api-punctuation">(</span><span class="api-parameter">name</span><span class="api-punctuation">?</span><span class="api-punctuation">: </span><span class="api-type-name">string</span><span class="api-punctuation">, </span><span class="api-parameter">color</span><span class="api-punctuation">?</span><span class="api-punctuation">: </span><a class="api-type-name" href="Color.html">Color</a><span class="api-punctuation">)</span></code> {#k-marker-name-color}
+
+<div class="api-description">
+
+Places a Timeline marker at the current scheduling time.
+Click to pause playback and seek to the marker. Double-click to open the Lua call site.
+Use markers outside of loop callbacks.
+
+<div class="api-arguments">
+
+- <span class="api-parameter">name</span>: Optional label shown on hover.
+- <span class="api-parameter">color</span>: Marker color. Defaults to the editor accent.
+
+</div>
+
+</div>
+
+</section>
+
+<section class="api-method">
+
 ## <code class="api-signature"><a class="api-type-name" href="k.html">k</a><span class="api-punctuation">.</span><span class="api-function">event</span><span class="api-punctuation">(</span><span class="api-parameter">name</span><span class="api-punctuation">: </span><span class="api-type-name">string</span><span class="api-punctuation">)</span></code> {#k-event-name}
 
 <div class="api-description">

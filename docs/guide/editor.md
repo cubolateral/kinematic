@@ -99,6 +99,13 @@ Use `k.event("Reading")` to add a named pause that you can adjust on the timelin
 Resolve pending source edits before changing events. Event times are saved in the [scene
 metadata](projects.md#reloads-and-revisions).
 
+Call `k.marker("Reveal", k.color("orange"))` to put a marker on the ruler at the
+current Lua scheduling time. Use `k.marker()` for an unlabeled accent-colored
+marker or `k.marker(nil, k.color("#60A5FA"))` to set only the color. Hover to see
+the name of a labeled marker. Click to pause playback and seek to the exact
+marker time. Double-click to open the Lua call site in the configured external
+editor. Saved Lua edits update markers as soon as the new scene revision is active.
+
 A trajectory declared with `k.trajectory` appears as an accent-colored dot
 between the ruler and the scene. Hover to see its ID. Nearby dots stack at
 their own timestamps as you zoom. Click a dot to open the trajectory in the

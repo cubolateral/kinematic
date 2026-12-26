@@ -388,7 +388,7 @@ impl Ui {
                 inspector::draw(editor, ui, &mut self.inspector, &mut self.panels);
             }
 
-            timeline::draw(
+            if let Some((path, line)) = timeline::draw(
                 editor,
                 ui,
                 &mut self.timeline,
@@ -396,7 +396,11 @@ impl Ui {
                 !self.code.files_focused(),
                 self.code.dragged_audio(),
                 &mut self.panels,
-            );
+            ) && let Some(documents) = &editor.documents
+            {
+                self.code
+                    .open_source(&self.appearance.editor, documents, &path, line, 1);
+            }
 
             fullscreen_button
         };

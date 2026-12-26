@@ -24,6 +24,7 @@ pub const FOLDER: &str = "\u{f07b}";
 pub const FILE: &str = "\u{f15b}";
 pub const REPOSITORY: &str = "\u{f401}";
 pub const BOOK: &str = "\u{f02d}";
+pub const BOOKMARK: &str = "\u{f02e}";
 pub const GITHUB: &str = "\u{f09b}";
 
 pub const VOLUME_HIGH: &str = "\u{f028}";

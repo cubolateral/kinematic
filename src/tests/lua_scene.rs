@@ -503,6 +503,73 @@ fn try_load(text: &str) -> mlua::Result<LuaScene> {
 }
 
 #[test]
+fn timeline_markers_capture_the_scheduling_time_and_lua_call_site() {
+    let mut files = sources(
+        r#"local mark = require("markers")
+return function()
+    k.marker()
+    k.wait(0.125)
+    k.delay(0.25, mark)
+    k.marker(nil, k.color("blue"))
+end"#,
+    );
+    files.insert(
+        PathBuf::from("markers.lua"),
+        "return function()\n    k.marker('Reveal', k.color(1, 0.5, 0, 0.75))\nend".into(),
+    );
+    let scene = LuaScene::load(
+        ProjectContext::new(".").unwrap(),
+        "intro.lua",
+        files,
+        (640, 480),
+        60,
+        crate::core::Margin::default(),
+    )
+    .unwrap();
+    let markers = &scene.scene().markers;
+
+    assert_eq!(scene.duration(), 0.375);
+    assert_eq!(markers.len(), 3);
+    assert_eq!(markers[0].time, 0.0);
+    assert_eq!(markers[0].name, None);
+    assert_eq!(markers[0].color, None);
+    assert_eq!(markers[0].source, Some((PathBuf::from("intro.lua"), 3)));
+    assert_eq!(markers[1].time, 0.375);
+    assert_eq!(markers[1].name.as_deref(), Some("Reveal"));
+    assert_eq!(markers[1].color.unwrap().rgba(), [1.0, 0.5, 0.0, 0.75]);
+    assert_eq!(markers[1].source, Some((PathBuf::from("markers.lua"), 2)));
+    assert_eq!(markers[2].time, 0.375);
+    assert_eq!(markers[2].name, None);
+    assert_eq!(markers[2].color, Some(crate::core::types::Color::BLUE));
+
+    for color in ["'blue'", "k.vec2(0, 1)"] {
+        assert!(try_load(&format!("return function() k.marker(nil, {color}) end")).is_err());
+    }
+}
+
+#[test]
+fn timeline_markers_are_replaced_when_scene_source_reloads() {
+    let mut scene = load("return function() k.marker('Old'); k.wait(1) end");
+    let changed =
+        "return function()\n    k.wait(1.25)\n    k.marker('New', k.color('#ff0000'))\nend";
+
+    scene.reload(sources(changed)).unwrap();
+
+    let markers = &scene.scene().markers;
+    assert_eq!(markers.len(), 1);
+    assert_eq!(markers[0].time, 1.25);
+    assert_eq!(markers[0].name.as_deref(), Some("New"));
+    assert_eq!(markers[0].color, Some(crate::core::types::Color::RED));
+    assert_eq!(markers[0].source, Some((PathBuf::from("intro.lua"), 3)));
+
+    scene
+        .reload(sources("return function() k.wait(1) end"))
+        .unwrap();
+
+    assert!(scene.scene().markers.is_empty());
+}
+
+#[test]
 fn lua_enums_only_accept_snake_case_strings() {
     load(
         r#"

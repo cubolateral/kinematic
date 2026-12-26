@@ -1,4 +1,4 @@
-use crate::widgets::text_size;
+use crate::{icons, motion, widgets::text_size};
 
 use super::{
     layout::{Layout, TimeRange},
@@ -62,6 +62,75 @@ pub fn draw_time_grid_labels(
 
         tick += step;
     }
+}
+
+pub struct Marker<'a> {
+    pub time: f32,
+    pub name: Option<&'a str>,
+    pub color: Option<[f32; 4]>,
+}
+
+pub fn draw_markers<'a>(
+    ui: &dear_imgui_rs::Ui,
+    draw_list: &dear_imgui_rs::DrawListMut<'_>,
+    layout: Layout,
+    time: TimeRange,
+    markers: &[Marker<'a>],
+    interactive: bool,
+) -> Option<usize> {
+    let [width, height] = text_size(ui, icons::BOOKMARK);
+    let bottom = layout.top + SCRUBBER_HEIGHT;
+    let top = bottom - height;
+    let mouse = ui.io().mouse_pos();
+    let accent = ui.style_color(dear_imgui_rs::StyleColor::CheckMark);
+    let visible_markers = markers
+        .iter()
+        .enumerate()
+        .filter(|(_, marker)| (time.start..=time.end).contains(&marker.time))
+        .map(|(index, marker)| (index, marker, time.x(layout, marker.time)));
+    let mut hovered = None;
+
+    if interactive && ui.is_window_hovered() {
+        let half_hit_width = width * 0.75;
+        let mut closest = half_hit_width;
+
+        for (index, _, x) in visible_markers.clone() {
+            let distance = (x - mouse[0]).abs();
+
+            if distance <= closest
+                && ui
+                    .is_mouse_hovering_rect([x - half_hit_width, top], [x + half_hit_width, bottom])
+            {
+                closest = distance;
+                hovered = Some(index);
+            }
+        }
+    }
+
+    let _scope = ui.push_id("Timeline markers");
+
+    for (index, marker, x) in visible_markers {
+        let _id = ui.push_id(index as i32);
+        let amount = motion::transition(
+            ui,
+            "Hover",
+            f32::from(hovered == Some(index)),
+            0.0,
+            motion::CONTROL_DURATION,
+        );
+        let color = motion::mix(marker.color.unwrap_or(accent), [1.0; 4], amount);
+        draw_list.add_text([x - width * 0.5, top], color, icons::BOOKMARK);
+    }
+
+    if let Some(index) = hovered {
+        ui.set_mouse_cursor(Some(dear_imgui_rs::MouseCursor::Hand));
+
+        if let Some(name) = markers[index].name.filter(|name| !name.is_empty()) {
+            ui.tooltip_text(name);
+        }
+    }
+
+    hovered
 }
 
 pub fn draw_playhead(
@@ -203,7 +272,7 @@ pub fn format_time(time: f32, decimals: usize) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{format_time, format_timecode};
+    use super::*;
 
     #[test]
     fn timecode_always_includes_padded_hours_and_frames() {
@@ -219,6 +288,76 @@ mod tests {
         assert_eq!(format_time(59.996, 2), "01:00:00");
         assert_eq!(format_time(65.25, 2), "01:05:25");
         assert_eq!(format_time(3661.5, 2), "1:01:01:50");
+    }
+
+    #[test]
+    fn marker_hover_animates_and_follows_the_resized_ruler() {
+        use dear_imgui_rs::{Condition, WindowFlags};
+
+        let _lock = crate::TEST_LOCK.lock().unwrap();
+        let mut context = dear_imgui_rs::Context::create();
+        context.set_ini_filename(None::<&str>).unwrap();
+        context
+            .font_atlas()
+            .try_claim_legacy_renderer()
+            .unwrap()
+            .build();
+        context.io_mut().set_display_size([400.0, 240.0]);
+        context.io_mut().set_delta_time(1.0 / 60.0);
+        let time = TimeRange {
+            current: 0.0,
+            start: 0.0,
+            end: 2.0,
+        };
+        let markers = [Marker {
+            time: 1.0,
+            name: None,
+            color: Some([1.0, 0.0, 0.0, 1.0]),
+        }];
+        let mut color = 0;
+
+        for frame in 0..=20 {
+            let width = if frame < 5 { 320.0 } else { 240.0 };
+            let hovered = (1..=10).contains(&frame);
+            let x = if hovered { width * 0.5 } else { 20.0 };
+            context
+                .io_mut()
+                .add_mouse_pos_event([x, SCRUBBER_HEIGHT - 2.0]);
+            let ui = context.frame();
+            ui.window("Timeline")
+                .position([0.0, 0.0], Condition::Always)
+                .size([width, 120.0], Condition::Always)
+                .flags(WindowFlags::NO_DECORATION | WindowFlags::NO_BACKGROUND)
+                .build(|| {
+                    let result = draw_markers(
+                        ui,
+                        &ui.get_window_draw_list(),
+                        Layout::new(ui, ui.cursor_screen_pos()[1]),
+                        time,
+                        &markers,
+                        true,
+                    );
+                    assert_eq!(result, hovered.then_some(0));
+                });
+
+            let rendered = context.render_legacy();
+            color = rendered
+                .draw_data()
+                .draw_lists()
+                .flat_map(|list| list.vtx_buffer())
+                .next()
+                .unwrap()
+                .col;
+
+            match frame {
+                0 => assert_eq!(color, 0xff00_00ff),
+                1 | 11 => assert!(color > 0xff00_00ff && color < 0xffff_ffff),
+                10 => assert_eq!(color, 0xffff_ffff),
+                _ => {}
+            }
+        }
+
+        assert_eq!(color, 0xff00_00ff);
     }
 }
 
