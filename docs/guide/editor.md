@@ -47,6 +47,11 @@ Press `0` to switch the camera view and `R` to reset the navigation transform. I
 use W/A/S/D to move, Shift to move faster, and the directional views listed in **Editor
 settings → Shortcuts**. Press `F` for fullscreen and `M` to show or hide margins.
 
+Open **P** next to **M** in the viewport toolbar to choose a composition guide. Press
+`P` to show or hide it in Preview, fullscreen, and the 2D editor. In 3D the guide
+appears in the canvas camera view. The spiral menu offers four rotations, mirroring,
+and optional subdivisions. These guides are editor overlays.
+
 The first button in each viewport toolbar controls its quality and offers
 **1/8x**, **1/4x**, **1/2x**, **1x** (default), and **2x**. **Preview**,
 **2D**, and **3D** each keep an independent quality, restored from the user cache

@@ -135,6 +135,7 @@ pub(super) fn tools(editor: &mut Editor, ui: &dear_imgui_rs::Ui, min: [f32; 2]) 
         &entries,
         &mut quality,
         &crate::editor::PreviewQuality::LABELS,
+        || super::composition::button(ui, &mut editor.composition),
     );
 
     qualities.editor_3d = crate::editor::PreviewQuality::ALL[quality];

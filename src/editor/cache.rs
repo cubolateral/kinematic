@@ -1,6 +1,9 @@
 use std::{io::ErrorKind, path::Path};
 
-use crate::core::{ProjectContext, atomic_write};
+use crate::{
+    core::{ProjectContext, atomic_write},
+    editor::composition::Composition,
+};
 
 use serde::{Deserialize, Serialize};
 
@@ -17,6 +20,7 @@ pub(super) struct EditorCache {
     pub(super) mode: EditorMode,
     pub(super) fullscreen: bool,
     pub(super) margin_visible: bool,
+    pub(super) composition: Composition,
     pub(super) loop_enabled: bool,
     pub(super) focused_scene: Option<String>,
 }
@@ -32,6 +36,7 @@ impl Default for EditorCache {
             mode: EditorMode::default(),
             fullscreen: false,
             margin_visible: true,
+            composition: Composition::default(),
             loop_enabled: true,
             focused_scene: None,
         }
@@ -223,6 +228,7 @@ fn write(cache: &EditorCache, path: &Path) -> Result<(), Box<dyn std::error::Err
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::editor::composition::Kind;
 
     #[test]
     fn removed_timeline_preference_does_not_discard_cached_time() {
@@ -295,6 +301,11 @@ mod tests {
             mode: EditorMode::Three,
             fullscreen: true,
             margin_visible: false,
+            composition: Composition {
+                visible: true,
+                kind: Kind::Spiral,
+                ..Composition::default()
+            },
             loop_enabled: false,
             focused_scene: Some("Main".to_owned()),
         };

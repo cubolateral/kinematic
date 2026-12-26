@@ -9,6 +9,17 @@ pub struct Image {
     pub nearest: bool,
 }
 
+#[derive(Clone, Copy, Default)]
+pub struct Guide<'a> {
+    pub lines: &'a [[[f32; 2]; 2]],
+}
+
+#[derive(Default)]
+pub struct Overlays<'a> {
+    pub margin: Option<[f32; 4]>,
+    pub guide: Guide<'a>,
+}
+
 #[derive(Clone, Copy)]
 pub struct View {
     pub pan: [f32; 2],
@@ -67,7 +78,7 @@ impl View {
     }
 }
 
-pub fn draw(ui: &dear_imgui_rs::Ui, preview: Image, available: [f32; 2], margin: Option<[f32; 4]>) {
+pub fn draw(ui: &dear_imgui_rs::Ui, preview: Image, available: [f32; 2], overlays: Overlays<'_>) {
     let (_, size, min, max) = placement(ui.cursor_screen_pos(), available, preview.size);
 
     ui.set_cursor_screen_pos(min);
@@ -81,7 +92,7 @@ pub fn draw(ui: &dear_imgui_rs::Ui, preview: Image, available: [f32; 2], margin:
     ui.get_window_draw_list().set_sampler_linear();
     draw_outline(ui, &ui.get_window_draw_list(), min, max);
 
-    if let Some(margin) = margin {
+    if let Some(margin) = overlays.margin {
         draw_margin(
             ui,
             &ui.get_window_draw_list(),
@@ -91,13 +102,14 @@ pub fn draw(ui: &dear_imgui_rs::Ui, preview: Image, available: [f32; 2], margin:
             margin,
         );
     }
+    guide(ui, [min, max], overlays.guide);
 }
 
 pub fn draw_navigable(
     ui: &dear_imgui_rs::Ui,
     preview: Image,
     available: [f32; 2],
-    margin: Option<[f32; 4]>,
+    overlays: Overlays<'_>,
     view: &mut View,
     displayed: &mut View,
     delta: [f32; 2],
@@ -122,8 +134,8 @@ pub fn draw_navigable(
             origin[0]
                 + 8.0
                 + quality_width(ui)
-                + ui.frame_height() * 2.0
-                + ui.clone_style().item_spacing()[0] * 2.0,
+                + ui.frame_height() * 3.0
+                + ui.clone_style().item_spacing()[0] * 3.0,
             origin[1] + 8.0 + ui.frame_height(),
         ],
     );
@@ -180,9 +192,10 @@ pub fn draw_navigable(
     draw.set_sampler_linear();
     draw_outline(ui, &draw, min, image_max);
 
-    if let Some(margin) = margin {
+    if let Some(margin) = overlays.margin {
         draw_margin(ui, &draw, min, image_max, preview.size, margin);
     }
+    draw_fitted_guide(&draw, [min, image_max], overlays.guide);
 
     (
         hovered && ui.is_mouse_clicked(dear_imgui_rs::MouseButton::Left),
@@ -352,7 +365,7 @@ mod tests {
 
 pub type Quad = [[f32; 2]; 4];
 
-pub struct Editor2D {
+pub struct Editor2D<'a> {
     pub image: Image,
     pub bounds: [[f32; 2]; 2],
     pub display_scale: f32,
@@ -363,10 +376,10 @@ pub struct Editor2D {
     pub project: Quad,
     pub camera: Option<Quad>,
     pub selection: Option<Quad>,
-    pub margin: Option<[f32; 4]>,
+    pub overlays: Overlays<'a>,
 }
 
-pub fn draw_editor_2d(ui: &dear_imgui_rs::Ui, props: &Editor2D) {
+pub fn draw_editor_2d(ui: &dear_imgui_rs::Ui, props: &Editor2D<'_>) {
     let [min, max] = props.bounds;
     let center = [(min[0] + max[0]) * 0.5, (min[1] + max[1]) * 0.5];
     let preview = props.image;
@@ -428,7 +441,7 @@ pub fn draw_editor_2d(ui: &dear_imgui_rs::Ui, props: &Editor2D) {
         1.0,
     );
 
-    if let Some(margin) = props.margin {
+    if let Some(margin) = props.overlays.margin {
         let mut points = props.project;
 
         for point in &mut points {
@@ -470,6 +483,13 @@ pub fn draw_editor_2d(ui: &dear_imgui_rs::Ui, props: &Editor2D) {
             1.0,
         );
     }
+
+    let [a, _, b, _] = props.project;
+    draw_guide(&draw_list, props.overlays.guide, |[x, y]| {
+        let x = a[0] + x * (b[0] - a[0]);
+        let y = a[1] + y * (b[1] - a[1]);
+        project_world([x, y], origin, zoom * display_scale, (sin, cos))
+    });
 
     if props.camera.is_some() {
         draw_world_outline(
@@ -576,18 +596,13 @@ fn draw_world_outline(
     let Some(points) = points else {
         return;
     };
-    let project = |point: [f32; 2]| {
-        let (sin, cos) = rotation.sin_cos();
-        let point = [
-            point[0] * cos - point[1] * sin,
-            point[0] * sin + point[1] * cos,
-        ];
-
-        [
-            center[0] + (pan[0] + point[0] * zoom) * display_scale,
-            center[1] + (pan[1] + point[1] * zoom) * display_scale,
-        ]
-    };
+    let origin = [
+        center[0] + pan[0] * display_scale,
+        center[1] + pan[1] * display_scale,
+    ];
+    let scale = zoom * display_scale;
+    let angle = rotation.sin_cos();
+    let project = |point| project_world(point, origin, scale, angle);
 
     for index in 0..4 {
         draw_list
@@ -599,6 +614,18 @@ fn draw_world_outline(
             .thickness(thickness)
             .build();
     }
+}
+
+fn project_world(
+    [x, y]: [f32; 2],
+    origin: [f32; 2],
+    scale: f32,
+    (sin, cos): (f32, f32),
+) -> [f32; 2] {
+    [
+        origin[0] + (x * cos - y * sin) * scale,
+        origin[1] + (x * sin + y * cos) * scale,
+    ]
 }
 
 fn axes(ui: &dear_imgui_rs::Ui, enabled: &[bool]) -> Option<usize> {
@@ -634,6 +661,41 @@ fn axes(ui: &dear_imgui_rs::Ui, enabled: &[bool]) -> Option<usize> {
     }
 
     clicked
+}
+
+pub fn guide(ui: &dear_imgui_rs::Ui, bounds: [[f32; 2]; 2], guide: Guide<'_>) {
+    draw_fitted_guide(&ui.get_window_draw_list(), bounds, guide);
+}
+
+fn draw_fitted_guide(
+    draw: &dear_imgui_rs::DrawListMut<'_>,
+    [min, max]: [[f32; 2]; 2],
+    guide: Guide<'_>,
+) {
+    let _clip = draw.push_clip_rect(min, max, true);
+    draw_guide(draw, guide, |[x, y]| {
+        [
+            min[0] + x * (max[0] - min[0]),
+            min[1] + y * (max[1] - min[1]),
+        ]
+    });
+}
+
+fn draw_guide(
+    draw: &dear_imgui_rs::DrawListMut<'_>,
+    guide: Guide<'_>,
+    project: impl Fn([f32; 2]) -> [f32; 2],
+) {
+    let ink = [1.0, 1.0, 1.0, 0.85];
+    let shadow = [0.0, 0.0, 0.0, 0.65];
+
+    for (color, thickness) in [(shadow, 3.0), (ink, 1.0)] {
+        for &[a, b] in guide.lines {
+            draw.add_line(project(a), project(b), color)
+                .thickness(thickness)
+                .build();
+        }
+    }
 }
 
 pub fn margin(ui: &dear_imgui_rs::Ui, bounds: [[f32; 2]; 2], source: [f32; 2], margin: [f32; 4]) {
@@ -684,7 +746,7 @@ pub fn tools_contains(ui: &dear_imgui_rs::Ui, min: [f32; 2]) -> bool {
     ui.is_mouse_hovering_rect(
         [min[0] + 8.0, min[1] + 8.0],
         [
-            min[0] + 8.0 + quality_width(ui) + ui.frame_height() * 4.0 + spacing * 4.0,
+            min[0] + 8.0 + quality_width(ui) + ui.frame_height() * 5.0 + spacing * 5.0,
             min[1] + 8.0 + ui.frame_height(),
         ],
     )
@@ -698,6 +760,18 @@ pub fn margin_button(ui: &dear_imgui_rs::Ui, visible: bool, shortcut: &str) -> b
     clicked
 }
 
+pub fn guide_button(ui: &dear_imgui_rs::Ui, visible: bool, shortcut: &str, menu: impl FnOnce()) {
+    let popup = "Composition guides";
+    if crate::controls::icon_toggle(ui, "P", visible || ui.is_popup_open(popup)) {
+        ui.open_popup(popup);
+    }
+    crate::shortcut::tooltip(ui, "Composition guides", shortcut);
+
+    if let Some(_popup) = ui.begin_popup(popup) {
+        menu();
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 pub fn tools(
     ui: &dear_imgui_rs::Ui,
@@ -709,6 +783,7 @@ pub fn tools(
     entries: &[(&str, &str)],
     quality: &mut usize,
     quality_options: &[&str],
+    guide_button: impl FnOnce(),
 ) -> Tools {
     ui.set_cursor_screen_pos([min[0] + 8.0, min[1] + 8.0]);
 
@@ -736,6 +811,8 @@ pub fn tools(
     ui.same_line();
 
     let margin = margin_button(ui, margin, shortcuts[2]);
+    ui.same_line();
+    guide_button();
 
     ui.same_line();
 
@@ -800,6 +877,7 @@ fn quality_button(ui: &dear_imgui_rs::Ui, quality: &mut usize, options: &[&str])
     );
 }
 
+#[allow(clippy::too_many_arguments)]
 pub fn preview_tools(
     ui: &dear_imgui_rs::Ui,
     min: [f32; 2],
@@ -808,6 +886,7 @@ pub fn preview_tools(
     shortcuts: [&str; 2],
     quality: &mut usize,
     quality_options: &[&str],
+    guide_button: impl FnOnce(),
 ) -> bool {
     ui.set_cursor_screen_pos([min[0] + 8.0, min[1] + 8.0]);
     ui.set_next_item_allow_overlap();
@@ -823,7 +902,11 @@ pub fn preview_tools(
 
     ui.same_line();
 
-    margin_button(ui, margin, shortcuts[1])
+    let margin = margin_button(ui, margin, shortcuts[1]);
+    ui.same_line();
+    guide_button();
+
+    margin
 }
 
 #[cfg(test)]
@@ -912,7 +995,7 @@ mod navigation_tests {
             point: [f32; 2],
             buttons: [bool; 2],
             wheel: f32,
-        ) -> ([[f32; 2]; 2], bool) {
+        ) -> ([[f32; 2]; 3], bool, bool) {
             let io = context.io_mut();
 
             io.add_mouse_pos_event(point);
@@ -921,8 +1004,9 @@ mod navigation_tests {
             io.add_mouse_wheel_event([0.0, wheel]);
 
             let ui = context.frame();
-            let mut targets = [[0.0; 2]; 2];
+            let mut targets = [[0.0; 2]; 3];
             let mut margin = false;
+            let mut guide_open = false;
 
             ui.window("Preview navigation test")
                 .position([0.0; 2], Condition::Always)
@@ -947,30 +1031,39 @@ mod navigation_tests {
                             nearest: false,
                         },
                         [624.0, 300.0],
-                        None,
+                        super::Overlays::default(),
                         view,
                         &mut View::default(),
                         ui.io().mouse_delta(),
                     );
 
-                    margin = preview_tools(ui, origin, view, false, ["0", "M"], &mut 0, &["1x"]);
+                    margin =
+                        preview_tools(ui, origin, view, false, ["0", "M"], &mut 0, &["1x"], || {
+                            let min = ui.item_rect_min();
+                            let max = ui.item_rect_max();
+                            targets[1] = [(min[0] + max[0]) * 0.5, (min[1] + max[1]) * 0.5];
+                            let [x, y] = ui.cursor_screen_pos();
+                            let half = ui.frame_height() * 0.5;
+                            targets[2] = [x + half, y + half];
 
-                    let min = ui.item_rect_min();
-                    let max = ui.item_rect_max();
-
-                    targets[1] = [(min[0] + max[0]) * 0.5, (min[1] + max[1]) * 0.5];
+                            guide_button(ui, false, "P", || {
+                                guide_open = true;
+                                ui.text("Composition guides.");
+                            });
+                        });
                 });
 
             context.end_frame();
 
-            (targets, margin)
+            (targets, margin, guide_open)
         }
 
         let mut view = View {
             pan: [20.0, -10.0],
             zoom: 1.5,
         };
-        let ([reset, margin], _) = frame(&mut context, &mut view, [0.0; 2], [false; 2], 0.0);
+        let ([reset, margin, guide], _, _) =
+            frame(&mut context, &mut view, [0.0; 2], [false; 2], 0.0);
 
         frame(&mut context, &mut view, reset, [false; 2], 0.0);
         frame(&mut context, &mut view, reset, [true, false], 0.0);
@@ -1003,6 +1096,15 @@ mod navigation_tests {
         frame(&mut context, &mut view, point, [false; 2], 0.0);
 
         assert!(view.zoom > 1.0);
+
+        let zoom = view.zoom;
+        frame(&mut context, &mut view, guide, [false; 2], 1.0);
+        assert_eq!(view.zoom, zoom);
+
+        frame(&mut context, &mut view, guide, [false; 2], 0.0);
+        frame(&mut context, &mut view, guide, [true, false], 0.0);
+        frame(&mut context, &mut view, guide, [false; 2], 0.0);
+        assert!(frame(&mut context, &mut view, guide, [false; 2], 0.0).2);
     }
 
     #[test]

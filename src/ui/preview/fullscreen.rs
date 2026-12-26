@@ -1,7 +1,7 @@
 use crate::ui::inputs::{self, Action as InputAction};
 use crate::{editor::Editor, ui::preview::playback};
 
-use super::image;
+use super::{composition, image};
 
 const CONTROLS_HEIGHT: f32 = 72.0;
 
@@ -22,7 +22,13 @@ pub(super) fn draw(
         editor.toggle_margin();
     }
 
-    let margin = editor.margin_visible().then(|| editor.margin_size());
+    composition::shortcut(ui, plain_keyboard_input, &mut editor.composition);
+
+    let guide = editor.composition.geometry(editor.project_resolution());
+    let overlays = kinematic_ui::canvas::Overlays {
+        margin: editor.margin_visible().then(|| editor.margin_size()),
+        guide: composition::overlay(&guide),
+    };
     let preview = image::preview(editor);
 
     kinematic_ui::windows::fullscreen(
@@ -32,8 +38,27 @@ pub(super) fn draw(
         viewport_size,
         false,
         || {
-            image::draw(ui, preview, viewport_size, margin);
+            image::draw(ui, preview, viewport_size, overlays);
             draw_error(editor, ui, viewport_pos, viewport_size);
+        },
+    );
+
+    let toolbar_flags =
+        dear_imgui_rs::WindowFlags::ALWAYS_AUTO_RESIZE | dear_imgui_rs::WindowFlags::NO_BACKGROUND;
+    kinematic_ui::windows::anchored(
+        ui,
+        "Fullscreen guides.",
+        viewport_pos,
+        None,
+        toolbar_flags,
+        || {
+            let _disabled = ui.begin_disabled_with_cond(is_exporting);
+            let margin_shortcut = &inputs::map().binding(InputAction::ToggleMargin).display;
+            if kinematic_ui::canvas::margin_button(ui, editor.margin_visible(), margin_shortcut) {
+                editor.toggle_margin();
+            }
+            ui.same_line();
+            composition::button(ui, &mut editor.composition);
         },
     );
 

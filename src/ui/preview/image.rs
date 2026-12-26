@@ -90,6 +90,8 @@ pub(super) fn draw_editor(
     let display_scale = free_scale;
     let (pan, zoom, rotation) = editor.editor_2d_view();
 
+    let guide = editor.composition.geometry((width, height));
+
     kinematic_ui::canvas::draw_editor_2d(
         ui,
         &kinematic_ui::canvas::Editor2D {
@@ -106,7 +108,10 @@ pub(super) fn draw_editor(
                 .flatten()
                 .map(points),
             selection: editor.editor_2d_selection_outline().map(points),
-            margin: editor.margin_visible().then(|| editor.margin_size()),
+            overlays: kinematic_ui::canvas::Overlays {
+                margin: editor.margin_visible().then(|| editor.margin_size()),
+                guide: super::composition::overlay(&guide),
+            },
         },
     );
 

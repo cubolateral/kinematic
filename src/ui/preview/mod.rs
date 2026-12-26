@@ -1,4 +1,5 @@
 use crate::ui::inputs::{self, Action as InputAction};
+mod composition;
 mod fullscreen;
 mod image;
 mod navigation;
@@ -47,6 +48,8 @@ pub(super) fn draw(
         if plain_keyboard_input && inputs::active(ui, InputAction::ToggleMargin) {
             editor.toggle_margin();
         }
+
+        composition::shortcut(ui, plain_keyboard_input, &mut editor.composition);
 
         let reset = plain_keyboard_input && inputs::active(ui, InputAction::ToggleCamera);
 
@@ -108,14 +111,18 @@ pub(super) fn draw(
                 Mode::Preview => {
                     let min = ui.cursor_screen_pos();
                     let available = ui.content_region_avail();
-                    let margin = editor.margin_visible().then(|| editor.margin_size());
+                    let guide = editor.composition.geometry(editor.project_resolution());
+                    let overlays = kinematic_ui::canvas::Overlays {
+                        margin: editor.margin_visible().then(|| editor.margin_size()),
+                        guide: composition::overlay(&guide),
+                    };
 
                     let delta = editor.editor_mouse_delta(ui.io().mouse_delta());
                     let (clicked, dragging) = image::draw_navigable(
                         ui,
                         image::preview(editor),
                         available,
-                        margin,
+                        overlays,
                         &mut state.view,
                         &mut state.displayed,
                         delta,
@@ -157,6 +164,7 @@ pub(super) fn draw(
                         ],
                         &mut quality,
                         &crate::editor::PreviewQuality::LABELS,
+                        || composition::button(ui, &mut editor.composition),
                     ) {
                         editor.toggle_margin();
                     }
@@ -222,17 +230,17 @@ fn draw_editor_3d(
 
         draw_camera_mask(ui, min, available, canvas_aspect);
 
+        let frame = camera_frame(min, available, canvas_aspect);
         if editor.margin_visible() {
-            let [a, b] = camera_frame(min, available, canvas_aspect);
-            let size = editor.editor_3d_canvas_camera().1;
-
             kinematic_ui::canvas::margin(
                 ui,
-                [a, b],
-                [size.0.max(1) as f32, size.1.max(1) as f32],
+                frame,
+                [canvas_size.0.max(1) as f32, canvas_size.1.max(1) as f32],
                 editor.margin_size(),
             );
         }
+        let guide = editor.composition.geometry(canvas_size);
+        kinematic_ui::canvas::guide(ui, frame, composition::overlay(&guide));
     }
 
     navigation::control(
@@ -284,6 +292,7 @@ fn draw_editor_2d(editor: &mut Editor, ui: &dear_imgui_rs::Ui, state: &mut State
         &[],
         &mut quality,
         &crate::editor::PreviewQuality::LABELS,
+        || composition::button(ui, &mut editor.composition),
     );
 
     qualities.editor_2d = crate::editor::PreviewQuality::ALL[quality];

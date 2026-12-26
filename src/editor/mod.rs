@@ -1,5 +1,6 @@
 mod cache;
 mod canvas;
+pub(crate) mod composition;
 mod editor;
 mod selection;
 mod timeline;

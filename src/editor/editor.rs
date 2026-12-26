@@ -14,6 +14,7 @@ use crate::{
     editor::{
         Canvas, Selection, Timeline, ViewportQualities,
         cache::{Camera2DCache, Camera3DCache, EditorCache, EditorMode},
+        composition::Composition,
     },
     renderer::{FrameResult, Renderer},
     utilities::FrameTimer,
@@ -261,6 +262,7 @@ pub(crate) struct Editor {
     pub(crate) performance: Performance,
     pending_project_settings: Option<ProjectSettings>,
     margin_visible: bool,
+    pub(crate) composition: Composition,
 }
 
 impl Editor {
@@ -472,6 +474,7 @@ impl Editor {
             performance: Performance::default(),
             pending_project_settings: None,
             margin_visible: cache.margin_visible,
+            composition: cache.composition,
         }
     }
 
@@ -1235,6 +1238,7 @@ impl Editor {
             mode,
             fullscreen,
             margin_visible: self.margin_visible,
+            composition: self.composition,
             loop_enabled: self.timeline.loop_enabled(),
             focused_scene: self
                 .focused_scene
@@ -1254,6 +1258,10 @@ impl Editor {
 
     pub(crate) fn toggle_margin(&mut self) {
         self.margin_visible = !self.margin_visible;
+    }
+
+    pub(crate) fn project_resolution(&self) -> (u32, u32) {
+        self.project.settings.resolution
     }
 
     pub(crate) fn margin_size(&self) -> [f32; 4] {
